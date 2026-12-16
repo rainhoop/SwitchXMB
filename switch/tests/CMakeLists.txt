@@ -125,3 +125,15 @@ target_link_libraries(xmb_headless PRIVATE
 set_target_properties(xmb_headless PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
+
+# MaXMB content model (section folder scanner) — dependency-free unit tests.
+add_executable(maxmb_content_tests
+  maxmb_content_tests.cpp
+  "${SWITCH_SRC}/maxmb/content.cpp"
+)
+target_compile_features(maxmb_content_tests PRIVATE cxx_std_23)
+target_compile_options(maxmb_content_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(maxmb_content_tests PRIVATE "${SWITCH_SRC}")
+set_target_properties(maxmb_content_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)

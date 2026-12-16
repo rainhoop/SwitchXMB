@@ -114,6 +114,7 @@ add_executable(MaXMBSwitch
   src/music_library.cpp
   src/music_player.cpp
   src/ui_sound.cpp
+  src/maxmb/content.cpp
 )
 
 # The backend-neutral renderer and the XMB screen are C++23 modules.
@@ -137,6 +138,7 @@ target_compile_options(MaXMBSwitch PRIVATE
   $<$<COMPILE_LANGUAGE:CXX>:-fmodules-ts>
 )
 target_include_directories(MaXMBSwitch PRIVATE "${CMAKE_BINARY_DIR}/generated"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/puff")
 target_link_libraries(MaXMBSwitch PRIVATE
   PkgConfig::SDL2

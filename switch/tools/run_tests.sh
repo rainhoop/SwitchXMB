@@ -90,6 +90,23 @@ else
   exit 1
 fi
 
+# 2b. MaXMB content model -----------------------------------------------------
+section "MaXMB content model"
+CONTENT_FIXTURE="$BUILD_DIR/maxmb-content-fixture"
+rm -rf "$CONTENT_FIXTURE"
+"$BUILD_DIR/maxmb_content_tests" "$CONTENT_FIXTURE" >"$LOG_DIR/maxmb-content.log" 2>&1
+content_rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    "PASS  "*) pass "${line#PASS  }" ;;
+    "FAIL  "*) fail "${line#FAIL  }" ;;
+  esac
+done <"$LOG_DIR/maxmb-content.log"
+if [ "$content_rc" -ne 0 ]; then
+  fail "maxmb_content_tests exited with $content_rc (see $LOG_DIR/maxmb-content.log)"
+  sed -n '1,20p' "$LOG_DIR/maxmb-content.log"
+fi
+
 # 3. Render runs -------------------------------------------------------------
 run_render() {
   label=$1
