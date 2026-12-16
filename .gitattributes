@@ -1,0 +1,6 @@
+# Scripts run inside the Linux containers, so they must stay LF even though the
+# working copy is checked out on Windows (core.autocrlf=true). Without this the
+# shebang becomes "#!/usr/bin/env bash\r" and the harness fails to start.
+*.sh text eol=lf
+*.py text eol=lf
+*.sha256 text eol=lf

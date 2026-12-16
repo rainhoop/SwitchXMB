@@ -1,0 +1,17 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+// Decoded RGBA8 pixels. The renderer owns the GPU upload; this loader is
+// backend-neutral and uses the same SDL2_image path as step 4.
+struct ImagePixels {
+  std::vector<std::uint8_t> rgba;
+  int width = 0;
+  int height = 0;
+};
+
+// Decodes `path` (for example "romfs:/icons/xmb_icon_040.png"), converts it to
+// ABGR8888/RGBA8 and returns tightly packed pixels. Returns false and leaves
+// `out` empty on failure.
+bool load_image_pixels(const char* path, ImagePixels& out);

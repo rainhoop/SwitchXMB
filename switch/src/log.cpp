@@ -1,0 +1,66 @@
+#include "log.hpp"
+
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace {
+
+constexpr const char* kLogDir = "sdmc:/switch/OpenXMB";
+constexpr const char* kLogPath = "sdmc:/switch/OpenXMB/log.txt";
+
+FILE* g_log = nullptr;
+bool g_atexit_registered = false;
+
+}  // namespace
+
+void open_log() {
+  mkdir("sdmc:/switch", 0777);
+  mkdir(kLogDir, 0777);
+  g_log = std::fopen(kLogPath, "w");
+  if (!g_atexit_registered) {
+    // Registered once: a second open_log() would otherwise queue a second
+    // close_log() for the same FILE*.
+    std::atexit(close_log);
+    g_atexit_registered = true;
+  }
+}
+
+void close_log() {
+  if (g_log != nullptr) {
+    std::fflush(g_log);
+    std::fclose(g_log);
+    g_log = nullptr;
+  }
+}
+
+bool log_file_open() {
+  return g_log != nullptr;
+}
+
+void log_flush() {
+  if (g_log != nullptr) {
+    std::fflush(g_log);
+  }
+}
+
+void log_line(const char* format, ...) {
+  char buffer[1024];
+
+  va_list args;
+  va_start(args, format);
+  std::vsnprintf(buffer, sizeof(buffer), format, args);
+  va_end(args);
+
+  std::fputs(buffer, stdout);
+  std::fputc('\n', stdout);
+  std::fflush(stdout);
+
+  if (g_log != nullptr) {
+    std::fputs(buffer, g_log);
+    std::fputc('\n', g_log);
+    std::fflush(g_log);
+  }
+}

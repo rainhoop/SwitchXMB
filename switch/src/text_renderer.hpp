@@ -1,0 +1,135 @@
+#pragma once
+
+#include <GLES3/gl3.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include <hb.h>
+
+#include <cstdint>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "quad_batch.hpp"
+
+// UTF-8 text through HarfBuzz shaping and FreeType rasterization into one
+// 2048x2048 R8 atlas.
+//
+// Font chain: Play-Regular.ttf from romfs first, then the Switch shared fonts
+// (pl:u) for any codepoint the primary face does not cover. Styles are created
+// at init; shape_line() performs all HarfBuzz/FreeType work once, and
+// draw_line() only appends prebuilt quads. Steady-state rendering therefore
+// does no shaping, no allocations and no glyph uploads.
+class TextRenderer {
+ public:
+  TextRenderer() = default;
+  ~TextRenderer();
+
+  TextRenderer(const TextRenderer&) = delete;
+  TextRenderer& operator=(const TextRenderer&) = delete;
+
+  // `program` must be quad.vert + text.frag and `batch` must already be
+  // initialized; both stay owned by the caller.
+  bool init(QuadBatch& batch, GLuint program, GLint viewport_location,
+            GLint atlas_location);
+  void shutdown();
+
+  // Primary romfs font plus shared-font fallbacks at one pixel size.
+  // `all_shared` also adds Chinese Simplified/Traditional and Korean to the
+  // chain; otherwise only the Standard shared font is used.
+  int add_style(int pixel_size, bool all_shared);
+
+  // Shapes and rasterizes once, caches the draw list, returns a line id or -1.
+  // The view does not need to be null-terminated; there is no 1 KiB limit.
+  int shape_line(int style, std::string_view utf8);
+
+  void begin(int drawable_width, int drawable_height);
+  void draw_line(int line, float x, float baseline, float scale, float r,
+                 float g, float b, float a);
+  void end();
+
+  bool ready() const { return program_ != 0 && atlas_ != 0; }
+
+  // Width of a shaped line at its native pixel size (no extra scale).
+  [[nodiscard]] float line_width(int line) const {
+    return line >= 0 && line < line_count_ ? lines_[line].width : 0.0f;
+  }
+
+ private:
+  static constexpr int kMaxFonts = 5;
+  static constexpr int kMaxStyles = 16;
+  static constexpr int kMaxLines = 2048;
+  static constexpr int kAtlasSize = 2048;
+  static constexpr int kMaxGlyphSize = 192;
+
+  struct Font {
+    const char* label = nullptr;
+    FT_Face face = nullptr;
+  };
+
+  struct Style {
+    int pixel_size = 0;
+    int font_count = 0;
+    int font_indices[kMaxFonts] = {};
+    hb_font_t* hb[kMaxFonts] = {};
+  };
+
+  struct CachedGlyph {
+    float u0 = 0.0f;
+    float v0 = 0.0f;
+    float u1 = 0.0f;
+    float v1 = 0.0f;
+    int width = 0;
+    int height = 0;
+    int bearing_x = 0;
+    int bearing_y = 0;
+    bool has_bitmap = false;
+  };
+
+  struct LineGlyph {
+    float u0, v0, u1, v1;
+    float x, y, width, height;
+  };
+
+  struct Line {
+    int style = -1;
+    float width = 0.0f;
+    std::vector<LineGlyph> glyphs;
+  };
+
+  bool init_fonts();
+  bool init_shared_fonts();
+  bool init_atlas();
+  int add_style_internal(int pixel_size, bool all_shared);
+  int select_font(const Style& style, uint32_t codepoint) const;
+  const CachedGlyph* cached_glyph(int style_index, int font_slot,
+                                  uint32_t glyph_id);
+  bool rasterize_glyph(int font_index, int pixel_size, uint32_t glyph_id,
+                       CachedGlyph& out);
+  bool allocate_region(int width, int height, int& x, int& y);
+  bool upload_bitmap(const FT_Bitmap& bitmap, int atlas_x, int atlas_y);
+
+  QuadBatch* batch_ = nullptr;
+  GLuint program_ = 0;
+  GLint viewport_location_ = -1;
+  GLint atlas_location_ = -1;
+  GLuint atlas_ = 0;
+
+  FT_Library library_ = nullptr;
+  Font fonts_[kMaxFonts];
+  int font_count_ = 0;
+  bool pl_initialized_ = false;
+
+  Style styles_[kMaxStyles];
+  int style_count_ = 0;
+
+  Line lines_[kMaxLines];
+  int line_count_ = 0;
+
+  std::unordered_map<uint64_t, CachedGlyph> glyph_cache_;
+  std::vector<unsigned char> upload_buffer_;
+  int shelf_x_ = 0;
+  int shelf_y_ = 0;
+  int shelf_height_ = 0;
+  bool warned_pixel_mode_ = false;
+};

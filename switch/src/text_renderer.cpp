@@ -1,0 +1,673 @@
+#include "text_renderer.hpp"
+
+#include "log.hpp"
+
+#ifndef XMB_HEADLESS
+#include <switch.h>
+#endif
+
+#include <hb-ft.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace {
+
+// Minimal UTF-8 decoder. Invalid sequences become U+FFFD and advance one byte.
+void decode_utf8(const char* text, uint32_t& codepoint, int& bytes) {
+  const unsigned char* s = reinterpret_cast<const unsigned char*>(text);
+  const unsigned char c = s[0];
+
+  const auto is_continuation = [](unsigned char value) {
+    return (value & 0xC0u) == 0x80u;
+  };
+
+  if (c < 0x80u) {
+    codepoint = c;
+    bytes = 1;
+    return;
+  }
+  if ((c & 0xE0u) == 0xC0u && is_continuation(s[1])) {
+    codepoint = (static_cast<uint32_t>(c & 0x1Fu) << 6) |
+                static_cast<uint32_t>(s[1] & 0x3Fu);
+    bytes = 2;
+    if (codepoint >= 0x80u) {
+      return;
+    }
+  } else if ((c & 0xF0u) == 0xE0u && is_continuation(s[1]) &&
+             is_continuation(s[2])) {
+    codepoint = (static_cast<uint32_t>(c & 0x0Fu) << 12) |
+                (static_cast<uint32_t>(s[1] & 0x3Fu) << 6) |
+                static_cast<uint32_t>(s[2] & 0x3Fu);
+    bytes = 3;
+    if (codepoint >= 0x800u) {
+      return;
+    }
+  } else if ((c & 0xF8u) == 0xF0u && is_continuation(s[1]) &&
+             is_continuation(s[2]) && is_continuation(s[3])) {
+    codepoint = (static_cast<uint32_t>(c & 0x07u) << 18) |
+                (static_cast<uint32_t>(s[1] & 0x3Fu) << 12) |
+                (static_cast<uint32_t>(s[2] & 0x3Fu) << 6) |
+                static_cast<uint32_t>(s[3] & 0x3Fu);
+    bytes = 4;
+    if (codepoint >= 0x10000u && codepoint <= 0x10FFFFu) {
+      return;
+    }
+  }
+
+  codepoint = 0xFFFDu;
+  bytes = 1;
+}
+
+}  // namespace
+
+TextRenderer::~TextRenderer() { shutdown(); }
+
+bool TextRenderer::init(QuadBatch& batch, GLuint program,
+                        GLint viewport_location, GLint atlas_location) {
+  shutdown();
+
+  if (!batch.valid()) {
+    log_line("[OpenXMB] text: quad batch is not initialized");
+    return false;
+  }
+  if (program == 0 || viewport_location < 0 || atlas_location < 0) {
+    log_line("[OpenXMB] text: text program is not ready");
+    return false;
+  }
+
+  batch_ = &batch;
+  program_ = program;
+  viewport_location_ = viewport_location;
+  atlas_location_ = atlas_location;
+
+  if (!init_fonts()) {
+    return false;
+  }
+  if (!init_atlas()) {
+    return false;
+  }
+
+  glyph_cache_.reserve(512);
+  upload_buffer_.resize(static_cast<std::size_t>(kMaxGlyphSize + 2) *
+                        static_cast<std::size_t>(kMaxGlyphSize + 2));
+
+  log_line("[OpenXMB] text renderer ready: atlas %dx%d R8, %d font(s)",
+           kAtlasSize, kAtlasSize, font_count_);
+  return true;
+}
+
+void TextRenderer::shutdown() {
+  if (atlas_ != 0) {
+    glDeleteTextures(1, &atlas_);
+    atlas_ = 0;
+  }
+
+  for (Style& style : styles_) {
+    for (hb_font_t*& font : style.hb) {
+      if (font != nullptr) {
+        hb_font_destroy(font);
+        font = nullptr;
+      }
+    }
+    style.font_count = 0;
+  }
+  style_count_ = 0;
+
+  for (Font& font : fonts_) {
+    if (font.face != nullptr) {
+      FT_Done_Face(font.face);
+      font.face = nullptr;
+    }
+    font.label = nullptr;
+  }
+  font_count_ = 0;
+
+  if (library_ != nullptr) {
+    FT_Done_FreeType(library_);
+    library_ = nullptr;
+  }
+#ifndef XMB_HEADLESS
+  if (pl_initialized_) {
+    plExit();
+    pl_initialized_ = false;
+  }
+#endif
+
+  glyph_cache_.clear();
+  glyph_cache_.rehash(0);
+  upload_buffer_.clear();
+  upload_buffer_.shrink_to_fit();
+  for (Line& line : lines_) {
+    line.glyphs.clear();
+    line.glyphs.shrink_to_fit();
+    line.style = -1;
+    line.width = 0.0f;
+  }
+  line_count_ = 0;
+  shelf_x_ = 0;
+  shelf_y_ = 0;
+  shelf_height_ = 0;
+  batch_ = nullptr;
+  program_ = 0;
+  viewport_location_ = -1;
+  atlas_location_ = -1;
+}
+
+bool TextRenderer::init_fonts() {
+  if (FT_Init_FreeType(&library_) != 0) {
+    log_line("[OpenXMB] text: FT_Init_FreeType failed");
+    library_ = nullptr;
+    return false;
+  }
+
+  FT_Int major = 0;
+  FT_Int minor = 0;
+  FT_Int patch = 0;
+  FT_Library_Version(library_, &major, &minor, &patch);
+  log_line("[OpenXMB] FreeType: %d.%d.%d", major, minor, patch);
+  log_line("[OpenXMB] HarfBuzz: %s", hb_version_string());
+
+  fonts_[0].label = "Play-Regular.ttf (romfs)";
+  const FT_Error play_error =
+      FT_New_Face(library_, "romfs:/fonts/Play-Regular.ttf", 0,
+                  &fonts_[0].face);
+  if (play_error != 0) {
+    log_line("[OpenXMB] text: FT_New_Face(romfs:/fonts/Play-Regular.ttf) "
+             "failed: %d",
+             play_error);
+    fonts_[0].label = nullptr;
+    FT_Done_FreeType(library_);
+    library_ = nullptr;
+    return false;
+  }
+
+  font_count_ = 1;
+  log_line("[OpenXMB] text: font '%s' family='%s' style='%s' glyphs=%ld "
+           "upem=%d",
+           fonts_[0].label,
+           fonts_[0].face->family_name != nullptr ? fonts_[0].face->family_name
+                                                  : "?",
+           fonts_[0].face->style_name != nullptr ? fonts_[0].face->style_name
+                                                 : "?",
+           static_cast<long>(fonts_[0].face->num_glyphs),
+           fonts_[0].face->units_per_EM);
+
+  init_shared_fonts();
+  return true;
+}
+
+bool TextRenderer::init_shared_fonts() {
+#ifdef XMB_HEADLESS
+  // The Linux harness has no pl: service. Load a system CJK face instead so
+  // the Cyrillic/CJK and long-line scenes exercise the same fallback chain.
+  const char* path = std::getenv("XMB_TEST_CJK_FONT");
+  if (path == nullptr || path[0] == '\0') {
+    path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
+  }
+  FT_Face face = nullptr;
+  const FT_Error error = FT_New_Face(library_, path, 0, &face);
+  if (error != 0) {
+    log_line("[OpenXMB] text: test fallback '%s' unavailable: %d", path,
+             error);
+    return false;
+  }
+  fonts_[font_count_].label = "test Noto CJK";
+  fonts_[font_count_].face = face;
+  ++font_count_;
+  log_line("[OpenXMB] text: test fallback '%s' loaded: glyphs=%ld upem=%d",
+           path, static_cast<long>(face->num_glyphs), face->units_per_EM);
+  return true;
+#else
+  const Result init_result = plInitialize(PlServiceType_User);
+  log_line("[OpenXMB] text: plInitialize(PlServiceType_User): 0x%08x",
+           init_result);
+  if (R_FAILED(init_result)) {
+    return false;
+  }
+  pl_initialized_ = true;
+
+  const PlSharedFontType types[] = {
+      PlSharedFontType_Standard,
+      PlSharedFontType_ChineseSimplified,
+      PlSharedFontType_ChineseTraditional,
+      PlSharedFontType_KO,
+  };
+  const char* labels[] = {
+      "shared Standard",
+      "shared ChineseSimplified",
+      "shared ChineseTraditional",
+      "shared KO",
+  };
+
+  for (int index = 0; index < 4 && font_count_ < kMaxFonts; ++index) {
+    PlFontData data{};
+    const Result result = plGetSharedFontByType(&data, types[index]);
+    if (R_FAILED(result) || data.address == nullptr || data.size == 0) {
+      log_line("[OpenXMB] text: %s unavailable: rc=0x%08x addr=%p size=%u",
+               labels[index], result, data.address, data.size);
+      continue;
+    }
+
+    FT_Face face = nullptr;
+    const FT_Error error = FT_New_Memory_Face(
+        library_, static_cast<const FT_Byte*>(data.address),
+        static_cast<FT_Long>(data.size), 0, &face);
+    if (error != 0) {
+      log_line("[OpenXMB] text: FT_New_Memory_Face(%s) failed: %d",
+               labels[index], error);
+      continue;
+    }
+
+    fonts_[font_count_].label = labels[index];
+    fonts_[font_count_].face = face;
+    ++font_count_;
+    log_line("[OpenXMB] text: %s loaded: %u bytes, glyphs=%ld upem=%d",
+             labels[index], data.size, static_cast<long>(face->num_glyphs),
+             face->units_per_EM);
+  }
+
+  log_line("[OpenXMB] text: %d font(s) in fallback chain", font_count_);
+  return font_count_ > 1;
+#endif
+}
+
+bool TextRenderer::init_atlas() {
+  glGenTextures(1, &atlas_);
+  if (atlas_ == 0) {
+    log_line("[OpenXMB] text: glGenTextures failed");
+    return false;
+  }
+
+  glBindTexture(GL_TEXTURE_2D, atlas_);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+  std::vector<unsigned char> zeros(
+      static_cast<std::size_t>(kAtlasSize) * static_cast<std::size_t>(kAtlasSize),
+      0);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, kAtlasSize, kAtlasSize, 0, GL_RED,
+               GL_UNSIGNED_BYTE, zeros.data());
+  glBindTexture(GL_TEXTURE_2D, 0);
+
+  const GLenum error = glGetError();
+  if (error != GL_NO_ERROR) {
+    log_line("[OpenXMB] text: GL error after atlas creation: 0x%04x", error);
+    glDeleteTextures(1, &atlas_);
+    atlas_ = 0;
+    return false;
+  }
+
+  log_line("[OpenXMB] text: atlas %dx%d R8 allocated (%d bytes)", kAtlasSize,
+           kAtlasSize, kAtlasSize * kAtlasSize);
+  return true;
+}
+
+int TextRenderer::add_style(int pixel_size, bool all_shared) {
+  return add_style_internal(pixel_size, all_shared);
+}
+
+int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
+  if (pixel_size <= 0 || style_count_ >= kMaxStyles) {
+    log_line("[OpenXMB] text: cannot add style size=%d (styles=%d)",
+             pixel_size, style_count_);
+    return -1;
+  }
+
+  Style& style = styles_[style_count_];
+  style.pixel_size = pixel_size;
+
+  const int last_font =
+      all_shared ? font_count_ : std::min(font_count_, 2);
+  for (int index = 0; index < last_font; ++index) {
+    FT_Face face = fonts_[index].face;
+    if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
+      log_line("[OpenXMB] text: FT_Set_Pixel_Sizes(%s, %d) failed",
+               fonts_[index].label, pixel_size);
+      continue;
+    }
+
+    hb_font_t* hb_font = hb_ft_font_create_referenced(face);
+    if (hb_font == nullptr) {
+      log_line("[OpenXMB] text: hb_ft_font_create_referenced(%s) failed",
+               fonts_[index].label);
+      continue;
+    }
+    hb_font_set_scale(hb_font, pixel_size * 64, pixel_size * 64);
+
+    style.font_indices[style.font_count] = index;
+    style.hb[style.font_count] = hb_font;
+    ++style.font_count;
+  }
+
+  if (style.font_count == 0) {
+    log_line("[OpenXMB] text: style size=%d has no usable font", pixel_size);
+    return -1;
+  }
+
+  char chain[256] = {};
+  std::size_t used = 0;
+  for (int index = 0; index < style.font_count; ++index) {
+    const char* label = fonts_[style.font_indices[index]].label;
+    const int written = std::snprintf(chain + used, sizeof(chain) - used,
+                                      "%s%s", index == 0 ? "" : " + ", label);
+    if (written <= 0 ||
+        used + static_cast<std::size_t>(written) >= sizeof(chain)) {
+      break;
+    }
+    used += static_cast<std::size_t>(written);
+  }
+
+  log_line("[OpenXMB] text: style %d size=%d chain=[%s]", style_count_,
+           pixel_size, chain);
+  return style_count_++;
+}
+
+int TextRenderer::select_font(const Style& style, uint32_t codepoint) const {
+  for (int slot = 0; slot < style.font_count; ++slot) {
+    const FT_Face face = fonts_[style.font_indices[slot]].face;
+    if (FT_Get_Char_Index(face, codepoint) != 0) {
+      return slot;
+    }
+  }
+  return 0;
+}
+
+int TextRenderer::shape_line(int style_index, std::string_view utf8) {
+  if (style_index < 0 || style_index >= style_count_ || utf8.empty() ||
+      line_count_ >= kMaxLines) {
+    log_line("[OpenXMB] text: shape_line rejected (style=%d, lines=%d)",
+             style_index, line_count_);
+    return -1;
+  }
+
+  Style& style = styles_[style_index];
+
+  // HarfBuzz asks FreeType for advances through the current FT size.
+  for (int index = 0; index < style.font_count; ++index) {
+    FT_Set_Pixel_Sizes(fonts_[style.font_indices[index]].face, 0,
+                       static_cast<FT_UInt>(style.pixel_size));
+  }
+
+  const auto length = utf8.size();
+  std::vector<uint32_t> codepoints;
+  std::vector<int> byte_offsets;
+  std::vector<int> slots;
+  codepoints.reserve(length);
+  byte_offsets.reserve(length + 1);
+  slots.reserve(length);
+
+  std::size_t offset = 0;
+  while (offset < length) {
+    uint32_t codepoint = 0;
+    int bytes = 1;
+    decode_utf8(utf8.data() + offset, codepoint, bytes);
+    byte_offsets.push_back(static_cast<int>(offset));
+    codepoints.push_back(codepoint);
+    slots.push_back(select_font(style, codepoint));
+    offset += static_cast<std::size_t>(bytes);
+  }
+  byte_offsets.push_back(static_cast<int>(offset));
+
+  Line& line = lines_[line_count_];
+  line.style = style_index;
+  line.width = 0.0f;
+  line.glyphs.clear();
+  line.glyphs.reserve(codepoints.size());
+
+  hb_buffer_t* buffer = hb_buffer_create();
+  if (buffer == nullptr) {
+    log_line("[OpenXMB] text: hb_buffer_create failed");
+    return -1;
+  }
+
+  float pen_x = 0.0f;
+  int runs = 0;
+  std::size_t start = 0;
+  while (start < codepoints.size()) {
+    std::size_t end = start + 1;
+    while (end < codepoints.size() && slots[end] == slots[start]) {
+      ++end;
+    }
+
+    const int slot = slots[start];
+    const int run_length = byte_offsets[end] - byte_offsets[start];
+
+    hb_buffer_clear_contents(buffer);
+    hb_buffer_add_utf8(buffer, utf8.data() + byte_offsets[start], run_length, 0,
+                       run_length);
+    hb_buffer_guess_segment_properties(buffer);
+    hb_shape(style.hb[slot], buffer, nullptr, 0);
+
+    unsigned int glyph_count = 0;
+    const hb_glyph_info_t* infos =
+        hb_buffer_get_glyph_infos(buffer, &glyph_count);
+    const hb_glyph_position_t* positions =
+        hb_buffer_get_glyph_positions(buffer, &glyph_count);
+
+    for (unsigned int index = 0; index < glyph_count; ++index) {
+      const uint32_t glyph_id = infos[index].codepoint;
+      const float advance =
+          static_cast<float>(positions[index].x_advance) / 64.0f;
+      const CachedGlyph* glyph = cached_glyph(style_index, slot, glyph_id);
+      if (glyph != nullptr && glyph->has_bitmap) {
+        const float glyph_x =
+            pen_x + static_cast<float>(positions[index].x_offset) / 64.0f +
+            static_cast<float>(glyph->bearing_x);
+        const float glyph_y =
+            -static_cast<float>(positions[index].y_offset) / 64.0f -
+            static_cast<float>(glyph->bearing_y);
+        line.glyphs.push_back(
+            {glyph->u0, glyph->v0, glyph->u1, glyph->v1, glyph_x, glyph_y,
+             static_cast<float>(glyph->width),
+             static_cast<float>(glyph->height)});
+      }
+      pen_x += advance;
+    }
+
+    ++runs;
+    start = end;
+  }
+
+  hb_buffer_destroy(buffer);
+  line.width = pen_x;
+
+  const auto log_length = std::min<std::size_t>(length, 160);
+  log_line("[OpenXMB] text: line %d style=%d size=%d glyphs=%zu runs=%d "
+           "bytes=%zu width=%.1fpx \"%.*s%s\"",
+           line_count_, style_index, style.pixel_size, line.glyphs.size(),
+           runs, length, pen_x, static_cast<int>(log_length), utf8.data(),
+           length > log_length ? "..." : "");
+  return line_count_++;
+}
+
+const TextRenderer::CachedGlyph* TextRenderer::cached_glyph(
+    int style_index, int font_slot, uint32_t glyph_id) {
+  const Style& style = styles_[style_index];
+  const int font_index = style.font_indices[font_slot];
+  const uint64_t key = (static_cast<uint64_t>(font_index) << 48) |
+                       (static_cast<uint64_t>(style.pixel_size) << 32) |
+                       static_cast<uint64_t>(glyph_id);
+
+  const auto cached = glyph_cache_.find(key);
+  if (cached != glyph_cache_.end()) {
+    return &cached->second;
+  }
+
+  CachedGlyph glyph;
+  rasterize_glyph(font_index, style.pixel_size, glyph_id, glyph);
+  const auto inserted = glyph_cache_.emplace(key, glyph);
+  return &inserted.first->second;
+}
+
+bool TextRenderer::rasterize_glyph(int font_index, int pixel_size,
+                                   uint32_t glyph_id, CachedGlyph& out) {
+  out = {};
+
+  FT_Face face = fonts_[font_index].face;
+  if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
+    return false;
+  }
+  if (FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) !=
+      0) {
+    log_line("[OpenXMB] text: FT_Load_Glyph(font=%s, gid=%u) failed",
+             fonts_[font_index].label, glyph_id);
+    return false;
+  }
+
+  const FT_GlyphSlot slot = face->glyph;
+  out.bearing_x = slot->bitmap_left;
+  out.bearing_y = slot->bitmap_top;
+
+  const FT_Bitmap& bitmap = slot->bitmap;
+  if (bitmap.width == 0 || bitmap.rows == 0) {
+    return true;
+  }
+  if (bitmap.width > kMaxGlyphSize || bitmap.rows > kMaxGlyphSize) {
+    log_line("[OpenXMB] text: glyph %u too large (%dx%d)", glyph_id,
+             bitmap.width, bitmap.rows);
+    return false;
+  }
+
+  int atlas_x = 0;
+  int atlas_y = 0;
+  if (!allocate_region(bitmap.width + 2, bitmap.rows + 2, atlas_x, atlas_y)) {
+    log_line("[OpenXMB] text: atlas full at glyph %u (%dx%d)", glyph_id,
+             bitmap.width, bitmap.rows);
+    return false;
+  }
+  if (!upload_bitmap(bitmap, atlas_x, atlas_y)) {
+    return false;
+  }
+
+  out.width = bitmap.width;
+  out.height = bitmap.rows;
+  out.u0 = static_cast<float>(atlas_x + 1) / static_cast<float>(kAtlasSize);
+  out.v0 = static_cast<float>(atlas_y + 1) / static_cast<float>(kAtlasSize);
+  out.u1 = static_cast<float>(atlas_x + 1 + bitmap.width) /
+           static_cast<float>(kAtlasSize);
+  out.v1 = static_cast<float>(atlas_y + 1 + bitmap.rows) /
+           static_cast<float>(kAtlasSize);
+  out.has_bitmap = true;
+  return true;
+}
+
+bool TextRenderer::allocate_region(int width, int height, int& x, int& y) {
+  if (width <= 0 || height <= 0 || width > kAtlasSize ||
+      height > kAtlasSize) {
+    return false;
+  }
+
+  if (shelf_x_ + width > kAtlasSize) {
+    shelf_y_ += shelf_height_ + 1;
+    shelf_x_ = 0;
+    shelf_height_ = 0;
+  }
+  if (shelf_y_ + height > kAtlasSize) {
+    return false;
+  }
+
+  x = shelf_x_;
+  y = shelf_y_;
+  shelf_x_ += width + 1;
+  shelf_height_ = std::max(shelf_height_, height);
+  return true;
+}
+
+bool TextRenderer::upload_bitmap(const FT_Bitmap& bitmap, int atlas_x,
+                                 int atlas_y) {
+  const int width = bitmap.width;
+  const int height = bitmap.rows;
+  if (bitmap.pitch < 0) {
+    log_line("[OpenXMB] text: negative FT_Bitmap pitch is not supported");
+    return false;
+  }
+
+  const int row_stride = width + 2;
+  const std::size_t staging_size =
+      static_cast<std::size_t>(row_stride) *
+      static_cast<std::size_t>(height + 2);
+  if (staging_size > upload_buffer_.size()) {
+    return false;
+  }
+
+  unsigned char* staging = upload_buffer_.data();
+  std::memset(staging, 0, staging_size);
+
+  for (int row = 0; row < height; ++row) {
+    const unsigned char* source =
+        static_cast<const unsigned char*>(bitmap.buffer) +
+        static_cast<std::ptrdiff_t>(row) * bitmap.pitch;
+    unsigned char* destination =
+        staging + static_cast<std::size_t>(row + 1) * row_stride + 1;
+
+    if (bitmap.pixel_mode == FT_PIXEL_MODE_GRAY) {
+      std::memcpy(destination, source, static_cast<std::size_t>(width));
+    } else if (bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
+      for (int column = 0; column < width; ++column) {
+        const unsigned char mask =
+            static_cast<unsigned char>(0x80u >> (column & 7));
+        destination[column] =
+            (source[column >> 3] & mask) != 0 ? 255 : 0;
+      }
+    } else {
+      if (!warned_pixel_mode_) {
+        log_line("[OpenXMB] text: unsupported FT bitmap pixel mode %d",
+                 bitmap.pixel_mode);
+        warned_pixel_mode_ = true;
+      }
+      return false;
+    }
+  }
+
+  glBindTexture(GL_TEXTURE_2D, atlas_);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, atlas_x, atlas_y, width + 2, height + 2,
+                  GL_RED, GL_UNSIGNED_BYTE, staging);
+  return true;
+}
+
+void TextRenderer::begin(int drawable_width, int drawable_height) {
+  if (!ready() || batch_ == nullptr || drawable_width <= 0 ||
+      drawable_height <= 0) {
+    return;
+  }
+
+  glUseProgram(program_);
+  glUniform2f(viewport_location_, static_cast<float>(drawable_width),
+              static_cast<float>(drawable_height));
+  glUniform1i(atlas_location_, 0);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, atlas_);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  batch_->begin();
+}
+
+void TextRenderer::draw_line(int line, float x, float baseline, float scale,
+                             float r, float g, float b, float a) {
+  if (line < 0 || line >= line_count_ || batch_ == nullptr) {
+    return;
+  }
+
+  for (const LineGlyph& glyph : lines_[line].glyphs) {
+    batch_->add_quad(x + glyph.x * scale, baseline + glyph.y * scale,
+                     glyph.width * scale, glyph.height * scale, glyph.u0,
+                     glyph.v0, glyph.u1, glyph.v1, r, g, b, a);
+  }
+}
+
+void TextRenderer::end() {
+  if (batch_ == nullptr) {
+    return;
+  }
+  batch_->flush();
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glDisable(GL_BLEND);
+}

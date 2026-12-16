@@ -1,0 +1,34 @@
+# MaXMBSwitch build output (root CMakeLists + switch/).
+/build/
+/build-*/
+/dist/
+/out/
+
+# Local fake SD card: user-supplied lines.qrc, config.txt, logs, test media.
+/sdmc-fake/
+# Harness path-mapping symlinks created in the repo root; Windows substitutes
+# ':' in the Linux name with U+F03A (one character, matched by '?').
+/romfs*
+/sdmc*
+
+# Headless test captures and preview renders.
+/docs/screenshots/
+/preview/out/
+
+# CMake, compiler and editor noise.
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+build.ninja
+.ninja_log
+.ninja_deps
+*.pcm
+*.dwo
+*.profraw
+*.profdata
+*.log
+CMakeUserPresets.json
+.vscode/
+.idea/
