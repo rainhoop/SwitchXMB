@@ -115,6 +115,7 @@ add_executable(MaXMBSwitch
   src/music_player.cpp
   src/ui_sound.cpp
   src/maxmb/content.cpp
+  src/maxmb/xmb_model.cpp
 )
 
 # The backend-neutral renderer and the XMB screen are C++23 modules.

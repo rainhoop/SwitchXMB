@@ -17,11 +17,13 @@ the specification.
 - **v0.1 scope:** XMB core (sections/items from folders with `item.json`,
   category row, item rail, info box, clock, navigation sounds, Original wave)
   + Music / Photo / Video media apps.
-- **Current step (1):** clean repository and platform skeleton. The `switch/`
+- **Current step (3):** MaXMB content model (folder scanner for `item.json`,
+  albums and groups) and the XMB column/category model (base columns, custom
+  sections), both pure C++ libraries covered by host unit tests. The `switch/`
   tree still carries the proven OpenXMB Switch platform layer and a temporary
   legacy OpenXMB UI (it builds, renders and passes the headless suite); the
-  UI, data model and media apps are replaced by MaXMB's, one subsystem per
-  step. See `PORTING_NOTES.md` for the full log.
+  UI and media apps are replaced by MaXMB's, one subsystem per step. See
+  `PORTING_NOTES.md` for the full log.
 
 ## Layout
 

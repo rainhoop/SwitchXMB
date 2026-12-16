@@ -107,6 +107,21 @@ if [ "$content_rc" -ne 0 ]; then
   sed -n '1,20p' "$LOG_DIR/maxmb-content.log"
 fi
 
+# 2c. MaXMB XMB column/category model ----------------------------------------
+section "MaXMB XMB model"
+"$BUILD_DIR/maxmb_xmb_model_tests" >"$LOG_DIR/maxmb-xmb-model.log" 2>&1
+model_rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    "PASS  "*) pass "${line#PASS  }" ;;
+    "FAIL  "*) fail "${line#FAIL  }" ;;
+  esac
+done <"$LOG_DIR/maxmb-xmb-model.log"
+if [ "$model_rc" -ne 0 ]; then
+  fail "maxmb_xmb_model_tests exited with $model_rc (see $LOG_DIR/maxmb-xmb-model.log)"
+  sed -n '1,20p' "$LOG_DIR/maxmb-xmb-model.log"
+fi
+
 # 3. Render runs -------------------------------------------------------------
 run_render() {
   label=$1
