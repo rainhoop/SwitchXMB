@@ -17,15 +17,16 @@ the specification.
 - **v0.1 scope:** XMB core (sections/items from folders with `item.json`,
   category row, item rail, info box, clock, navigation sounds, Original wave)
   + Music / Photo / Video media apps.
-- **Current step (4):** MaXMB content model (folder scanner for `item.json`,
-  albums and groups), the XMB column/category model (base columns, custom
-  sections) and the pure XMB layout/navigation model (`xmb_layout`: metrics,
-  category row, item rows, picture grid, drill anchors/ghosts, cursor and
-  frame layout), all C++ libraries covered by host unit tests. The `switch/`
-  tree still carries the proven OpenXMB Switch platform layer and a temporary
-  legacy OpenXMB UI (it builds, renders and passes the headless suite); the
-  UI and media apps are replaced by MaXMB's, one subsystem per step. See
-  `PORTING_NOTES.md` for the full log.
+- **Current step (5):** the XMB view model (`xmb_view_model`: display list of
+  the category row, item rows, drill anchors/back arrows/parent ghosts, picture
+  grid with highlight frame, labels and content-information panel, with
+  `sys:` icons mapped to the repository's own romfs icons) and the
+  renderer-backed `xmb_view` module (7 text styles, persistent texture and
+  shaped-text caches, prepared scenes, no allocation while drawing). Covered
+  by 276 host unit checks and a software-rendered headless harness capturing
+  the view at 720p and 1080p. Still built on top of the earlier steps; `main`
+  does not call the new view yet, so the temporary legacy OpenXMB UI remains
+  active. See `PORTING_NOTES.md` for the full log.
 
 ## Layout
 

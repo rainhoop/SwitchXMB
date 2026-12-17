@@ -137,6 +137,21 @@ if [ "$layout_rc" -ne 0 ]; then
   sed -n '1,20p' "$LOG_DIR/maxmb-xmb-layout.log"
 fi
 
+# 2e. MaXMB XMB view model ----------------------------------------------------
+section "MaXMB XMB view model"
+"$BUILD_DIR/maxmb_xmb_view_model_tests" >"$LOG_DIR/maxmb-xmb-view.log" 2>&1
+view_rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    "PASS  "*) pass "${line#PASS  }" ;;
+    "FAIL  "*) fail "${line#FAIL  }" ;;
+  esac
+done <"$LOG_DIR/maxmb-xmb-view.log"
+if [ "$view_rc" -ne 0 ]; then
+  fail "maxmb_xmb_view_model_tests exited with $view_rc (see $LOG_DIR/maxmb-xmb-view.log)"
+  sed -n '1,20p' "$LOG_DIR/maxmb-xmb-view.log"
+fi
+
 # 3. Render runs -------------------------------------------------------------
 run_render() {
   label=$1
@@ -737,6 +752,86 @@ if grep -q "capture FAILED" "$LOG_DIR/resize.log"; then
 else
   pass "resize frames are non-blank"
 fi
+
+section "MaXMB XMB view renderer (software only)"
+# maxmb_view_headless draws the xmb_view_model display list through the real
+# renderer (xmb_view module) under Xvfb. llvmpipe is software rendering: these
+# captures prove the draw path and the geometry, not Switch GPU behaviour.
+for size_pair in "1280 720" "1920 1080"; do
+  view_w=${size_pair% *}
+  view_h=${size_pair#* }
+  label="maxmb-view-${view_w}x${view_h}"
+  log="$LOG_DIR/$label.log"
+  printf '  ...  %s (%sx%s)\n' "$label" "$view_w" "$view_h"
+  if xvfb-run -a -s "-screen 0 ${view_w}x${view_h}x24" \
+      "$BUILD_DIR/maxmb_view_headless" --width "$view_w" --height "$view_h" \
+      --romfs "$ROOT/switch/romfs" --out "$OUT_DIR" >"$log" 2>&1; then
+    pass "$label exited with 0"
+  else
+    fail "$label exited non-zero (see $log)"
+    tail -20 "$log"
+  fi
+
+  if grep -q "exit after [0-9][0-9]* frames, gl errors: 0" "$log"; then
+    pass "$label: gl errors 0"
+  else
+    fail "$label: missing 'gl errors: 0' log line"
+  fi
+  if grep -q "result: PASS (image_errors=0 scene_failures=0)" "$log" &&
+      grep -q "textures_missing=0 text_cache=[0-9][0-9]* text_failures=0" "$log"; then
+    pass "$label: scenes PASS, all textures loaded, all texts shaped"
+  else
+    fail "$label: scene, texture or text shaping failure"
+  fi
+  scenes_ok=1
+  for view_scene in root drilled grid panel; do
+    if ! grep -q "scene $view_scene: prepared=1 " "$log"; then
+      scenes_ok=0
+    fi
+  done
+  if [ "$scenes_ok" -eq 1 ] &&
+      grep -q "scene grid: prepared=1 .* panel=0 grid=1" "$log" &&
+      grep -q "scene panel: prepared=1 .* panel=1 grid=0" "$log" &&
+      grep -q "resize: scene dropped=1 rebuilt=1" "$log"; then
+    pass "$label: root/drilled/grid/panel scenes built and resize rebuilt"
+  else
+    fail "$label: scene log lines missing or unexpected"
+  fi
+  if grep -q "GL_RENDERER=.*\(llvmpipe\|softpipe\|software\)" "$log"; then
+    pass "$label: software renderer recorded (captures are not hardware)"
+  else
+    printf '  note: GL_RENDERER=%s\n' "$(grep -m1 'GL_RENDERER=' "$log" | sed 's/.*GL_RENDERER=//')"
+    pass "$label: renderer recorded"
+  fi
+
+  captures_bad=0
+  for shot in xmb_root xmb_drilled xmb_grid xmb_grid_glow xmb_panel; do
+    file="$OUT_DIR/${shot}_${view_w}x${view_h}.png"
+    if [ ! -s "$file" ]; then
+      printf '  missing: %s\n' "$file"
+      captures_bad=$((captures_bad + 1))
+      continue
+    fi
+    dimensions=$(identify -format '%wx%h' "$file" 2>/dev/null)
+    if [ "$dimensions" != "${view_w}x${view_h}" ]; then
+      printf '  wrong size: %s (%s)\n' "$file" "$dimensions"
+      captures_bad=$((captures_bad + 1))
+    fi
+  done
+  if [ "$captures_bad" -eq 0 ]; then
+    pass "$label: 5 captures present with ${view_w}x${view_h} size"
+  else
+    fail "$label: $captures_bad of 5 captures missing or wrong size"
+  fi
+  if [ -s "$OUT_DIR/xmb_grid_${view_w}x${view_h}.png" ] &&
+      [ -s "$OUT_DIR/xmb_grid_glow_${view_w}x${view_h}.png" ] &&
+      ! cmp -s "$OUT_DIR/xmb_grid_${view_w}x${view_h}.png" \
+          "$OUT_DIR/xmb_grid_glow_${view_w}x${view_h}.png"; then
+    pass "$label: grid glow pulse capture differs from grid"
+  else
+    fail "$label: grid and grid_glow captures missing or identical"
+  fi
+done
 
 section "Installed-title counts"
 for titles in 0 1 5 50; do

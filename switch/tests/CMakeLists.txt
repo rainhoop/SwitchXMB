@@ -161,3 +161,67 @@ target_include_directories(maxmb_xmb_layout_tests PRIVATE "${SWITCH_SRC}")
 set_target_properties(maxmb_xmb_layout_tests PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
+
+# MaXMB XMB view model (display list: icon / label / grid / panel geometry).
+add_executable(maxmb_xmb_view_model_tests
+  maxmb_xmb_view_model_tests.cpp
+  "${SWITCH_SRC}/maxmb/content.cpp"
+  "${SWITCH_SRC}/maxmb/xmb_model.cpp"
+  "${SWITCH_SRC}/maxmb/xmb_layout.cpp"
+  "${SWITCH_SRC}/maxmb/xmb_view_model.cpp"
+)
+target_compile_features(maxmb_xmb_view_model_tests PRIVATE cxx_std_23)
+target_compile_options(maxmb_xmb_view_model_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(maxmb_xmb_view_model_tests PRIVATE "${SWITCH_SRC}")
+set_target_properties(maxmb_xmb_view_model_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+
+# MaXMB XMB view headless renderer (SDL/GLES under Xvfb; software only).
+add_executable(maxmb_view_headless
+  maxmb_view_headless.cpp
+  "${SWITCH_SRC}/log.cpp"
+  "${SWITCH_SRC}/quad_batch.cpp"
+  "${SWITCH_SRC}/image_texture.cpp"
+  "${SWITCH_SRC}/text_renderer.cpp"
+  "${SWITCH_SRC}/render_gles.cpp"
+  "${SWITCH_SRC}/procedural_wave.cpp"
+  "${SWITCH_SRC}/ps3_wave.cpp"
+  "${SWITCH_SRC}/ps3_lines.cpp"
+  "${SWITCH_SRC}/rsx_cg.cpp"
+  "${SWITCH_SRC}/qrc.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff/puff.c"
+  "${SWITCH_SRC}/maxmb/content.cpp"
+  "${SWITCH_SRC}/maxmb/xmb_model.cpp"
+  "${SWITCH_SRC}/maxmb/xmb_layout.cpp"
+  "${SWITCH_SRC}/maxmb/xmb_view_model.cpp"
+  "${SWITCH_SRC}/maxmb/xmb_view_render.cpp"
+)
+
+target_sources(maxmb_view_headless PRIVATE
+  FILE_SET CXX_MODULES BASE_DIRS "${SWITCH_SRC}" FILES
+    "${SWITCH_SRC}/render.cppm"
+    "${SWITCH_SRC}/maxmb/xmb_view.cppm"
+)
+
+target_compile_features(maxmb_view_headless PRIVATE cxx_std_23)
+target_compile_definitions(maxmb_view_headless PRIVATE XMB_HEADLESS=1)
+target_compile_options(maxmb_view_headless PRIVATE
+  -Wall -Wextra -Wpedantic
+  $<$<COMPILE_LANGUAGE:CXX>:$<$<CXX_COMPILER_ID:GNU>:-fmodules-ts>>
+)
+target_include_directories(maxmb_view_headless PRIVATE
+  "${CMAKE_BINARY_DIR}/generated"
+  "${SWITCH_SRC}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff"
+)
+target_link_libraries(maxmb_view_headless PRIVATE
+  PkgConfig::SDL2
+  PkgConfig::SDL2IMAGE
+  PkgConfig::GLES2
+  PkgConfig::FREETYPE
+  PkgConfig::HARFBUZZ
+)
+set_target_properties(maxmb_view_headless PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)

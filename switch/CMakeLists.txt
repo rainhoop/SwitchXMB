@@ -117,6 +117,8 @@ add_executable(MaXMBSwitch
   src/maxmb/content.cpp
   src/maxmb/xmb_model.cpp
   src/maxmb/xmb_layout.cpp
+  src/maxmb/xmb_view_model.cpp
+  src/maxmb/xmb_view_render.cpp
 )
 
 # The backend-neutral renderer and the XMB screen are C++23 modules.
@@ -132,6 +134,7 @@ target_sources(MaXMBSwitch PRIVATE
     src/xmb_screen.cppm
     src/boot_overlay.cppm
     src/status_bar.cppm
+    src/maxmb/xmb_view.cppm
 )
 
 target_compile_features(MaXMBSwitch PRIVATE cxx_std_23)
