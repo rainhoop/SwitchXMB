@@ -149,3 +149,15 @@ target_include_directories(maxmb_xmb_model_tests PRIVATE "${SWITCH_SRC}")
 set_target_properties(maxmb_xmb_model_tests PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
+
+# MaXMB XMB layout and navigation model (geometry, cursor, frame placements).
+add_executable(maxmb_xmb_layout_tests
+  maxmb_xmb_layout_tests.cpp
+  "${SWITCH_SRC}/maxmb/xmb_layout.cpp"
+)
+target_compile_features(maxmb_xmb_layout_tests PRIVATE cxx_std_23)
+target_compile_options(maxmb_xmb_layout_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(maxmb_xmb_layout_tests PRIVATE "${SWITCH_SRC}")
+set_target_properties(maxmb_xmb_layout_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)

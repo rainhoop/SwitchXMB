@@ -122,6 +122,21 @@ if [ "$model_rc" -ne 0 ]; then
   sed -n '1,20p' "$LOG_DIR/maxmb-xmb-model.log"
 fi
 
+# 2d. MaXMB XMB layout and navigation model ----------------------------------
+section "MaXMB XMB layout"
+"$BUILD_DIR/maxmb_xmb_layout_tests" >"$LOG_DIR/maxmb-xmb-layout.log" 2>&1
+layout_rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    "PASS  "*) pass "${line#PASS  }" ;;
+    "FAIL  "*) fail "${line#FAIL  }" ;;
+  esac
+done <"$LOG_DIR/maxmb-xmb-layout.log"
+if [ "$layout_rc" -ne 0 ]; then
+  fail "maxmb_xmb_layout_tests exited with $layout_rc (see $LOG_DIR/maxmb-xmb-layout.log)"
+  sed -n '1,20p' "$LOG_DIR/maxmb-xmb-layout.log"
+fi
+
 # 3. Render runs -------------------------------------------------------------
 run_render() {
   label=$1
