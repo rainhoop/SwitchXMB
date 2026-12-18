@@ -52,6 +52,9 @@ rm "$SANDBOX/sdmc:/switch/SwitchXMB/config.txt"  # a fresh start
 count "$BUILD/logs/unit.log" $? "launcher_tests"
 cp "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Sample.p3t" "$BUILD/sample.p3t"  # for the themes run
 cp "$SANDBOX/sdmc:/switch/SwitchXMB/Flip.p3t" "$BUILD/moving.p3t"
+rm -rf "$BUILD/home-card"
+"$BUILD/home_tests" "$BUILD/home-card" >"$BUILD/logs/home.log" 2>&1
+count "$BUILD/logs/home.log" $? "home_tests"
 rm -rf "$BUILD/content-fixture"
 "$BUILD/maxmb_content_tests" "$BUILD/content-fixture" >"$BUILD/logs/content.log" 2>&1
 count "$BUILD/logs/content.log" $? "maxmb_content_tests"
@@ -96,6 +99,8 @@ run settings-720 settings 1280 720
 PS3_THEME=1 run themes-720 themes 1280 720
 run console-720 console 1280 720
 XMB_WITH_MEDIA=1 run artwork-720 artwork 1280 720
+run home-720 home 1280 720
+run home-menu-720 home_menu 1280 720 --home 0100000000012000
 run empty-720 empty 1280 720 --titles 0 --applet 1
 
 printf '\nRESULT: %s (%d checks, %d failed)\n' \

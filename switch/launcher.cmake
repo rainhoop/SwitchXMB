@@ -1,7 +1,7 @@
 # Sources shared by the .nro and the Linux test harness.
 set(XMB_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 set(XMB_SRC "${XMB_ROOT}/src")
-set(XMB_VERSION "1.5.0")
+set(XMB_VERSION "1.6.0")
 
 # Every shader is compiled into the binary as a string constant.
 foreach(shader
@@ -29,6 +29,7 @@ set(XMB_SOURCES
   "${XMB_SRC}/launcher/video.cpp"
   "${XMB_SRC}/maxmb/content.cpp"
   "${XMB_SRC}/log.cpp"
+  "${XMB_ROOT}/home/install.cpp"
   "${XMB_SRC}/image_texture.cpp"
   "${XMB_SRC}/text_renderer.cpp"
   "${XMB_SRC}/quad_batch.cpp"
@@ -46,5 +47,5 @@ function(xmb_target_options target)
     $<$<COMPILE_LANGUAGE:CXX>:-fmodules-ts>)
   target_compile_definitions(${target} PRIVATE XMB_VERSION="${XMB_VERSION}")
   target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated"
-    "${XMB_SRC}" "${XMB_ROOT}/third_party/puff")
+    "${XMB_SRC}" "${XMB_ROOT}/home" "${XMB_ROOT}/third_party/puff")
 endfunction()

@@ -1,0 +1,400 @@
+// The HOME menu replacement without a console: the rules of the service
+// against a made-up system, and the installer against a folder.
+
+#include "install.hpp"
+#include "supervisor.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <utility>
+
+using namespace xmb::home;
+namespace fs = std::filesystem;
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const char* what) {
+  if (!ok) ++failures;
+  std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
+}
+
+struct World final : Host {
+  std::string calls;
+  std::deque<Event> events;
+  std::deque<Request> said;
+  std::uint64_t clock = 0;
+  bool applet = false, menu_works = true, title = false, power_works = true, restore_works = true;
+  std::uint32_t title_error = 0;
+  int starts = 0;
+  Status seen;
+
+  std::uint64_t now_ms() override { return clock; }
+  void pause(std::uint32_t ms) override { clock += ms; }
+  void log(const char*) override {}
+  bool next_event(Event& event) override {
+    if (events.empty()) return false;
+    event = events.front();
+    events.pop_front();
+    return true;
+  }
+  bool applet_start(const Request& what, const Status& status) override {
+    calls += what.command == Command::none ? "menu;" : "window " + std::to_string(int(what.command)) + ";";
+    seen = status;
+    applet = menu_works;
+    return menu_works;
+  }
+  bool applet_running() override { return applet; }
+  bool applet_read(Request& request) override {
+    if (said.empty()) return false;
+    request = said.front();
+    said.pop_front();
+    return true;
+  }
+  void applet_tell(const Status& status) override {
+    seen = status;
+    calls += "tell;";
+  }
+  void applet_stop() override {
+    calls += applet ? "close window;" : "";
+    applet = false;
+  }
+  std::uint32_t title_start(const Request&) override {
+    calls += "start;";
+    title = title_error == 0;
+    return title_error;
+  }
+  bool title_running() override { return title; }
+  bool title_front() override {
+    calls += "game;";
+    return true;
+  }
+  void title_stop() override {
+    calls += title ? "stop game;" : "forget game;";
+    title = false;
+  }
+  void home_front() override { calls += "home;"; }
+  void sleep() override { calls += "sleep;"; }
+  void power(bool reboot) override { calls += reboot ? "reboot;" : "off;"; }
+  int failed_starts() override { return starts; }
+  void set_failed_starts(int count) override { starts = count; }
+  bool restore() override {
+    calls += "restore;";
+    return restore_works;
+  }
+
+  void say(Command command, std::uint64_t id = 0) {
+    Request request;
+    request.command = command;
+    request.title = id;
+    said.push_back(request);
+  }
+  std::string took() { return std::exchange(calls, {}); }
+};
+
+struct Run {
+  World world;
+  Supervisor home{world};
+  using Screen = Supervisor::Screen;
+
+  void steps(int count = 1) {
+    for (int i = 0; i < count; ++i) {
+      world.clock += 16;
+      home.step();
+    }
+  }
+  void up() {
+    home.boot();
+    world.say(Command::ready);
+    steps();
+    world.took();
+  }
+  // The menu asks and leaves.
+  void ask(Command command, std::uint64_t id = 0) {
+    world.say(command, id);
+    steps();
+    world.applet = false;
+    steps();
+  }
+  void game(std::uint64_t id = 5) {
+    ask(Command::launch, id);
+    world.clock += 5000;
+    world.took();
+  }
+  void to_menu() {
+    world.events.push_back(Event::home);
+    steps();
+    world.events.push_back(Event::foreground);
+    steps();
+  }
+};
+
+void supervisor_tests() {
+  {
+    Run r;
+    r.home.boot();
+    check(r.world.took() == "menu;" && r.world.starts == 1, "a start of the console is counted until the menu answers");
+    check(r.world.seen.first == 1, "the menu knows the console has just started");
+    r.world.say(Command::ready);
+    r.steps();
+    check(r.world.starts == 0, "a working menu clears the count");
+  }
+  {
+    Run r;
+    r.up();
+    r.ask(Command::launch, 5);
+    check(r.world.took() == "start;" && r.home.screen() == Run::Screen::title, "a game starts once the menu has closed");
+    r.world.events.push_back(Event::home);
+    r.steps();
+    check(r.world.took().empty(), "HOME does nothing while the game is still starting");
+    r.world.clock += 3000;
+    r.world.events.push_back(Event::home);
+    r.steps();
+    check(r.world.took() == "home;", "HOME asks for the screen first");
+    r.world.events.push_back(Event::foreground);
+    r.steps();
+    check(r.world.took() == "menu;" && r.world.seen.title == 5 && r.world.seen.first == 0, "the menu opens over the suspended game and knows it");
+    r.world.say(Command::ready);
+    r.ask(Command::resume);
+    check(r.world.took() == "game;" && r.home.screen() == Run::Screen::title, "resume returns to the game");
+    r.world.clock += 3000;
+    r.to_menu();
+    r.world.took();
+    r.world.events.push_back(Event::home);
+    r.steps();
+    check(r.world.took() == "close window;game;", "HOME in the menu returns to the game");
+  }
+  {
+    Run r;
+    r.up();
+    r.game();
+    r.world.events.push_back(Event::home);
+    r.steps();
+    r.world.took();
+    r.world.clock += 2000;
+    r.steps();
+    check(r.world.took() == "menu;", "the menu opens even when the system does not confirm the screen");
+  }
+  {
+    Run r;
+    r.up();
+    r.game();
+    r.world.title = false;
+    r.steps();
+    check(r.world.took() == "forget game;home;menu;" && r.world.seen.title == 0, "the menu returns when the game ends");
+    r.game(5);
+    r.to_menu();
+    r.world.took();
+    r.ask(Command::launch, 6);
+    check(r.world.took() == "stop game;start;", "another game closes the suspended one first");
+    r.world.clock += 3000;
+    r.to_menu();
+    r.world.took();
+    r.ask(Command::launch, 6);
+    check(r.world.took() == "game;", "starting the suspended game again returns to it");
+    r.world.clock += 3000;
+    r.to_menu();
+    r.world.took();
+    r.world.say(Command::close_title);
+    r.steps();
+    check(r.world.took() == "stop game;tell;" && r.world.seen.title == 0 && r.home.screen() == Run::Screen::menu, "closing the game keeps the menu open");
+    r.world.say(Command::ready);
+    r.game(7);
+    r.to_menu();
+    r.world.took();
+    r.world.title = false;
+    r.steps();
+    check(r.world.took() == "forget game;tell;", "a suspended game that dies is reported to the menu");
+  }
+  {
+    Run r;
+    r.up();
+    r.world.title_error = 0x202;
+    r.ask(Command::launch, 5);
+    check(r.world.took() == "start;home;menu;" && r.world.seen.error == 0x202 && r.world.seen.title == 0, "a game that does not start brings the menu back with the reason");
+    r.world.say(Command::ready);
+    r.ask(Command::album);
+    check(r.world.took() == "window " + std::to_string(int(Command::album)) + ";" && r.world.seen.error == 0, "the album opens, the old error is gone");
+    r.world.events.push_back(Event::home);
+    r.steps();
+    check(r.world.took() == "close window;menu;", "HOME closes a system window");
+    r.world.say(Command::ready);
+    r.ask(Command::browser);
+    r.world.took();
+    r.world.applet = false;
+    r.steps();
+    check(r.world.took() == "menu;", "the menu returns when the window closes");
+  }
+  {
+    Run r;
+    r.up();
+    r.world.say(Command::homebrew);
+    r.steps(200);
+    r.world.clock += 100'000;
+    r.steps();
+    check(r.world.took().empty() && r.home.screen() == Run::Screen::menu, "homebrew runs in the menu's place undisturbed");
+    r.world.events.push_back(Event::home);
+    r.steps();
+    check(r.world.took() == "close window;menu;", "HOME leaves homebrew");
+    r.world.say(Command::ready);
+    r.ask(Command::homebrew);
+    check(r.world.took() == "menu;", "the menu returns when homebrew ends");
+  }
+  {
+    Run r;
+    r.up();
+    r.world.events.push_back(Event::sleep);
+    r.steps();
+    check(r.world.took() == "tell;sleep;" && r.world.seen.sleeping == 1, "the menu stops drawing before sleep");
+    r.world.events.push_back(Event::awake);
+    r.steps();
+    check(r.world.took() == "home;tell;" && r.world.seen.sleeping == 0, "and goes on after it");
+    r.game();
+    r.world.events.push_back(Event::sleep);
+    r.world.events.push_back(Event::awake);
+    r.steps();
+    check(r.world.took() == "sleep;game;", "waking up in a game returns to the game");
+  }
+  {
+    Run r;
+    r.up();
+    r.game();
+    r.to_menu();
+    r.world.took();
+    r.ask(Command::shutdown);
+    check(r.world.took().starts_with("stop game;off;"), "the game closes before the console turns off");
+    r.up();
+    r.ask(Command::restore);
+    check(r.world.took().starts_with("restore;"), "the standard menu can be restored from the menu");
+    r.world.events.push_back(Event::card_removed);
+    r.steps();
+    check(r.world.took().find("off;") != std::string::npos, "without the card the console turns off");
+  }
+  {
+    Run r;
+    r.world.starts = 2;
+    r.home.boot();
+    check(r.world.took() == "restore;reboot;" && r.world.starts == 0, "two failed starts bring the standard menu back");
+  }
+  {
+    Run r;
+    r.world.menu_works = false;
+    r.home.boot();
+    r.steps(5);
+    const std::string calls = r.world.took();
+    check(calls.starts_with("menu;menu;menu;menu;restore;reboot;"), "a menu that never opens brings the standard menu back");
+  }
+  {
+    Run r;
+    r.home.boot();
+    for (int i = 0; i < 3; ++i) {
+      r.world.applet = false;
+      r.steps(2);
+    }
+    check(r.world.took() == "menu;menu;menu;menu;", "a menu that closes at once is opened again");
+    r.world.applet = false;
+    r.steps();
+    check(r.world.took() == "restore;reboot;", "but not for ever");
+  }
+  {
+    Run r;
+    r.home.boot();
+    r.world.took();
+    r.world.clock += 26'000;
+    r.steps(2);
+    check(r.world.took() == "close window;menu;", "a silent menu is replaced");
+    for (int i = 0; i < 4; ++i) {
+      r.up();
+      r.world.clock += 120'000;
+      r.world.applet = false;
+      r.steps(2);
+    }
+    check(r.world.calls.find("restore") == std::string::npos, "a rare crash does not remove the replacement");
+  }
+  {
+    Run r;
+    r.up();
+    Request junk;
+    junk.magic = 1;
+    junk.command = Command::shutdown;
+    r.world.said.push_back(junk);
+    r.world.applet = false;
+    r.steps();
+    check(r.world.took().find("off") == std::string::npos, "foreign messages are ignored");
+  }
+}
+
+std::string read(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  std::stringstream out;
+  out << in.rdbuf();
+  return out.str();
+}
+void write(const fs::path& path, const std::string& text) {
+  fs::create_directories(path.parent_path());
+  std::ofstream(path, std::ios::binary) << text;
+}
+
+void install_tests(const fs::path& root) {
+  const Places places{root.string(), (root / "package").string(), (root / "switch/SwitchXMB/system").string()};
+  const fs::path home = root / "atmosphere/contents/0100000000001000/exefs.nsp";
+  const fs::path loader = root / "atmosphere/contents/0100000000001013/exefs.nsp";
+  const std::string menu = (root / "switch/SwitchXMB.nro").string();
+  write(root / "package/home.nsp", std::string(300'000, 'h') + "1");
+  write(root / "package/loader.nsp", "loader 1");
+  write(menu, "nro");
+  check(install_state(places) == InstallState::unsupported, "no Atmosphère, nothing to offer");
+  check(!install(places, menu).empty() && !fs::exists(root / "atmosphere"), "and nothing is written");
+  fs::create_directories(root / "atmosphere");
+  check(install_state(places) == InstallState::absent, "not installed at first");
+  check(!install(places, menu + "x").empty() && !fs::exists(home), "a missing menu is refused");
+
+  check(install(places, menu).empty(), "installs");
+  check(install_state(places) == InstallState::installed, "and knows it");
+  check(read(home) == read(root / "package/home.nsp") && read(loader) == "loader 1", "both programs are complete");
+  check(read(root / "switch/SwitchXMB/system/menu.txt") == menu + "\n", "the loader learns where the menu is");
+  check(!fs::exists(home.string() + ".new"), "no drafts are left");
+
+  write(root / "package/home.nsp", "home 2");
+  check(install_state(places) == InstallState::outdated, "another version is noticed");
+  check(install(places, menu).empty() && read(home) == "home 2" && install_state(places) == InstallState::installed, "and replaced");
+  check(!fs::exists(home.string() + ".before-switchxmb"), "our own old file is not kept as a stranger's");
+
+  check(uninstall(places).empty() && !fs::exists(home) && !fs::exists(loader), "uninstalls both");
+  check(!fs::exists(home.parent_path()) && install_state(places) == InstallState::absent, "and the empty folder");
+
+  write(home, "another menu");
+  write(home.parent_path() / "romfs/theme.szs", "theme");
+  check(install_state(places) == InstallState::foreign, "another replacement is recognised");
+  check(!uninstall(places).empty() && read(home) == "another menu", "and never removed as ours");
+  check(install(places, menu).empty() && read(home) == "home 2", "it can be replaced");
+  check(uninstall(places).empty() && read(home) == "another menu", "and comes back");
+  check(read(home.parent_path() / "romfs/theme.szs") == "theme", "themes are left alone");
+
+  fs::remove(home);
+  fs::create_directories(home / "x");  // cannot be written over
+  check(!install(places, menu).empty() || fs::exists(home), "a failure is reported");
+  fs::remove_all(home);
+  fs::remove(root / "package/loader.nsp");
+  fs::remove_all(home.string() + ".before-switchxmb");
+  check(!install(places, menu).empty() && !fs::exists(home), "an incomplete package installs nothing");
+
+  // The power went out between the mark and the file.
+  write(root / "package/loader.nsp", "loader 1");
+  check(install(places, menu).empty(), "installs again");
+  std::ofstream(root / "switch/SwitchXMB/system/0100000000001000.txt", std::ios::app) << "0000000000000000\n";
+  check(install_state(places) == InstallState::installed && uninstall(places).empty() && !fs::exists(home), "a half-finished update can still be removed");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  supervisor_tests();
+  install_tests(argc > 1 ? argv[1] : "home-card");
+  return failures == 0 ? 0 : 1;
+}

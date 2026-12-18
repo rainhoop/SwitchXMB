@@ -1,0 +1,55 @@
+# Putting SwitchXMB in place of the HOME menu and taking it out again.
+press a
+settle
+press left
+settle
+press down 10
+settle
+expect settings:home
+shot home_setting
+press a
+settle
+expect settings/home:home-install
+shot home_install
+press a
+wait 0.6
+expect dialog
+shot home_warning
+# the safe answer is the first one
+press a
+wait 0.6
+refute dialog
+press a
+wait 0.4
+press left
+press a
+wait 0.6
+called install home
+expect dialog
+shot home_installed
+press right
+press a
+wait 0.6
+expect settings/home:home-remove
+shot home_remove
+# a failure leaves the card alone and says why
+fail exefs.nsp: No space left on device
+press a
+wait 0.5
+press left
+press a
+wait 0.6
+expect dialog
+shot home_failed
+press a
+wait 0.5
+fail -
+press a
+wait 0.5
+press left
+press a
+wait 0.5
+called remove home
+press a
+wait 0.5
+called reboot

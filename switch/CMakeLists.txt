@@ -40,6 +40,39 @@ target_link_libraries(SwitchXMB PRIVATE
   PkgConfig::FFMPEG)
 set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+# The HOME menu replacement: a service in place of qlaunch and the loader that
+# opens SwitchXMB.nro for it. Both travel inside the .nro.
+add_executable(xmb_home home/home_main.cpp home/supervisor.cpp home/install.cpp)
+target_compile_features(xmb_home PRIVATE cxx_std_23)
+target_compile_options(xmb_home PRIVATE -Wall -Wextra)
+target_compile_definitions(xmb_home PRIVATE XMB_VERSION="${XMB_VERSION}")
+nx_create_exefs(xmb_home OUTPUT "${CMAKE_BINARY_DIR}/home.nsp"
+  CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/home/home.json")
+
+enable_language(ASM)
+add_executable(xmb_loader home/loader/main.c home/loader/trampoline.s)
+target_compile_definitions(xmb_loader PRIVATE VERSION="SwitchXMB ${XMB_VERSION}")
+target_link_options(xmb_loader PRIVATE -Wl,-wrap,exit)
+nx_create_exefs(xmb_loader OUTPUT "${CMAKE_BINARY_DIR}/loader.nsp"
+  CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/home/loader/loader.json")
+
+# The read-only files of the .nro plus the two programs above.
+set(XMB_ROMFS "${CMAKE_BINARY_DIR}/romfs")
+file(GLOB_RECURSE XMB_ROMFS_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/romfs/*")
+set(XMB_PROGRAMS "${CMAKE_BINARY_DIR}/home.nsp" "${CMAKE_BINARY_DIR}/loader.nsp")
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/romfs.stamp"
+  COMMAND ${CMAKE_COMMAND} -E rm -rf "${XMB_ROMFS}"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/romfs" "${XMB_ROMFS}"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${XMB_ROMFS}/system"
+  COMMAND ${CMAKE_COMMAND} -E copy ${XMB_PROGRAMS} "${XMB_ROMFS}/system"
+  COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/romfs.stamp"
+  DEPENDS ${XMB_ROMFS_FILES} ${XMB_PROGRAMS}
+  VERBATIM)
+add_custom_target(xmb_romfs DEPENDS "${CMAKE_BINARY_DIR}/romfs.stamp")
+add_dependencies(xmb_romfs xmb_home_nsp xmb_loader_nsp)
+set_target_properties(xmb_romfs PROPERTIES DKP_ASSET_FOLDER "${XMB_ROMFS}"
+  DKP_ASSET_FILES "${CMAKE_BINARY_DIR}/romfs.stamp")
+
 nx_generate_nacp(
   OUTPUT "${CMAKE_BINARY_DIR}/SwitchXMB.nacp"
   NAME "SwitchXMB"
@@ -50,5 +83,5 @@ nx_create_nro(SwitchXMB
   OUTPUT "${CMAKE_BINARY_DIR}/SwitchXMB.nro"
   ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.jpg"
   NACP "${CMAKE_BINARY_DIR}/SwitchXMB.nacp"
-  ROMFS "${CMAKE_CURRENT_SOURCE_DIR}/romfs"
+  ROMFS xmb_romfs
 )

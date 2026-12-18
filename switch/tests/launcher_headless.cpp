@@ -92,12 +92,32 @@ class FakeConsole final : public xmb::Platform {
             {"sdmc:/switch/tool/tool.nro", "Example Tool", "someone", "1.2", ""}};
   }
 
-  std::string launch_title(std::uint64_t id) override {
+  std::string launch_title(std::uint64_t id, const std::string& user) override {
     char text[40];
     std::snprintf(text, sizeof(text), "launch %016llx;", static_cast<unsigned long long>(id));
     calls += text;
+    if (!user.empty()) calls += "as " + user + ";";
     return error;
   }
+  const xmb::HomeMenu& home() override { return menu; }
+  void resume_title() override { calls += "resume;"; }
+  void close_title() override {
+    calls += "close;";
+    menu.running = 0;
+  }
+  xmb::home::InstallState home_install_state() override { return installed; }
+  std::string install_home_menu() override {
+    calls += "install home;";
+    if (error.empty()) installed = xmb::home::InstallState::installed;
+    return error;
+  }
+  std::string remove_home_menu() override {
+    calls += "remove home;";
+    if (error.empty()) installed = xmb::home::InstallState::absent;
+    return error;
+  }
+  xmb::HomeMenu menu;
+  xmb::home::InstallState installed = xmb::home::InstallState::absent;
   std::string launch_homebrew(const std::string& path) override {
     calls += "homebrew " + path + ";";
     return error;
@@ -294,6 +314,12 @@ int main(int argc, char** argv) {
     if (key == "--month") console.month = std::atoi(value.c_str()) - 1;
     if (key == "--hour") console.hour = std::atoi(value.c_str());
     if (key == "--applet") console.application = value != "1";
+    if (key == "--home") {  // in place of the HOME menu, "1" or the suspended game
+      console.application = false;
+      console.menu.active = true;
+      console.installed = xmb::home::InstallState::installed;
+      if (value != "1") console.menu.running = std::stoull(value, nullptr, 16);
+    }
   }
 
   open_log();
@@ -407,6 +433,8 @@ int main(int argc, char** argv) {
         console.loudest = 0;
       } else if (command == "quiet") {
         console.loudest = 0;
+      } else if (command == "foreign") {
+        console.installed = xmb::home::InstallState::foreign;
       } else if (command == "fail") {
         console.error = rest == "-" ? "" : rest;
       } else if (command == "type") {

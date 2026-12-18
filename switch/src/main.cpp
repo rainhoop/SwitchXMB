@@ -18,7 +18,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <memory>
+
+extern "C" u32 __nx_applet_exit_mode;
 
 import xmb.render;
 import xmb.launcher;
@@ -156,7 +159,7 @@ void resize_window(SDL_Window* window, SDL_GLContext context, Size& size) {
 
 // The frame loop. Returns when the user leaves or the system closes the app.
 void run(SDL_Window* window, SDL_GLContext context, Size size,
-         xmb::render::renderer& renderer, xmb::Launcher& launcher) {
+         xmb::render::renderer& renderer, xmb::Launcher& launcher, xmb::HomeShell& home) {
   Pad pad;
   GpuTimer gpu;
   gpu.init();
@@ -172,7 +175,14 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   int late = 0;
   int seconds = 0;
 
-  while (appletMainLoop() && !launcher.exit_requested()) {
+  int drawn = 0;
+
+  while (appletMainLoop() && !launcher.exit_requested() && !home.leaving()) {
+    home.poll();
+    if (home.sleeping()) {
+      svcSleepThread(30'000'000);
+      continue;
+    }
     const u64 now = armGetSystemTick();
     const double elapsed = static_cast<double>(now - last) * ticks_to_seconds;
     last = now;
@@ -196,6 +206,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     gpu.end_stage(gpu_stage::ui);
     gpu.end_frame();
     SDL_GL_SwapWindow(window);
+    if (++drawn == 20) home.ready();
 
     if (elapsed > 0.5) continue;
     second += elapsed;
@@ -222,7 +233,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   gpu.shutdown();
 }
 
-int start(const char* self) {
+int start(const char* self, bool home) {
   if (R_FAILED(romfsInit())) {
     log_line("[xmb] romfs unavailable");
     return 1;
@@ -263,10 +274,10 @@ int start(const char* self) {
 
     xmb::render::renderer renderer;
     if (renderer.initialize()) {
-      const std::unique_ptr<xmb::Platform> platform = xmb::make_switch_platform(self);
+      const std::unique_ptr<xmb::Platform> platform = xmb::make_switch_platform(self, home);
       xmb::Launcher launcher(*platform);
       if (launcher.initialize(renderer, size.width, size.height)) {
-        run(window, context, size, renderer, launcher);
+        run(window, context, size, renderer, launcher, xmb::home_shell(*platform));
         result = 0;
       }
       launcher.shutdown();
@@ -283,10 +294,29 @@ int start(const char* self) {
 
 }  // namespace
 
+// Opened by the service of switch/home, not by a person with an odd argument.
+bool opened_as_home_menu(int argc, char** argv) {
+  if (argc < 2 || std::strcmp(argv[1], "--home") != 0) return false;
+  AppletIdentityInfo caller{};
+  return appletGetAppletType() == AppletType_LibraryApplet &&
+         R_SUCCEEDED(appletGetCallerAppletIdentityInfo(&caller)) &&
+         caller.appletId == AppletId_SystemAppletMenu;
+}
+
 int main(int argc, char** argv) {
   open_log();
   log_line("[xmb] SwitchXMB " XMB_VERSION);
-  const int result = start(argc > 0 ? argv[0] : nullptr);
+  const bool home = opened_as_home_menu(argc, argv);
+  if (home) {
+    log_line("[xmb] running as the HOME menu");
+    __nx_applet_exit_mode = 1;  // closing ends the window, not just this .nro
+  } else if (argc > 1 && std::strcmp(argv[1], "--home") == 0) {
+    log_line("[xmb] opened in the menu slot by something else");
+    close_log();
+    __nx_applet_exit_mode = 1;
+    return 0;
+  }
+  const int result = start(argc > 0 ? argv[0] : nullptr, home);
   log_line("[xmb] closed with %d", result);
   close_log();
   return result;

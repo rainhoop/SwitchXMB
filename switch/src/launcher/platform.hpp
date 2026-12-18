@@ -1,5 +1,7 @@
 #pragma once
 
+#include "install.hpp"
+
 #include <cstdint>
 #include <ctime>
 #include <functional>
@@ -105,6 +107,17 @@ enum class SystemAction {
   mii,
 };
 
+// SwitchXMB in the place of the HOME menu, see switch/home.
+struct HomeMenu {
+  bool active = false;
+  bool first = false;         // the console has just been switched on
+  std::uint64_t running = 0;  // suspended game
+  std::string error;          // why the last request failed
+};
+
+// The user closed a system window: nothing happened and nothing to report.
+inline constexpr const char* kCancelled = "cancelled";
+
 class Platform {
  public:
   virtual ~Platform() = default;
@@ -120,9 +133,17 @@ class Platform {
   virtual std::vector<std::string> album_folders() = 0;
 
   // Main-thread calls. They return "" on success or an error code to show.
-  virtual std::string launch_title(std::uint64_t id) = 0;
+  virtual std::string launch_title(std::uint64_t id, const std::string& user) = 0;
   virtual std::string launch_homebrew(const std::string& path) = 0;
   virtual std::string run(SystemAction action, const std::string& argument) = 0;
+  virtual const HomeMenu& home() = 0;
+  virtual void resume_title() = 0;
+  virtual void close_title() = 0;
+  virtual home::InstallState home_install_state() = 0;
+  // Takes effect at the next start of the console.
+  virtual std::string install_home_menu() = 0;
+  virtual std::string remove_home_menu() = 0;
+
   virtual bool keyboard(const std::string& header, std::string& text) = 0;
 
   virtual DeviceStatus status() = 0;

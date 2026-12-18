@@ -8,6 +8,7 @@
 #include "artwork.hpp"
 #include "log.hpp"
 #include "paths.hpp"
+#include "protocol.hpp"
 
 extern "C" {
 #include "puff.h"
@@ -15,6 +16,8 @@ extern "C" {
 
 #include <SDL2/SDL_mixer.h>
 #include <switch.h>
+
+extern "C" u32 __nx_applet_exit_mode;
 
 #include <dirent.h>
 #include <strings.h>
@@ -105,9 +108,17 @@ bool inflate_names(const NacpStruct& nacp, std::vector<NacpLanguageEntry>& out) 
          size >= sizeof(NacpLanguageEntry);
 }
 
-class SwitchPlatform final : public Platform {
+class SwitchPlatform final : public Platform, public HomeShell {
  public:
-  explicit SwitchPlatform(const char* self) : self_(self != nullptr ? self : "") {
+  SwitchPlatform(const char* self, bool home) : self_(self != nullptr ? self : "") {
+    if (self_.starts_with('/')) self_ = "sdmc:" + self_;
+    home_.active = home;
+    poll();
+    // Until the console restarts, "My page" of the standard menu opens us too.
+    if (home && !linked_) {
+      log_line("[xmb] no word from the service: running as an ordinary app");
+      home_.active = false;
+    }
     service("ns", nsInitialize(), ns_);
     service("account", accountInitialize(AccountServiceType_System), account_);
     if (!account_) service("account (app)", accountInitialize(AccountServiceType_Application), account_);
@@ -312,7 +323,67 @@ class SwitchPlatform final : public Platform {
   }
 
   // -------------------------------------------------------------- actions
-  std::string launch_title(std::uint64_t id) override {
+  // ------------------------------------------------- SwitchXMB as HOME menu
+  const HomeMenu& home() override { return home_; }
+
+  void resume_title() override { (void)ask(home::Command::resume); }
+  void close_title() override { (void)ask(home::Command::close_title); }
+
+  home::InstallState home_install_state() override { return home::install_state(home::Places{}); }
+
+  std::string install_home_menu() override {
+    const std::string why = home::install(home::Places{}, self_);
+    log_line("[xmb] HOME menu replacement: %s", why.empty() ? "installed" : why.c_str());
+    log_flush();
+    return why;
+  }
+
+  std::string remove_home_menu() override {
+    if (home_.active) return ask(home::Command::restore);
+    const std::string why = home::uninstall(home::Places{});
+    log_line("[xmb] standard HOME menu: %s", why.empty() ? "restored" : why.c_str());
+    log_flush();
+    return why;
+  }
+
+  void poll() override {
+    if (!home_.active) return;
+    AppletStorage storage;
+    while (R_SUCCEEDED(appletPopInData(&storage))) {
+      home::Status status{};
+      s64 size = 0;
+      const bool good = R_SUCCEEDED(appletStorageGetSize(&storage, &size)) && size == sizeof(status) &&
+                        R_SUCCEEDED(appletStorageRead(&storage, 0, &status, sizeof(status))) &&
+                        status.magic == home::kMagic;
+      appletStorageClose(&storage);
+      if (!good) continue;  // the common arguments of every system window
+      linked_ = true;
+      home_.running = status.title;
+      if (status.error != 0) home_.error = error_code(status.error);
+      home_.first = status.first != 0;
+      sleeping_since_ = status.sleeping != 0 ? armGetSystemTick() : 0;
+    }
+  }
+  void ready() override {
+    if (home_.active) (void)ask(home::Command::ready);
+  }
+  bool leaving() const override { return leaving_; }
+  // Should the service forget about us, the picture returns on its own.
+  bool sleeping() const override {
+    return sleeping_since_ != 0 && armTicksToNs(armGetSystemTick() - sleeping_since_) < 3'000'000'000ULL;
+  }
+
+  std::string launch_title(std::uint64_t id, const std::string& user) override {
+    if (home_.active) {
+      home::Request request;
+      request.command = home::Command::launch;
+      request.title = id;
+      AccountUid uid = uid_value(user);
+      if (wants_user(id) && !choose_user(uid)) return kCancelled;
+      request.user[0] = uid.uid[0];
+      request.user[1] = uid.uid[1];
+      return send(request);
+    }
     log_line("[xmb] launching %016llx", static_cast<unsigned long long>(id));
     return report("appletRequestLaunchApplication", appletRequestLaunchApplication(id, nullptr));
   }
@@ -323,12 +394,30 @@ class SwitchPlatform final : public Platform {
       return russian_ ? "Этот загрузчик не умеет запускать другие .nro."
                       : "This loader cannot start another .nro.";
     }
-    return report("envSetNextLoad", envSetNextLoad(path.c_str(), ("\"" + path + "\"").c_str()));
+    const std::string why =
+        report("envSetNextLoad", envSetNextLoad(path.c_str(), ("\"" + path + "\"").c_str()));
+    if (why.empty()) __nx_applet_exit_mode = 0;  // stay in this process: the loader goes on
+    if (why.empty() && home_.active) {
+      return ask(home::Command::homebrew);
+    }
+    return why;
   }
 
   std::string run(SystemAction action, const std::string& argument) override {
     log_line("[xmb] system action %d", static_cast<int>(action));
     log_flush();
+    if (home_.active) {
+      switch (action) {
+        case SystemAction::shutdown: return ask(home::Command::shutdown);
+        case SystemAction::reboot: return ask(home::Command::reboot);
+        case SystemAction::sleep: return ask(home::Command::sleep);
+        case SystemAction::album: return ask(home::Command::album);
+        case SystemAction::internet: return ask(home::Command::internet);
+        case SystemAction::mii: return ask(home::Command::mii);
+        case SystemAction::browser: return ask(home::Command::browser, argument);
+        default: break;  // these windows open on top of the menu
+      }
+    }
     switch (action) {
       case SystemAction::shutdown:
         return power("shutdown", application_ ? appletRequestToShutdown() : appletStartShutdownSequence(), false);
@@ -922,6 +1011,53 @@ class SwitchPlatform final : public Platform {
     return R_FAILED(result) ? error_code(result) : std::string("HOME");
   }
 
+  std::string ask(home::Command command, const std::string& text = {}) {
+    home::Request request;
+    request.command = command;
+    text.copy(request.text, sizeof(request.text) - 1);
+    return send(request);
+  }
+
+  std::string send(const home::Request& request) {
+    AppletStorage storage;
+    Result result = libappletCreateWriteStorage(&storage, &request, sizeof(request));
+    if (R_SUCCEEDED(result)) result = appletPushOutData(&storage);  // closes it
+    log_line("[xmb] request %u -> 0x%08x", static_cast<unsigned>(request.command), result);
+    if (R_FAILED(result)) return error_code(result);
+    using home::Command;
+    const Command command = request.command;
+    if (command != Command::ready && command != Command::sleep && command != Command::close_title) {
+      leaving_ = true;  // carried out when this window has closed
+    }
+    return {};
+  }
+
+  // Games that choose their players themselves must not be given one.
+  static bool wants_user(std::uint64_t id) {
+    const auto control = std::make_unique<NsApplicationControlData>();
+    u64 size = 0;
+    const Result result = nsGetApplicationControlData(NsApplicationControlSource_Storage, id,
+                                                      control.get(), sizeof(*control), &size);
+    return R_FAILED(result) || control->nacp.startup_user_account != 0;
+  }
+
+  // Keeps a user that exists, takes the only one, asks when there are several.
+  static bool choose_user(AccountUid& user) {
+    std::array<AccountUid, ACC_USER_LIST_SIZE> list{};
+    s32 count = 0;
+    if (R_FAILED(accountListAllUsers(list.data(), ACC_USER_LIST_SIZE, &count)) || count <= 0) return true;
+    for (s32 i = 0; i < count; ++i) {
+      const AccountUid& one = list[static_cast<std::size_t>(i)];
+      if (one.uid[0] == user.uid[0] && one.uid[1] == user.uid[1]) return true;
+    }
+    user = list[0];
+    if (count == 1) return true;
+    PselUserSelectionSettings options{};
+    const Result result = pselShowUserSelector(&user, &options);
+    log_line("[xmb] user selector -> 0x%08x", result);
+    return R_SUCCEEDED(result) && accountUidIsValid(&user);
+  }
+
   static std::string browse(const std::string& url) {
     auto config = std::make_unique<WebCommonConfig>();
     Result result = webPageCreate(config.get(), url.c_str());
@@ -941,6 +1077,10 @@ class SwitchPlatform final : public Platform {
     load_sounds({});
   }
 
+  HomeMenu home_;
+  bool linked_ = false;
+  bool leaving_ = false;
+  u64 sleeping_since_ = 0;
   std::string self_;
   const u32 main_core_ = svcGetCurrentProcessorNumber();
   bool ns_ = false, account_ = false, pdm_ = false, psm_ = false, nifm_ = false;
@@ -962,8 +1102,10 @@ class SwitchPlatform final : public Platform {
 
 }  // namespace
 
-std::unique_ptr<Platform> make_switch_platform(const char* self) {
-  return std::make_unique<SwitchPlatform>(self);
+std::unique_ptr<Platform> make_switch_platform(const char* self, bool home) {
+  return std::make_unique<SwitchPlatform>(self, home);
 }
+
+HomeShell& home_shell(Platform& platform) { return static_cast<SwitchPlatform&>(platform); }
 
 }  // namespace xmb

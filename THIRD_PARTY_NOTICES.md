@@ -17,6 +17,15 @@ are derived from the sources below; each keeps its own license.
   the `switch/` tree of the GPL-3.0 OpenXMB Switch port repository. Its wave and
   Sony microcode parts are gone; the waves and the glass are this project's own.
 
+## HOME menu replacement (`switch/home/`)
+
+- `loader/` — nx-hbloader (https://github.com/switchbrew/nx-hbloader), Copyright
+  2017-2018 nx-hbloader Authors, ISC License (`switch/home/loader/LICENSE.md`).
+  Changed to open SwitchXMB and to end the process when an app closes.
+- `home_main.cpp` — written for this project. The order of system calls a HOME
+  menu has to make follows sSystem of sLaunch
+  (https://github.com/SKY1XS/slaunch-xmb-remastered), GPL-3.0.
+
 ## Linked libraries
 
 - FFmpeg 7.1 (devkitPro `switch-ffmpeg`, built with `--enable-gpl`): GPL.

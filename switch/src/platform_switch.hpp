@@ -8,6 +8,18 @@ namespace xmb {
 
 // The real console behind the launcher (libnx, SDL2_mixer, SteamGridDB).
 // `self` is the path of the running .nro, so it is not listed among the apps.
-std::unique_ptr<Platform> make_switch_platform(const char* self);
+// `home`: started by the service of switch/home as the HOME menu.
+std::unique_ptr<Platform> make_switch_platform(const char* self, bool home);
+
+// The part of the HOME menu the frame loop deals with.
+class HomeShell {
+ public:
+  virtual ~HomeShell() = default;
+  virtual void poll() = 0;            // news from the service
+  virtual void ready() = 0;           // the picture is on the screen
+  virtual bool leaving() const = 0;   // a request is waiting for this window to close
+  virtual bool sleeping() const = 0;  // draw nothing for now
+};
+HomeShell& home_shell(Platform& platform);
 
 }  // namespace xmb

@@ -1,0 +1,15 @@
+# SwitchXMB as the HOME menu, with a game suspended.
+settle
+expect game:0100000000012000
+shot home_running
+press x
+settle
+shot home_options
+press b
+settle
+# A resumes it
+press a
+wait 1
+called resume;
+wait 6
+exit

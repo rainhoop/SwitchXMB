@@ -497,6 +497,8 @@ struct Launcher::Impl {
   std::function<void()> pending_launch;  // runs once the screen is black
   float launch_t = 0.0f;
   bool launched = false;
+  std::uint64_t running_shown = 0;  // the suspended game the lists know about
+  bool home_checked = false;        // the failure of the last request was shown
   float launched_time = 0.0f;
 
   // -------------------------------------------------------------- theme
@@ -678,14 +680,18 @@ struct Launcher::Impl {
     if (!placed && titles_ready) {
       placed = true;
       for (std::size_t i = 0; i < columns.size(); ++i) {
-        if (columns[i].id == "game") focus_first_game(columns[i].level);
+        if (columns[i].id == "game") focus_first_game(columns[i].level, platform.home().running);
       }
     }
   }
 
-  static void focus_first_game(Level& level) {
+  // `wanted`, when it is in the list, else the first one.
+  static void focus_first_game(Level& level, std::uint64_t wanted = 0) {
+    const bool listed = std::any_of(level.items.begin(), level.items.end(), [wanted](const Item& item) {
+      return wanted != 0 && item.title_id == wanted;
+    });
     for (std::size_t i = 0; i < level.items.size(); ++i) {
-      if (level.items[i].title_id == 0) continue;
+      if (level.items[i].title_id == 0 || (listed && level.items[i].title_id != wanted)) continue;
       level.selected = static_cast<int>(i);
       level.position = static_cast<float>(i);
       return;
@@ -896,7 +902,16 @@ struct Launcher::Impl {
   }
 
   void run_action(SystemAction action, const std::string& argument = {}) {
+    if (action == SystemAction::home_menu && platform.home().active) {
+      message(S("Системные настройки недоступны", "System Settings are not available"),
+              S("Они есть только внутри стандартного меню HOME, а сейчас вместо него "
+                "SwitchXMB. Чтобы попасть в них, верните стандартное меню: Настройки → Меню HOME.",
+                "They are part of the standard HOME menu, and SwitchXMB is in its place. To reach "
+                "them, bring the standard menu back: Settings → HOME Menu."));
+      return;
+    }
     const std::string error = platform.run(action, argument);
+    if (error == kCancelled) return;
     if (!error.empty() && action == SystemAction::home_menu) {
       message(S("Нажмите HOME на контроллере", "Press HOME on the controller"),
               S("Система не дала открыть меню HOME из приложения. Нажмите кнопку HOME, "
@@ -905,7 +920,7 @@ struct Launcher::Impl {
                 "then choose System Settings. SwitchXMB stays open."));
     } else if (!error.empty()) {
       std::string hint = S("Код ошибки: ", "Error code: ") + error;
-      if (!platform.application_mode()) {
+      if (!platform.application_mode() && !platform.home().active) {
         hint += S("\nСейчас SwitchXMB запущен в режиме апплета. Запустите его, "
                   "удерживая R при старте любой игры: так доступны все функции.",
                   "\nSwitchXMB is running in applet mode. Hold R while starting any "
@@ -922,8 +937,31 @@ struct Launcher::Impl {
   }
 
   void launch_title(std::uint64_t id) {
+    const std::uint64_t running = platform.home().running;
+    if (running == id) return resume_title();
+    if (running != 0) {
+      const TitleInfo* title = find_title(running);
+      return confirm(S("Сейчас приостановлена игра «", "A game is suspended: \"") +
+                         (title != nullptr ? title->name : std::string("?")) +
+                         S("». Закрыть её? Несохранённое будет потеряно.",
+                           "\". Close it? Unsaved progress will be lost."),
+                     S("Закрыть и запустить", "Close and start"), [this, id] { start_title(id); });
+    }
+    start_title(id);
+  }
+
+  void resume_title() {
+    begin_launch([this] {
+      platform.resume_title();
+      launched = true;
+      launched_time = 0.0f;
+    });
+  }
+
+  void start_title(std::uint64_t id) {
     begin_launch([this, id] {
-      const std::string error = platform.launch_title(id);
+      const std::string error = platform.launch_title(id, settings.active_user);
+      if (error == kCancelled) return;
       if (error.empty()) {
         // The system now closes this app and starts the game. Stay on the
         // black screen until it does; leave on our own if it never asks.
@@ -932,7 +970,7 @@ struct Launcher::Impl {
         return;
       }
       std::string text = S("Код ошибки: ", "Error code: ") + error + "\n";
-      text += platform.application_mode()
+      text += platform.application_mode() || platform.home().active
                   ? S("Проверьте, что картридж вставлен, а игра не повреждена.",
                       "Check that the game card is inserted and the game is not corrupted.")
                   : S("Запустите SwitchXMB через удержание R при старте любой игры: "
@@ -1370,7 +1408,7 @@ struct Launcher::Impl {
 
   std::vector<Item> power_items() {
     std::vector<Item> out;
-    out.push_back(action("exit", S("Выйти из SwitchXMB", "Leave SwitchXMB"),
+    if (!platform.home().active) out.push_back(action("exit", S("Выйти из SwitchXMB", "Leave SwitchXMB"),
                          S("Возвращает в меню homebrew.", "Returns to the homebrew menu."),
                          sys("xmb/exit"), [this] { exit = true; }));
     if (!platform.application_mode()) {
@@ -1436,6 +1474,10 @@ struct Launcher::Impl {
                            "parental controls, data transfer and TV output exist only there."),
                          sys("items/icon_switch_settings"),
                          [this] { run_action(SystemAction::home_menu); }));
+    out.push_back(folder("home", S("Меню HOME", "HOME Menu"),
+                         S("Запускать SwitchXMB вместо стандартного меню или вернуть его обратно.",
+                           "Start SwitchXMB in place of the standard menu, or bring that back."),
+                         badge("xmb/star"), &Impl::home_items));
     out.push_back(action("system", S("Сведения о системе", "System Information"),
                          S("Версии, память и состояние SwitchXMB.",
                            "Versions, storage and SwitchXMB status."),
@@ -1455,6 +1497,105 @@ struct Launcher::Impl {
       });
     }));
     return out;
+  }
+
+  // ------------------------------------------------- SwitchXMB as HOME menu
+  std::vector<Item> home_items() {
+    using home::InstallState;
+    std::vector<Item> out;
+    const InstallState state = platform.home_install_state();
+    if (state == InstallState::unsupported) {
+      out.push_back(action("home-none", S("Недоступно", "Not available"),
+                           S("На SD-карте нет папки atmosphere: заменить меню может только Atmosphère.",
+                             "There is no atmosphere folder on the SD card: only Atmosphère can "
+                             "replace the menu."),
+                           sys("xmb/info"), [this] { platform.play(Sound::cancel); }));
+      return out;
+    }
+    if (state != InstallState::installed) {
+      const bool update = state == InstallState::outdated;
+      out.push_back(action("home-install",
+                           update ? S("Обновить", "Update")
+                                  : S("Поставить SwitchXMB вместо меню HOME",
+                                      "Put SwitchXMB in place of the HOME menu"),
+                           update ? S("Служба на карте осталась от другой версии.",
+                                      "The service on the card is from another version.")
+                                  : S("Будет открываться при включении консоли и по кнопке HOME.",
+                                      "Opens when the console starts and with the HOME button."),
+                           sys("xmb/star"), [this, state] { ask_home_install(state); }));
+    }
+    if (state == InstallState::installed || state == InstallState::outdated) {
+      out.push_back(action("home-remove", S("Вернуть стандартное меню HOME", "Restore the standard HOME menu"),
+                           S("Убирает службу SwitchXMB и перезапускает консоль.",
+                             "Removes the SwitchXMB service and restarts the console."),
+                           sys("xmb/restart"), [this] {
+        confirm(S("Вернуть стандартное меню HOME? Консоль перезапустится, запущенная игра закроется. "
+                  "SwitchXMB останется обычным приложением.",
+                  "Restore the standard HOME menu? The console restarts and a running game closes. "
+                  "SwitchXMB stays as an ordinary app."),
+                S("Вернуть", "Restore"), [this] { remove_home(); });
+      }));
+    }
+    out.push_back(action("home-help", S("Если консоль не запускается", "If the console does not start"),
+                         S("Как вернуть стандартное меню без SwitchXMB.",
+                           "How to get the standard menu back without SwitchXMB."),
+                         sys("xmb/info"), [this] {
+      message(S("Как вернуть меню HOME", "Getting the HOME menu back"), home_rescue());
+    }));
+    return out;
+  }
+
+  std::string home_rescue() const {
+    return S("После двух неудачных включений SwitchXMB сам возвращает стандартное меню. Вручную: "
+             "выключите консоль, вставьте SD-карту в компьютер и удалите папку "
+             "atmosphere/contents/0100000000001000.",
+             "After two failed starts SwitchXMB brings the standard menu back by itself. By hand: turn "
+             "the console off, put the SD card into a computer and delete the folder "
+             "atmosphere/contents/0100000000001000.");
+  }
+
+  void ask_home_install(home::InstallState state) {
+    std::string text =
+        S("Пробная функция: на консоли она ещё не проверялась. Сделайте копию SD-карты.\n"
+          "Пока стоит замена, недоступны системные настройки, eShop и новости; homebrew получает "
+          "меньше памяти. Изменённая система всегда несёт риск бана.\n",
+          "Experimental: it has not been tested on a console yet. Back up the SD card.\n"
+          "While it is installed, System Settings, eShop and News are not available, and homebrew "
+          "gets less memory. A modified system always carries the risk of a ban.\n");
+    if (state == home::InstallState::foreign) {
+      text += S("Сейчас стоит другая замена меню. Она сохранится и вернётся при удалении.\n",
+                "Another menu replacement is installed. It is kept and comes back on removal.\n");
+    }
+    text += home_rescue();
+    confirm(std::move(text), S("Поставить", "Install"), [this] {
+      const std::string error = platform.install_home_menu();
+      refresh();
+      if (!error.empty()) {
+        return message(S("Не удалось поставить, на карте всё осталось как было",
+                         "Could not install, the card is unchanged"), error);
+      }
+      ask_restart(S("Готово. SwitchXMB откроется вместо меню HOME после перезапуска консоли.",
+                    "Done. SwitchXMB opens in place of the HOME menu after a restart."));
+    });
+  }
+
+  void remove_home() {
+    const std::string error = platform.remove_home_menu();
+    refresh();
+    if (!error.empty()) {
+      message(S("Не удалось вернуть меню", "Could not restore the menu"), error + "\n" + home_rescue());
+    } else if (!platform.home().active) {
+      ask_restart(S("Готово. Стандартное меню вернётся после перезапуска консоли.",
+                    "Done. The standard menu returns after a restart."));
+    }
+  }
+
+  void ask_restart(std::string text) {
+    Dialog box;
+    box.text = std::move(text);
+    box.buttons.push_back({S("Перезапустить", "Restart"), [this] { run_action(SystemAction::reboot); }});
+    box.buttons.push_back({S("Позже", "Later"), {}});
+    open_dialog(std::move(box));
   }
 
   static constexpr const char* kStandardIcons = "standard";
@@ -2171,6 +2312,9 @@ struct Launcher::Impl {
       if (!item.sub.empty()) item.sub += "  ·  ";
       item.sub += played;
     }
+    if (platform.home().running == title.id) {
+      item.sub = S("Приостановлена", "Suspended") + (item.sub.empty() ? "" : "  ·  " + item.sub);
+    }
     const auto own = own_icons.find(title.id);
     item.icon = {own != own_icons.end() ? own->second : title.icon, false, true};
     item.title_id = title.id;
@@ -2182,7 +2326,16 @@ struct Launcher::Impl {
 
   Options title_options(std::uint64_t id) {
     Options out;
-    out.push_back({S("Запустить", "Start"), [this, id] { launch_title(id); }});
+    if (platform.home().running == id) {
+      out.push_back({S("Продолжить", "Resume"), [this] { resume_title(); }});
+      out.push_back({S("Закрыть игру", "Close the game"), [this] {
+        confirm(S("Закрыть игру? Несохранённое будет потеряно.",
+                  "Close the game? Unsaved progress will be lost."),
+                S("Закрыть", "Close"), [this] { platform.close_title(); });
+      }});
+    } else {
+      out.push_back({S("Запустить", "Start"), [this, id] { launch_title(id); }});
+    }
     out.push_back({library.favorite(id) ? S("Открепить", "Unpin") : S("Закрепить", "Pin"),
                    [this, id] {
       library.set_favorite(id, !library.favorite(id));
@@ -2575,8 +2728,8 @@ struct Launcher::Impl {
   std::vector<Item> app_items() {
     std::vector<Item> out;
     out.push_back(action("album", S("Альбом", "Album"),
-                         S("Системный альбом: снимки экрана и видео.",
-                           "The console's album: screenshots and videos."),
+                         S("Системный альбом. Если открывается hbmenu, держите R при запуске.",
+                           "The console's album. If hbmenu opens instead, hold R while starting."),
                          sys("ps3/images"), [this] { run_action(SystemAction::album); }));
     for (const HomebrewInfo& app : homebrew) {
       Item item;
@@ -4004,6 +4157,22 @@ struct Launcher::Impl {
   }
 
   // ============================================================== update
+  void update_home() {
+    const HomeMenu& now = platform.home();
+    if (!now.active) return;
+    if (now.running != running_shown) {
+      running_shown = now.running;
+      refresh();
+    }
+    if (!home_checked && interactive()) {
+      home_checked = true;
+      if (!now.error.empty()) {
+        message(S("Не удалось выполнить действие", "The action failed"),
+                S("Код ошибки: ", "Error code: ") + now.error);
+      }
+    }
+  }
+
   void update(double dt64) {
     const float dt = static_cast<float>(std::clamp(dt64, 0.0, 0.1));
     time += dt;
@@ -4016,6 +4185,7 @@ struct Launcher::Impl {
       clock = platform.local_time();
       device = platform.status();
     }
+    update_home();
     update_theme(dt);
     wave_clock += static_cast<double>(dt) * settings.wave_speed / 100.0;
 
@@ -5651,7 +5821,9 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
     if (d.columns[i].id == "game") d.category = static_cast<int>(i);
   }
   d.category_position = static_cast<float>(d.category);
-  d.booting = d.settings.startup != 0;
+  // Coming back from a game is not a start of the console.
+  d.booting = d.settings.startup != 0 && (!d.platform.home().active || d.platform.home().first);
+  d.running_shown = d.platform.home().running;
   d.start_loader();
   d.start_music();
   return true;

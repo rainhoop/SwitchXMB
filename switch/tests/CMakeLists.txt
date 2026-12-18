@@ -43,7 +43,7 @@ target_link_libraries(launcher_headless PRIVATE
 add_executable(artwork_probe artwork_probe.cpp "${XMB_SRC}/artwork.cpp" "${XMB_SRC}/log.cpp")
 target_compile_options(artwork_probe PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(artwork_probe PRIVATE XMB_HEADLESS=1 XMB_VERSION="${XMB_VERSION}")
-target_include_directories(artwork_probe PRIVATE "${XMB_SRC}")
+target_include_directories(artwork_probe PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")
 target_link_libraries(artwork_probe PRIVATE PkgConfig::CURL PkgConfig::JANSSON Threads::Threads)
 
 add_executable(launcher_tests launcher_tests.cpp
@@ -52,8 +52,12 @@ add_executable(launcher_tests launcher_tests.cpp
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff/puff.c")
 target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(launcher_tests PRIVATE XMB_HEADLESS=1)
-target_include_directories(launcher_tests PRIVATE "${XMB_SRC}"
+target_include_directories(launcher_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home"
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff")
+
+add_executable(home_tests home_tests.cpp "${XMB_ROOT}/home/supervisor.cpp" "${XMB_ROOT}/home/install.cpp")
+target_compile_options(home_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(home_tests PRIVATE "${XMB_ROOT}/home")
 
 add_executable(maxmb_content_tests maxmb_content_tests.cpp "${XMB_SRC}/maxmb/content.cpp")
 target_compile_options(maxmb_content_tests PRIVATE -Wall -Wextra -Wpedantic)
@@ -62,12 +66,12 @@ target_include_directories(maxmb_content_tests PRIVATE "${XMB_SRC}")
 add_executable(video_tests video_tests.cpp "${XMB_SRC}/launcher/video.cpp" "${XMB_SRC}/log.cpp")
 target_compile_options(video_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(video_tests PRIVATE XMB_HEADLESS=1)
-target_include_directories(video_tests PRIVATE "${XMB_SRC}")
+target_include_directories(video_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")
 target_link_libraries(video_tests PRIVATE PkgConfig::FFMPEG Threads::Threads)
 
 add_executable(music_tests music_tests.cpp "${XMB_SRC}/launcher/audio.cpp" "${XMB_SRC}/launcher/music.cpp"
   "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/log.cpp")
 target_compile_options(music_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(music_tests PRIVATE XMB_HEADLESS=1)
-target_include_directories(music_tests PRIVATE "${XMB_SRC}")
+target_include_directories(music_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")
 target_link_libraries(music_tests PRIVATE PkgConfig::FFMPEG Threads::Threads)

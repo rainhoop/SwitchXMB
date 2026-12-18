@@ -113,7 +113,7 @@ settle
 shot english
 press b
 settle
-press down 5
+press down 6
 settle
 expect settings:system
 press a
