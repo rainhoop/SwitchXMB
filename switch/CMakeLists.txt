@@ -26,6 +26,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/launcher.cmake")
 
 add_executable(SwitchXMB
   src/main.cpp
+  src/crash.cpp
   src/platform_switch.cpp
   src/artwork.cpp
   src/gpu_timer.cpp
@@ -38,7 +39,7 @@ target_link_libraries(SwitchXMB PRIVATE
   PkgConfig::SDL2MIXER PkgConfig::SDL2IMAGE PkgConfig::SDL2 PkgConfig::GLES2
   PkgConfig::HARFBUZZ PkgConfig::FREETYPE PkgConfig::CURL PkgConfig::JANSSON
   PkgConfig::FFMPEG)
-target_link_options(SwitchXMB PRIVATE -Wl,-wrap,fatalThrow)  # see stopped() in main.cpp
+target_link_options(SwitchXMB PRIVATE -Wl,-wrap,fatalThrow -Wl,-wrap,abort)  # crash.cpp
 set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # The HOME menu replacement: a service in place of qlaunch and the loader that

@@ -41,6 +41,30 @@ bool read_file(const std::string& path, Bytes& out) {
   return good;
 }
 
+// The service is close to 10 MB and has to look at its own file with little
+// memory left, so programs are read in pieces.
+template <typename Use>
+bool each_block(const std::string& path, Use use) {
+  std::FILE* file = std::fopen(path.c_str(), "rb");
+  if (file == nullptr) return false;
+  Bytes block(32768);
+  std::size_t got = 0;
+  bool good = true;
+  while (good && (got = std::fread(block.data(), 1, block.size(), file)) > 0) good = use(block.data(), got);
+  good = good && std::ferror(file) == 0;
+  std::fclose(file);
+  return good;
+}
+
+bool holds(const std::string& path, const Bytes& data) {
+  std::size_t at = 0;
+  return each_block(path, [&](const unsigned char* block, std::size_t size) {
+           if (size > data.size() - at || std::memcmp(data.data() + at, block, size) != 0) return false;
+           at += size;
+           return true;
+         }) && at == data.size();
+}
+
 std::string failure(const std::string& path) {
   return path + ": " + (errno != 0 ? std::strerror(errno) : "error");
 }
@@ -55,8 +79,7 @@ std::string write_file(const std::string& path, const Bytes& data) {
   good = std::fflush(file) == 0 && good;
   good = fsync(fileno(file)) == 0 && good;
   good = std::fclose(file) == 0 && good;
-  Bytes check;
-  if (good && (!read_file(draft, check) || check != data)) {
+  if (good && !holds(draft, data)) {
     errno = EIO;
     good = false;
   }
@@ -76,20 +99,37 @@ std::string folder(const Places& places, const char* id) {
 std::string program(const Places& places, const char* id) { return folder(places, id) + "/exefs.nsp"; }
 
 // FNV-1a: tells our files from those of another menu.
-std::string mark(const Bytes& data) {
-  std::uint64_t hash = 0xcbf29ce484222325ULL;
-  for (const unsigned char byte : data) hash = (hash ^ byte) * 0x100000001b3ULL;
+constexpr std::uint64_t kMarkStart = 0xcbf29ce484222325ULL;
+void mark_more(std::uint64_t& hash, const unsigned char* data, std::size_t size) {
+  for (std::size_t i = 0; i < size; ++i) hash = (hash ^ data[i]) * 0x100000001b3ULL;
+}
+std::string mark_text(std::uint64_t hash) {
   char text[24];
   std::snprintf(text, sizeof(text), "%016llx\n", static_cast<unsigned long long>(hash));
   return text;
+}
+std::string mark(const Bytes& data) {
+  std::uint64_t hash = kMarkStart;
+  mark_more(hash, data.data(), data.size());
+  return mark_text(hash);
+}
+// Empty when the file cannot be read.
+std::string mark_of(const std::string& path) {
+  std::uint64_t hash = kMarkStart;
+  const bool good = each_block(path, [&](const unsigned char* block, std::size_t size) {
+    mark_more(hash, block, size);
+    return true;
+  });
+  return good ? mark_text(hash) : std::string{};
 }
 
 std::string record(const Places& places, const char* id) { return places.data + "/" + id + ".txt"; }
 
 bool ours(const Places& places, const char* id) {
-  Bytes data, saved;
-  if (!read_file(program(places, id), data) || !read_file(record(places, id), saved)) return false;
-  return std::string(saved.begin(), saved.end()).find(mark(data)) != std::string::npos;
+  Bytes saved;
+  const std::string now = mark_of(program(places, id));
+  if (now.empty() || !read_file(record(places, id), saved)) return false;
+  return std::string(saved.begin(), saved.end()).find(now) != std::string::npos;
 }
 
 void make_folders(const std::string& path) {
@@ -146,16 +186,19 @@ InstallState install_state(const Places& places) {
   if (!exists(places.card + "/atmosphere")) return InstallState::unsupported;
   if (!exists(program(places, kHomeMenu))) return InstallState::absent;
   if (!ours(places, kHomeMenu)) return InstallState::foreign;
-  Bytes have, want;
+  const auto same = [](const std::string& have, const std::string& want) {
+    const std::string now = mark_of(have);
+    return !now.empty() && now == mark_of(want);
+  };
   for (const auto& [id, name] : {std::pair{kHomeMenu, "/home.nsp"}, std::pair{kMenuSlot, "/loader.nsp"}}) {
-    if (!read_file(program(places, id), have) || !read_file(places.package + name, want) || have != want) {
-      return InstallState::outdated;
-    }
+    if (!same(program(places, id), places.package + name)) return InstallState::outdated;
   }
-  if (!read_file(places.data + kHomebrew, have) || !read_file(places.package + kHomebrew, want) || have != want) {
-    return InstallState::outdated;
-  }
+  if (!same(places.data + kHomebrew, places.package + kHomebrew)) return InstallState::outdated;
   return InstallState::installed;
+}
+
+bool present(const Places& places) {
+  return exists(program(places, kHomeMenu)) && exists(program(places, kMenuSlot));
 }
 
 std::string install(const Places& places, const std::string& menu) {

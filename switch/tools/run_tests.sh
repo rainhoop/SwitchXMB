@@ -97,6 +97,7 @@ XMB_WITH_MEDIA=1 run player-720 player 1280 720
 CONFIG='startup_mode=2\nphoto_tab=0\nmusic_tab=0\n' run startup-720 startup 1280 720
 run settings-720 settings 1280 720
 PS3_THEME=1 run themes-720 themes 1280 720
+XMB_FREE_MB=8 run tour-low-memory tour 1280 720
 run console-720 console 1280 720
 XMB_WITH_MEDIA=1 run artwork-720 artwork 1280 720
 run home-720 home 1280 720

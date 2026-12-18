@@ -1,6 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+
+// What malloc can still hand out.
+std::size_t heap_free();
 
 // Per-process memory usage from svcGetInfo.
 // InfoType_UsedMemorySize / InfoType_TotalMemorySize with CUR_PROCESS_HANDLE

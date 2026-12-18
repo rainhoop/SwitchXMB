@@ -18,6 +18,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <sys/stat.h>
@@ -174,7 +175,12 @@ void change_power(bool reboot) {
 
 bool standard_menu_back() {
   const xmb::home::Places places;
-  const std::string why = xmb::home::uninstall(places);
+  std::string why;
+  try {
+    why = xmb::home::uninstall(places);
+  } catch (const std::exception& error) {
+    why = error.what();
+  }
   if (why.empty()) {
     write_log("standard HOME menu restored");
     return true;
@@ -315,6 +321,12 @@ class Console final : public xmb::home::Host {
   }
 
   bool applet_start(const xmb::home::Request& what, const xmb::home::Status& status) override {
+    if (what.command == xmb::home::Command::none && !xmb::home::present(xmb::home::Places{})) {
+      // Taken out by SwitchXMB opened as an ordinary app. Without the loader the
+      // slot holds the system's own window, which fails when opened like this.
+      write_log("the files of the menu are gone, the console restarts");
+      change_power(true);
+    }
     Result result = 0;
     // The previous window may still be on its way out.
     for (int attempt = 0; attempt < 5; ++attempt) {
@@ -446,7 +458,14 @@ class Console final : public xmb::home::Host {
     (void)appletRequestToGetForeground();
   }
 
-  void home_front() override { (void)appletRequestToGetForeground(); }
+  void home_front() override {
+    const std::uint64_t since = now_ms();
+    const Result result = appletRequestToGetForeground();
+    const std::uint64_t took = now_ms() - since;
+    if (R_FAILED(result) || took > 50) {
+      write_log("asked for the screen -> 0x%x in %llu ms", result, static_cast<unsigned long long>(took));
+    }
+  }
 
   bool music_start() override { return music_.start(); }
   void music_hand_over() override { music_.hand_over(); }
@@ -624,11 +643,20 @@ int main() {
   // Without this call the windows opened below stay invisible.
   write_log("idle policy -> 0x%x", appletLoadAndApplyIdlePolicySettings());
 
+  std::set_terminate([] {  // the thread stops, the service stays
+    write_log("a thread failed and was stopped");
+    wait_for_power();
+  });
   static Console console;
   static xmb::home::Supervisor supervisor(console);
   supervisor.boot();
-  while (true) {  // the HOME menu never ends
-    supervisor.step();
+  while (true) {  // the HOME menu never ends: the system would stop with 2128-0100
+    try {
+      supervisor.step();
+    } catch (const std::exception& error) {
+      write_log("error: %s", error.what());
+      svcSleepThread(500'000'000);
+    }
     svcSleepThread(16'666'666);
   }
 }

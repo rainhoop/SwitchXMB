@@ -70,6 +70,7 @@ class Supervisor {
   void menu_missed(const char* why);
   void give_up(const char* why);
   void forget_title();
+  void note(const char* format, std::uint64_t ms);
   Status status() const;
 
   Host& host_;

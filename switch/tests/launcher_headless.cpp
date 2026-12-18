@@ -26,6 +26,8 @@
 
 #include <GLES3/gl3.h>
 #include "jukebox.hpp"
+#include <cstdint>
+#include <cstdlib>
 
 #include <SDL2/SDL.h>
 #include <sys/stat.h>
@@ -55,6 +57,10 @@ constexpr std::uint64_t kFirstTitle = 0x0100000000010000ULL;
 
 class FakeConsole final : public xmb::Platform {
  public:
+  std::size_t free_memory() override {  // XMB_FREE_MB=8: the console is nearly full
+    static const char* free = std::getenv("XMB_FREE_MB");
+    return free != nullptr ? static_cast<std::size_t>(std::atoi(free)) << 20 : SIZE_MAX;
+  }
   int titles = 40;
   int month = 11;
   int hour = 15;
@@ -486,6 +492,8 @@ int main(int argc, char** argv) {
     launcher.render();
     std::printf("INFO  draw calls %d, background %d%%\n", gfx.draw_calls(),
                 launcher.background_percent());
+    std::printf("INFO  pictures %zu MB\n", launcher.picture_bytes() >> 20);
+    check(launcher.picture_bytes() < (90u << 20), "pictures keep to their memory");
     launcher.shutdown();
     const GLenum error = glGetError();
     check(error == GL_NO_ERROR, "no OpenGL errors");

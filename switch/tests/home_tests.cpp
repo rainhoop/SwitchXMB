@@ -5,10 +5,13 @@
 #include "supervisor.hpp"
 
 #include <cstdio>
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <new>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -152,6 +155,17 @@ struct Run {
     steps();
   }
 };
+
+std::size_t largest = 0;  // allocation since the last reset
+}  // namespace
+void* operator new(std::size_t size) {
+  largest = std::max(largest, size);
+  if (void* at = std::malloc(size)) return at;
+  throw std::bad_alloc();
+}
+void operator delete(void* at) noexcept { std::free(at); }
+void operator delete(void* at, std::size_t) noexcept { std::free(at); }
+namespace {
 
 void later_tests() {
   {
@@ -501,9 +515,16 @@ void install_tests(const fs::path& root) {
   check(read(game / "exefs.nsp") == "mod", "and its mod is not removed");
   write(game / "exefs.nsp", "mod");
 
-  check(uninstall(places).empty() && !fs::exists(home) && !fs::exists(loader), "uninstalls both");
+  write(root / "package/home.nsp", std::string(10'000'000, 'h'));  // as large as the real one
+  check(install(places, menu).empty(), "a large service installs");
+  largest = 0;
+  check(present(places) && install_state(places) == InstallState::installed && largest < (1u << 20), "looking at the programs takes little memory");
+  largest = 0;
+  check(uninstall(places).empty() && largest < (1u << 20) && !present(places), "so does uninstalling: the service has little");
+  check(!fs::exists(home) && !fs::exists(loader), "uninstalls both");
   check(!fs::exists(home.parent_path()) && install_state(places) == InstallState::absent, "and the empty folder");
 
+  write(root / "package/home.nsp", "home 2");
   write(home, "another menu");
   write(home.parent_path() / "romfs/theme.szs", "theme");
   check(install_state(places) == InstallState::foreign, "another replacement is recognised");

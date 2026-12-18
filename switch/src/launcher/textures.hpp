@@ -6,11 +6,13 @@
 
 #include "image_texture.hpp"
 #include "launcher/video.hpp"
+#include "log.hpp"
 
 #include <algorithm>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -35,6 +37,7 @@ class TextureStore {
 
   void start(xmb::render::renderer& renderer, Platform& platform) {
     renderer_ = &renderer;
+    platform_ = &platform;
     stop_ = false;
     worker_ = std::thread([this, &platform] {
       platform.prepare_worker();
@@ -55,6 +58,7 @@ class TextureStore {
     }
     entries_.clear();
     done_.clear();
+    bytes_ = waiting_ = 0;
   }
 
   // Returns the entry when its texture is ready, else nullptr (still loading or
@@ -86,9 +90,13 @@ class TextureStore {
   void forget(const std::string& path) {
     const auto found = entries_.find(path);
     if (found == entries_.end() || found->second.loading) return;
+    bytes_ -= size_of(found->second);
     renderer_->destroy_texture(found->second.texture);
     entries_.erase(found);
   }
+
+  // Memory of the pictures on the graphics side.
+  [[nodiscard]] std::size_t bytes() const { return bytes_; }
 
   // Uploads finished pictures and evicts old ones. Call once per frame, before
   // any get() of that frame.
@@ -104,7 +112,9 @@ class TextureStore {
         ready.push_back(std::move(done_[count++]));
       }
       done_.erase(done_.begin(), done_.begin() + static_cast<std::ptrdiff_t>(count));
+      waiting_ -= bytes;
     }
+    if (!ready.empty()) wake_.notify_one();
     for (Done& item : ready) {
       const auto found = entries_.find(item.path);
       if (found == entries_.end()) continue;
@@ -113,23 +123,13 @@ class TextureStore {
       entry.failed = item.pixels.rgba.empty() ||
                      !renderer_->create_texture(item.pixels.width, item.pixels.height,
                                                 item.pixels.rgba.data(), entry.texture);
+      bytes_ += size_of(entry);
     }
-    std::size_t pictures = 0;
     for (auto& [path, entry] : entries_) {
       if (entry.texture.valid()) entry.fade = std::min(1.0f, entry.fade + dt * 6.0f);
-      if (!path.starts_with("romfs:/")) ++pictures;
     }
-    if (pictures > kMaxPictures) {
-      std::erase_if(entries_, [&](auto& item) {
-        Entry& entry = item.second;
-        if (item.first.starts_with("romfs:/") || entry.loading ||
-            entry.used + 240 > frame_) {
-          return false;
-        }
-        renderer_->destroy_texture(entry.texture);
-        return true;
-      });
-    }
+    if (frame_ % 30 == 0) short_ = platform_->free_memory() < kKeepFree;
+    make_room();
   }
 
   [[nodiscard]] bool busy() const {
@@ -138,7 +138,35 @@ class TextureStore {
   }
 
  private:
-  static constexpr std::size_t kMaxPictures = 160;
+  // The menu has about 190 MB for everything. One picture as large as the screen
+  // takes 5 MB, at 1080p 11 MB.
+  static constexpr std::size_t kMaxBytes = 72u << 20;
+  static constexpr std::size_t kKeepFree = 48u << 20;
+  static constexpr std::size_t kMaxWaiting = 24u << 20;  // decoded, not uploaded yet
+  static constexpr std::size_t kMaxEntries = 600;
+
+  static std::size_t size_of(const Entry& entry) {  // with its smaller copies
+    return static_cast<std::size_t>(entry.texture.width()) * static_cast<std::size_t>(entry.texture.height()) * 16 / 3;
+  }
+
+  // Lets go of what was not on the screen for the longest time. The glyphs of
+  // the menu itself stay.
+  void make_room() {
+    const std::uint64_t rest = short_ ? 2 : 30;
+    for (int gone = 0; gone < 8; ++gone) {
+      if (!short_ && bytes_ <= kMaxBytes && entries_.size() <= kMaxEntries) return;
+      auto oldest = entries_.end();
+      for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+        if (it->second.loading || it->second.used + rest > frame_ || it->first.starts_with("romfs:/icons/")) continue;
+        if (oldest == entries_.end() || it->second.used < oldest->second.used) oldest = it;
+      }
+      if (oldest == entries_.end()) return;
+      bytes_ -= size_of(oldest->second);
+      renderer_->destroy_texture(oldest->second.texture);
+      entries_.erase(oldest);
+    }
+  }
+
   struct Job {
     std::string path;
     int max_size = 0;
@@ -181,7 +209,7 @@ class TextureStore {
       Job job;
       {
         std::unique_lock lock(mutex_);
-        wake_.wait(lock, [this] { return stop_ || !queue_.empty(); });
+        wake_.wait(lock, [this] { return stop_ || (!queue_.empty() && waiting_ < kMaxWaiting); });
         if (stop_) return;
         // Newest first: what the user is looking at now matters most.
         job = std::move(queue_.back());
@@ -191,17 +219,27 @@ class TextureStore {
       if (job.path.ends_with(kFull)) job.path.resize(job.path.size() - kFull.size());
       const std::string kind = job.path.substr(job.path.rfind('.') + 1);
       const bool film = kind == "mp4" || kind == "webm" || kind == "mkv";
-      if (film ? video_still(job.path, done.pixels) : load_image_pixels(job.path.c_str(), done.pixels)) {
-        shrink(done.pixels, job.max_size);
-      } else {
+      try {
+        if (film ? video_still(job.path, done.pixels) : load_image_pixels(job.path.c_str(), done.pixels)) {
+          shrink(done.pixels, job.max_size);
+        } else {
+          done.pixels = {};
+        }
+      } catch (const std::bad_alloc&) {
         done.pixels = {};
+        log_line("[xmb] no memory for %s", job.path.c_str());
       }
       const std::lock_guard lock(mutex_);
+      waiting_ += done.pixels.rgba.size();
       done_.push_back(std::move(done));
     }
   }
 
   xmb::render::renderer* renderer_ = nullptr;
+  Platform* platform_ = nullptr;
+  std::size_t bytes_ = 0;
+  std::size_t waiting_ = 0;  // under mutex_
+  bool short_ = false;       // of memory
   std::unordered_map<std::string, Entry> entries_;
   std::uint64_t frame_ = 0;
   std::thread worker_;

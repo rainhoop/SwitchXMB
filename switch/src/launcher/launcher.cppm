@@ -57,6 +57,7 @@ class Launcher {
   [[nodiscard]] bool settled() const;        // loading and animations finished
   [[nodiscard]] std::string describe() const;  // "game/0100...: Title"
   [[nodiscard]] int background_percent() const;
+  [[nodiscard]] std::size_t picture_bytes() const;
 
  private:
   struct Impl;

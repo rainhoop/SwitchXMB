@@ -1186,7 +1186,12 @@ struct Launcher::Impl {
     if (theme.moving.empty() || gfx == nullptr) return;
     moving_loader = std::thread([this, path = theme.moving] {
       platform.prepare_worker();
-      moving_ok = load_moving(path, moving, moving_stop);
+      try {
+        moving_ok = platform.free_memory() > (110u << 20) && load_moving(path, moving, moving_stop);
+      } catch (const std::bad_alloc&) {
+        moving = {};
+        moving_ok = false;
+      }
       if (!moving_ok && !moving_stop) log_line("[theme] cannot read %s", path.c_str());
       moving_done = true;
     });
@@ -6180,6 +6185,8 @@ void Launcher::report_frame_time(double average_ms, double late) {
   log_line("[xmb] auto quality: %.1f ms per frame, background at %d%%", average_ms,
            background_percent());
 }
+
+std::size_t Launcher::picture_bytes() const { return impl_->textures.bytes(); }
 
 int Launcher::background_percent() const {
   return impl_->settings.render_scale == 0

@@ -7,6 +7,7 @@
 
 #include "artwork.hpp"
 #include "log.hpp"
+#include "memory_stats.hpp"
 #include "paths.hpp"
 #include "protocol.hpp"
 
@@ -173,6 +174,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   // New threads start on the core of the frame loop. Decoding pictures there
   // would cost frames, so workers move to another core the system allows.
+  std::size_t free_memory() override { return heap_free(); }
   void prepare_worker() override {
     u64 allowed = 0;
     if (R_FAILED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) return;

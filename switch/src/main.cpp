@@ -4,6 +4,7 @@
 // user sees is drawn by xmb::Launcher; everything the console does goes
 // through platform_switch.cpp.
 
+#include "crash.hpp"
 #include "gpu_timer.hpp"
 #include "launcher/settings.hpp"
 #include "log.hpp"
@@ -231,17 +232,17 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     ++frames;
     if (elapsed > 0.019) ++late;
     if (second < 1.0) continue;
+    g_free_heap = heap_free();
     const double average = second * 1000.0 / frames;
     launcher.report_frame_time(average, static_cast<double>(late) / frames);
     // A line every ten seconds, and whenever frames were late.
     if (seconds++ % 10 == 0 || average > 18.0) {
       const GpuTimer::Report report = gpu.take_report();
-      memory_stats_sample(memory);
       log_line("[xmb] %.1f fps, worst frame %.1f ms, cpu %.2f ms, gpu %.2f ms, draw calls %d, "
-               "background %d%%, memory %llu/%llu MB, at %s",
+               "background %d%%, free memory %llu MB, pictures %llu MB, at %s",
                frames / second, worst * 1000.0, busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
-               launcher.background_percent(), static_cast<unsigned long long>(memory.used >> 20),
-               static_cast<unsigned long long>(memory.total >> 20), launcher.describe().c_str());
+               launcher.background_percent(), static_cast<unsigned long long>(g_free_heap.load() >> 20),
+               static_cast<unsigned long long>(launcher.picture_bytes() >> 20), launcher.describe().c_str());
     }
     second = worst = busy = 0.0;
     frames = 0;
@@ -325,32 +326,6 @@ int start(const char* self, bool home) {
 
 }  // namespace
 
-bool g_home = false;
-
-// libnx and Mesa stop the program here when something is used wrongly, and
-// Mesa takes the whole console down with it. Note the place (aarch64-none-elf-
-// addr2line -e SwitchXMB.elf <offset>); as the HOME menu just leave, the
-// service opens the menu again.
-void stopped(const char* who, Result result, void* from) {
-  extern __attribute__((visibility("hidden"))) char __start__;  // start of this .nro
-  const auto place = reinterpret_cast<std::uintptr_t>(from) - reinterpret_cast<std::uintptr_t>(&__start__);
-  log_line("[xmb] %s stopped the program: 0x%x at +0x%lx", who, result, static_cast<unsigned long>(place));
-  log_flush();
-  if (g_home) svcExitProcess();
-}
-extern "C" {
-void diagAbortWithResult(Result result) {
-  stopped("libnx", result, __builtin_return_address(0));
-  svcBreak(BreakReason_Panic, reinterpret_cast<std::uintptr_t>(&result), sizeof(result));
-  __builtin_unreachable();
-}
-[[noreturn]] void __real_fatalThrow(Result result);
-[[noreturn]] void __wrap_fatalThrow(Result result) {
-  stopped("the graphics driver", result, __builtin_return_address(0));
-  __real_fatalThrow(result);
-}
-}
-
 // Opened by the service of switch/home, not by a person with an odd argument.
 bool opened_as_home_menu(int argc, char** argv) {
   if (argc < 2 || std::strcmp(argv[1], "--home") != 0) return false;
@@ -361,21 +336,23 @@ bool opened_as_home_menu(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+  install_crash_handler();
   open_log();
   log_line("[xmb] SwitchXMB " XMB_VERSION);
   const bool home = opened_as_home_menu(argc, argv);
   if (home) {
-    g_home = true;
     log_line("[xmb] running as the HOME menu");
     __nx_applet_exit_mode = 1;  // closing ends the window, not just this .nro
   } else if (argc > 1 && std::strcmp(argv[1], "--home") == 0) {
     log_line("[xmb] opened in the menu slot by something else");
     close_log();
+    remove_crash_handler();
     __nx_applet_exit_mode = 1;
     return 0;
   }
   const int result = start(argc > 0 ? argv[0] : nullptr, home);
   log_line("[xmb] closed with %d", result);
   close_log();
+  remove_crash_handler();
   return result;
 }

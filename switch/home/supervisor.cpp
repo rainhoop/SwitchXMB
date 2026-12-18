@@ -32,6 +32,12 @@ Status Supervisor::status() const {
   return out;
 }
 
+void Supervisor::note(const char* format, std::uint64_t ms) {
+  char text[120];
+  std::snprintf(text, sizeof(text), format, static_cast<unsigned long long>(ms));
+  host_.log(text);
+}
+
 void Supervisor::forget_title() {
   if (title_ != 0) host_.title_stop();
   title_ = 0;
@@ -149,7 +155,10 @@ void Supervisor::read_requests() {
     switch (request.command) {
       case Command::none: break;
       case Command::ready:
-        if (!ready_) host_.set_failed_starts(0);
+        if (!ready_) {
+          host_.set_failed_starts(0);
+          note("menu: on the screen after %llu ms", host_.now_ms() - menu_since_);
+        }
         ready_ = true;
         first_ = false;
         lock_in_games_ = (request.title & kLockInGames) != 0;
@@ -263,7 +272,8 @@ void Supervisor::on_home() {
   if (switching_) return;
   switch (screen_) {
     case Screen::title:
-      if (host_.now_ms() - title_since_ < kTitleSettles) return;
+      if (host_.now_ms() - title_since_ < kTitleSettles) return note("home: too early, %llu ms after the start", host_.now_ms() - title_since_);
+      note("home: pressed %llu ms after the start", host_.now_ms() - title_since_);
       switching_ = true;
       switching_since_ = host_.now_ms();
       host_.home_front();
@@ -297,6 +307,7 @@ void Supervisor::on_event(Event event) {
     case Event::home: return on_home();
     case Event::foreground:
       if (!switching_) return;
+      note("home: the screen is free after %llu ms", host_.now_ms() - switching_since_);
       host_.pause(kScreenSettles);
       return start_menu();
     case Event::sleep:

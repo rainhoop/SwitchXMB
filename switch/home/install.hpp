@@ -28,6 +28,9 @@ InstallState install_state(const Places& places);
 std::string install(const Places& places, const std::string& menu);
 std::string uninstall(const Places& places);
 
+// Are both programs on the card, whoever wrote them?
+bool present(const Places& places);
+
 // Homebrew with the memory of a game: for the moment of its start the loader
 // lies where Atmosphère looks for a replacement of `title`, an installed game.
 // Returns "" or what went wrong. A game that already has a replacement of its

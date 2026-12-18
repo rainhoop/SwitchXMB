@@ -130,6 +130,9 @@ class Platform {
   // Called first on every worker thread: moves it off the UI core.
   virtual void prepare_worker() {}
 
+  // Memory the program can still get.
+  virtual std::size_t free_memory() { return SIZE_MAX; }
+
   // Loader-thread calls: may take seconds, never touch GL.
   virtual std::vector<TitleInfo> load_titles(const std::string& user) = 0;
   virtual std::vector<UserInfo> load_users() = 0;
