@@ -89,6 +89,11 @@ struct app_config {
   // skips directly to the settled XMB (handy on hardware).
   bool startup = true;
 
+  // v0.1 HOME-menu scope: the Photo / Music / Video columns (media apps) are
+  // deferred and hidden by default. `media_categories=on` in config.txt
+  // restores the three stub columns in BASE_COLUMNS order.
+  bool media_categories = false;
+
   // Automatic quality reduction: if the 60 Hz vblank is missed for two
   // consecutive one-second windows, lower the render scale one step
   // (1.0 -> 0.75 -> 0.5). Reduction only, never raised back automatically, so

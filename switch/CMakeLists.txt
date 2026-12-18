@@ -102,6 +102,7 @@ add_executable(MaXMBSwitch
   src/qrc.cpp
   third_party/puff/puff.c
   src/xmb_layout.cpp
+  src/installed_titles.cpp
   src/boot_overlay_render.cpp
   src/theme_order.cpp
   src/status_bar_render.cpp

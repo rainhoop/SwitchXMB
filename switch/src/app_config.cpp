@@ -285,6 +285,16 @@ void load_app_config(app_config& config) {
         log_line("[OpenXMB] config: line %d has invalid startup value '%.*s'",
                  line_number, static_cast<int>(value.size()), value.data());
       }
+    } else if (key == "media_categories") {
+      if (value == "on" || value == "true" || value == "1") {
+        config.media_categories = true;
+      } else if (value == "off" || value == "false" || value == "0") {
+        config.media_categories = false;
+      } else {
+        log_line("[OpenXMB] config: line %d has invalid media_categories "
+                 "value '%.*s' (expected on|off)",
+                 line_number, static_cast<int>(value.size()), value.data());
+      }
     } else if (key == "quality") {
       if (value == "auto") {
         config.auto_quality = true;
@@ -448,12 +458,14 @@ void load_app_config(app_config& config) {
   }
   std::fclose(file);
   log_line("[OpenXMB] config: loaded %s (blur=%s, bg=%s, month=%d, "
-           "daynight=%s, startup=%s, quality=%s, aa=%s, motion=%s, waves="
+           "daynight=%s, startup=%s, media_categories=%s, quality=%s, "
+           "aa=%s, motion=%s, waves="
            "%.2f/%.2f/%d, original=%.2f/%.2f/%s/%s, status=%s, steamgriddb=%s)",
            kConfigPath, blur_quality_name(config.blur),
            background_choice_name(config.background), config.month,
            day_night_choice_name(config.day_night),
            config.startup ? "on" : "off",
+           config.media_categories ? "on" : "off",
            config.auto_quality ? "auto" : "fixed",
            config.aa_samples == 0 ? "auto"
                                   : (config.aa_samples == 1 ? "off" : "explicit"),
@@ -478,9 +490,10 @@ void save_app_config(const app_config& config) {
   std::fprintf(file, "# OpenXMB Switch config\nblur=%s\nbackground=%s\n",
                blur_quality_name(config.blur),
                background_choice_name(config.background));
-  std::fprintf(file, "daynight=%s\nstartup=%s\n",
+  std::fprintf(file, "daynight=%s\nstartup=%s\nmedia_categories=%s\n",
                day_night_choice_name(config.day_night),
-               config.startup ? "on" : "off");
+               config.startup ? "on" : "off",
+               config.media_categories ? "on" : "off");
   std::fprintf(file, "motion=%s\n",
                config.reduced_motion ? "reduced" : "normal");
   std::fprintf(file, "wave_speed=%.2f\nwave_amplitude=%.2f\nwave_layers=%d\n",
@@ -519,12 +532,14 @@ void save_app_config(const app_config& config) {
     return;
   }
   log_line("[OpenXMB] config: saved blur=%s, background=%s, daynight=%s, "
-           "startup=%s, quality=%s, aa=%s, month=%d, motion=%s, waves="
-           "%.2f/%.2f/%d, original=%.2f/%.2f/%s/%s, status=%s, steamgriddb=%s",
+           "startup=%s, media_categories=%s, quality=%s, aa=%s, month=%d, "
+           "motion=%s, waves=%.2f/%.2f/%d, original=%.2f/%.2f/%s/%s, "
+           "status=%s, steamgriddb=%s",
            blur_quality_name(config.blur),
            background_choice_name(config.background),
            day_night_choice_name(config.day_night),
            config.startup ? "on" : "off",
+           config.media_categories ? "on" : "off",
            config.auto_quality ? "auto" : "fixed",
            config.aa_samples == 0 ? "auto"
                                   : (config.aa_samples == 1 ? "off" : "explicit"),

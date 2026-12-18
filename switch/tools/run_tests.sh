@@ -310,11 +310,17 @@ fi
 
 # The API key must survive load -> save -> load; the save path rewrites config.
 run_render config-probe 1280 720 --config-probe --only root_network_first_all
-if grep -q 'config reload: key="test-key-123" blur=full' \
+if grep -q 'config reload: key="test-key-123" blur=full media=on' \
     "$LOG_DIR/config-probe.log"; then
-  pass "SteamGridDB key survives config save/load"
+  pass "SteamGridDB key survives config save/load (blur/media flags too)"
 else
   fail "SteamGridDB config round trip missing"
+fi
+if grep -q 'config reload: key="test-key-123" blur=full media=on' \
+    "$LOG_DIR/config-probe.log"; then
+  pass "media_categories flag survives config save/load"
+else
+  fail "media_categories config round trip missing"
 fi
 
 # V10.2 wave/motion knobs must also survive the load -> save -> load pass.
@@ -873,6 +879,14 @@ for size_pair in "1280 720" "1920 1080"; do
     fail "$label: app screen check failed (see $log)"
     grep -m5 "FAIL " "$log" || true
   fi
+  if grep -q "PASS media hidden by default: Settings -> TV/Video Services" "$log" &&
+      grep -q "PASS media_categories flag restores Photo after Settings" "$log" &&
+      grep -q "PASS Game column lists installed titles sorted naturally" "$log" &&
+      grep -q "PASS installed title row reports launch_title with its id" "$log"; then
+    pass "$label: hidden media flag, ns-style Game rows and A launch result verified"
+  else
+    fail "$label: hidden-media/Game-row/launch checks missing from log"
+  fi
   prepares_ok=1
   for prepare_name in "base users" "base settings" "base photo gallery" \
       "custom grid" "custom tools" "resize 640x360" "resize back"; do
@@ -890,8 +904,8 @@ for size_pair in "1280 720" "1920 1080"; do
   fi
 
   captures_bad=0
-  for shot in xmb_app_users xmb_app_settings xmb_app_photo xmb_app_grid \
-      xmb_app_grid_glow xmb_app_drilled; do
+  for shot in xmb_app_users xmb_app_settings xmb_app_game xmb_app_photo \
+      xmb_app_grid xmb_app_grid_glow xmb_app_drilled; do
     file="$OUT_DIR/${shot}_${app_w}x${app_h}.png"
     if [ ! -s "$file" ]; then
       printf '  missing: %s\n' "$file"
@@ -912,9 +926,9 @@ for size_pair in "1280 720" "1920 1080"; do
     fi
   done
   if [ "$captures_bad" -eq 0 ]; then
-    pass "$label: 8 app captures present with expected sizes"
+    pass "$label: 9 app captures present with expected sizes"
   else
-    fail "$label: $captures_bad of 8 app captures missing or wrong size"
+    fail "$label: $captures_bad of 9 app captures missing or wrong size"
   fi
   if [ -s "$OUT_DIR/xmb_app_grid_${app_w}x${app_h}.png" ] &&
       [ -s "$OUT_DIR/xmb_app_grid_glow_${app_w}x${app_h}.png" ] &&

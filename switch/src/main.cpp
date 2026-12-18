@@ -19,6 +19,7 @@
 
 #include "app_config.hpp"
 #include "gpu_timer.hpp"
+#include "installed_titles.hpp"
 #include "log.hpp"
 #include "memory_stats.hpp"
 #include "maxmb/xmb_layout.hpp"
@@ -38,6 +39,7 @@
 #include <string>
 #include <string_view>
 #include <unistd.h>
+#include <vector>
 
 import openxmb.switch_boot;
 import openxmb.switch_maxmb_app;
@@ -55,6 +57,8 @@ using openxmb::render::render_target;
 using openxmb::render::renderer;
 using openxmb::switch_port::boot_milestones;
 using openxmb::switch_port::boot_overlay;
+using openxmb::switch_port::launch_installed_title;
+using openxmb::switch_port::load_installed_titles;
 using openxmb::switch_port::sample_boot;
 using openxmb::switch_port::set_ui_language;
 using openxmb::switch_port::status_bar;
@@ -536,6 +540,10 @@ class App {
     }
     maxmb::base_columns_options column_options;
     column_options.logged_in_once = true;
+    column_options.media_categories = config_.media_categories;
+    column_options.installed_titles = load_installed_titles();
+    const std::size_t installed_title_count =
+        column_options.installed_titles.size();
     app_screen_.set_columns(maxmb::build_base_columns(column_options));
     sync_render_target();
     log_line("[OpenXMB] blur: %s (ZL cycles off/simplified/full; radius 20 px "
@@ -612,8 +620,10 @@ class App {
              "ZR hold / - hold / + tap = hints, - tap = status bar, + hold = "
              "exit, N/M = day-night/month (keyboard). Options panel, title "
              "media and music rail are deferred to their MaXMB subsystems");
-    log_line("[OpenXMB] xmb: MaXMB view + navigator, base columns=%zu",
-             app_screen_.navigator().columns().size());
+    log_line("[OpenXMB] xmb: MaXMB view + navigator, base columns=%zu "
+             "(media_categories=%s, installed titles=%zu)",
+             app_screen_.navigator().columns().size(),
+             config_.media_categories ? "on" : "off", installed_title_count);
     log_line("[OpenXMB] theme: anchor=rgb(%.3f, %.3f, %.3f), brightness=%.2f",
              theme_.top[0], theme_.top[1], theme_.top[2], kDefaultBrightness);
 
@@ -1736,10 +1746,10 @@ class App {
     }
   }
 
-  // Step 6 platform actions for the MaXMB base column rows (build_base_columns
+  // Platform actions for the MaXMB base column rows (build_base_columns
   // fixed action ids). Rows whose subsystem has not landed yet (Settings tree,
-  // media libraries, game launch, PSN) stay placeholders in the model and are
-  // logged as deferred.
+  // media libraries, PSN) stay placeholders in the model and are logged as
+  // deferred. Game rows launch through installed_titles.cpp instead.
   void dispatch_action(const std::string& action) {
     if (action == "turnoff") {
       // Homebrew has no public power-off API; Turn Off System is the legacy
@@ -1872,6 +1882,19 @@ class App {
     if (result.drilled) {
       ui_sounds_play(ui_sound::launch);
       log_selection("drill");
+      return;
+    }
+    if (result.launch_title) {
+      ui_sounds_play(ui_sound::launch);
+      log_line("[OpenXMB] xmb: A launch \"%s\" id=%016llx category=%d row=%d",
+               title.c_str(), static_cast<unsigned long long>(result.title_id),
+               app_screen_.selected_category() + 1,
+               app_screen_.selected_row() + 1);
+      if (!launch_installed_title(result.title_id)) {
+        log_line("[OpenXMB] xmb: launch request rejected for id=%016llx "
+                 "(applet mode or launch error; see titles log line)",
+                 static_cast<unsigned long long>(result.title_id));
+      }
       return;
     }
     if (result.has_action) {

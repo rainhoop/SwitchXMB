@@ -154,18 +154,21 @@ class harness {
       if (file == nullptr) {
         log_line("[test] config probe: cannot write config.txt");
       } else {
-        std::fputs("blur=full\nsteamgriddb_key=test-key-123\n", file);
+        std::fputs("blur=full\nmedia_categories=on\nsteamgriddb_key=test-key-123\n",
+                   file);
         std::fclose(file);
         app_config probe{};
         load_app_config(probe);
-        log_line("[test] config probe: key=\"%s\" blur=%s",
-                 probe.steamgriddb_key, blur_quality_name(probe.blur));
+        log_line("[test] config probe: key=\"%s\" blur=%s media=%s",
+                 probe.steamgriddb_key, blur_quality_name(probe.blur),
+                 probe.media_categories ? "on" : "off");
         save_app_config(probe);
         app_config reloaded{};
         load_app_config(reloaded);
-        log_line("[test] config reload: key=\"%s\" blur=%s",
+        log_line("[test] config reload: key=\"%s\" blur=%s media=%s",
                  reloaded.steamgriddb_key,
-                 blur_quality_name(reloaded.blur));
+                 blur_quality_name(reloaded.blur),
+                 reloaded.media_categories ? "on" : "off");
       }
     }
 

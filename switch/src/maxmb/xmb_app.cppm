@@ -21,6 +21,7 @@ module;
 #include "maxmb/xmb_model.hpp"
 #include "maxmb/xmb_view_model.hpp"
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,9 +46,11 @@ struct app_nav_result {
   bool changed = false;       // navigator state moved; prepare() rebuilds
   bool drilled = false;       // activate pushed a drill level
   bool has_action = false;    // activate hit an action row with an action id
+  bool launch_title = false;  // activate hit an installed-title game row
   bool user_row = false;      // activate hit a profile row (select user)
   bool new_user_row = false;  // activate hit Create New User
   std::string action;         // action id of the activated action row
+  std::uint64_t title_id = 0; // installed title id when launch_title is set
 };
 
 class xmb_app_screen {
@@ -143,6 +146,12 @@ class xmb_app_screen {
           case xmb_item_kind::action:
             result.has_action = !item->action.empty();
             result.action = item->action;
+            break;
+          case xmb_item_kind::game:
+            if (item->application_id != 0) {
+              result.launch_title = true;
+              result.title_id = item->application_id;
+            }
             break;
           case xmb_item_kind::user:
             result.user_row = true;

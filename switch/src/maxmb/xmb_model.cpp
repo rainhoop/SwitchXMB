@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -654,6 +655,10 @@ std::vector<xmb_column> build_base_columns(const base_columns_options& options) 
     columns.push_back(std::move(users));
 
     for (const std::string& id : base_column_ids()) {
+      if (!options.media_categories &&
+          (id == "photo" || id == "music" || id == "video")) {
+        continue;
+      }
       xmb_column column;
       column.id = id;
       if (id == "settings") {
@@ -698,28 +703,33 @@ std::vector<xmb_column> build_base_columns(const base_columns_options& options) 
       } else if (id == "game") {
         column.label = "Game";
         column.icon = sys_icon("tex_game.png");
-        const std::string user_name =
-            options.user_name.empty() ? "User 1" : options.user_name;
-        auto user_row = [&](std::string title, const char* icon) {
-          xmb_item row =
-              make_placeholder(std::move(title), user_name, sys_icon(icon));
-          row.user_sub = true;
-          return row;
-        };
-        column.items.push_back(user_row("PS Vita System Application Utility",
-                                        "icon_gamedata.png"));
-        column.items.push_back(make_placeholder(
-            "Game Data Utility", "", sys_icon("icon_gamedata.png")));
-        column.items.push_back(make_placeholder(
-            "Memory Card Utility", "", sys_icon("icon_vmc.png")));
-        column.items.push_back(user_row(
-            "Saved Data Utility (minis/PSP\u2122)",
-            "icon_savedata_minis.png"));
-        column.items.push_back(
-            user_row("Saved Data Utility (PS3\u2122)", "icon_savedata.png"));
-        column.items.push_back(store_item("cinfo-bg-storegame.jpg"));
-        // The game library rows (_gameItems: disc, grouped games, album and
-        // format folders) come with the game library.
+        // Installed titles from the ns provider: one "game" row each, with
+        // the NACP name as title, author as the sub line and the cached
+        // control-data JPEG as art (no icon = the frame-backdrop placeholder).
+        column.items.reserve(options.installed_titles.size());
+        for (const installed_title& title : options.installed_titles) {
+          xmb_item row;
+          row.kind = xmb_item_kind::game;
+          row.title = title.name;
+          if (row.title.empty()) {
+            char fallback[32] = {};
+            std::snprintf(fallback, sizeof(fallback), "Title %016llx",
+                          static_cast<unsigned long long>(title.application_id));
+            row.title = fallback;
+          }
+          row.sub = title.author;
+          row.application_id = title.application_id;
+          row.icon.type = icon_ref::kind::art;
+          row.icon.path = title.icon_path;
+          row.icon.no_icon = title.icon_path.empty();
+          column.items.push_back(std::move(row));
+        }
+        std::stable_sort(column.items.begin(), column.items.end(),
+                         [](const xmb_item& a, const xmb_item& b) {
+                           const int order = compare_natural(a.title, b.title);
+                           if (order != 0) return order < 0;
+                           return a.application_id < b.application_id;
+                         });
       } else if (id == "network") {
         column.label = "Network";
         column.icon = sys_icon("icon_network.png");

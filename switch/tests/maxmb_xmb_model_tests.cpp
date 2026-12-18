@@ -147,10 +147,24 @@ void test_base_columns() {
   const std::vector<xmb_column> columns = build_base_columns();
   std::vector<std::string> ids;
   for (const xmb_column& column : columns) ids.push_back(column.id);
-  check("unlocked row is users followed by the nine system columns",
-        ids == std::vector<std::string>{"users", "settings", "photo", "music",
-                                        "video", "tvvideo", "game", "network",
-                                        "psn", "friends"});
+  check("default row hides media: users + seven system columns",
+        ids == std::vector<std::string>{"users", "settings", "tvvideo",
+                                        "game", "network", "psn", "friends"});
+
+  base_columns_options with_media;
+  with_media.media_categories = true;
+  const std::vector<xmb_column> full_columns = build_base_columns(with_media);
+  std::vector<std::string> full_ids;
+  for (const xmb_column& column : full_columns) full_ids.push_back(column.id);
+  check("media_categories flag restores the ten-column MaXMB order",
+        full_ids ==
+            std::vector<std::string>{"users", "settings", "photo", "music",
+                                     "video", "tvvideo", "game", "network",
+                                     "psn", "friends"});
+  check("media columns are absent without the media_categories flag",
+        find_column(columns, "photo") == nullptr &&
+            find_column(columns, "music") == nullptr &&
+            find_column(columns, "video") == nullptr);
 
   base_columns_options locked;
   locked.locked = true;
@@ -197,7 +211,7 @@ void test_base_columns() {
             settings->icon.path == "tex_sysconf.png" &&
             settings->items.empty());
 
-  const xmb_column* photo = find_column(columns, "photo");
+  const xmb_column* photo = find_column(full_columns, "photo");
   check("photo column descriptor and fixed rows",
         photo && photo->label == "Photo" &&
             photo->icon.path == "tex_photo.png" && photo->items.size() == 3 &&
@@ -216,7 +230,7 @@ void test_base_columns() {
             photo->items[2].icon.path == "icon_playlist.png" &&
             photo->items[2].children.empty());
 
-  const xmb_column* music = find_column(columns, "music");
+  const xmb_column* music = find_column(full_columns, "music");
   check("music column descriptor and fixed rows",
         music && music->label == "Music" &&
             music->icon.path == "icon_music.png" && music->items.size() == 2 &&
@@ -225,7 +239,7 @@ void test_base_columns() {
             music->items[1].title == "Playlists" &&
             music->items[1].icon.path == "icon_playlist.png");
 
-  const xmb_column* video = find_column(columns, "video");
+  const xmb_column* video = find_column(full_columns, "video");
   check("video column descriptor and fixed rows",
         video && video->label == "Video" &&
             video->icon.path == "icon_video.png" && video->items.size() == 4 &&
@@ -239,30 +253,65 @@ void test_base_columns() {
             video->items[3].icon.path == "store.png");
 
   const xmb_column* game = find_column(columns, "game");
-  check("game column descriptor and fixed rows",
+  check("game column descriptor has no rows without installed titles",
         game && game->label == "Game" && game->icon.path == "tex_game.png" &&
-            game->items.size() == 6 &&
-            game->items[0].title == "PS Vita System Application Utility" &&
-            game->items[1].title == "Game Data Utility" &&
-            game->items[2].title == "Memory Card Utility" &&
-            game->items[2].icon.path == "icon_vmc.png" &&
-            game->items[3].title == "Saved Data Utility (minis/PSP\u2122)" &&
-            game->items[3].icon.path == "icon_savedata_minis.png" &&
-            game->items[4].title == "Saved Data Utility (PS3\u2122)" &&
-            game->items[4].icon.path == "icon_savedata.png" &&
-            game->items[5].title == "PlayStation\u00AEStore" &&
-            game->items[5].background == "cinfo-bg-storegame.jpg");
-  check("game utility rows carry the user name and user_sub flag",
-        game && game->items[0].sub == "User 1" && game->items[0].user_sub &&
-            game->items[1].sub.empty() && !game->items[1].user_sub &&
-            game->items[3].sub == "User 1" && game->items[3].user_sub &&
-            game->items[4].sub == "User 1" && game->items[4].user_sub);
-  base_columns_options named;
-  named.user_name = "Alice";
-  const std::vector<xmb_column> named_columns = build_base_columns(named);
-  const xmb_column* named_game = find_column(named_columns, "game");
-  check("game utility rows show the signed-in user name",
-        named_game && named_game->items[0].sub == "Alice");
+            game->items.empty());
+
+  base_columns_options with_titles;
+  with_titles.installed_titles = {
+      {0x0100000000000002ULL, "Zelda 10", "Nintendo",
+       "sdmc:/switch/OpenXMB/cache/icons/0100000000000002.jpg"},
+      {0x0100000000000001ULL, "Alpha 2", "Indie", ""},
+      {0x0100000000000003ULL, "Zelda 2", "", "icon.png"},
+  };
+  const std::vector<xmb_column> titled_columns =
+      build_base_columns(with_titles);
+  const xmb_column* titled_game = find_column(titled_columns, "game");
+  check("game column rows come from installed titles sorted naturally",
+        titled_game && titled_game->items.size() == 3 &&
+            titled_game->items[0].kind == xmb_item_kind::game &&
+            titled_game->items[0].title == "Alpha 2" &&
+            titled_game->items[0].sub == "Indie" &&
+            titled_game->items[0].application_id == 0x0100000000000001ULL &&
+            titled_game->items[0].icon.type == icon_ref::kind::art &&
+            titled_game->items[0].icon.path.empty() &&
+            titled_game->items[0].icon.no_icon &&
+            titled_game->items[1].kind == xmb_item_kind::game &&
+            titled_game->items[1].title == "Zelda 2" &&
+            titled_game->items[1].sub.empty() &&
+            titled_game->items[1].application_id == 0x0100000000000003ULL &&
+            !titled_game->items[1].icon.no_icon &&
+            titled_game->items[1].icon.path == "icon.png" &&
+            titled_game->items[2].kind == xmb_item_kind::game &&
+            titled_game->items[2].title == "Zelda 10" &&
+            titled_game->items[2].sub == "Nintendo" &&
+            titled_game->items[2].application_id == 0x0100000000000002ULL &&
+            titled_game->items[2].icon.path ==
+                "sdmc:/switch/OpenXMB/cache/icons/0100000000000002.jpg" &&
+            !titled_game->items[2].icon.no_icon);
+
+  base_columns_options ties;
+  ties.installed_titles = {
+      {0x20ULL, "Same Name", "B", "b.png"},
+      {0x10ULL, "Same Name", "A", "a.png"},
+  };
+  const std::vector<xmb_column> tie_columns = build_base_columns(ties);
+  const xmb_column* tie_game = find_column(tie_columns, "game");
+  check("equal title names are ordered by application id",
+        tie_game && tie_game->items.size() == 2 &&
+            tie_game->items[0].application_id == 0x10ULL &&
+            tie_game->items[0].icon.path == "a.png" &&
+            tie_game->items[1].application_id == 0x20ULL);
+
+  base_columns_options unnamed;
+  unnamed.installed_titles = {{0x01000000000000abULL, "", "", ""}};
+  const std::vector<xmb_column> unnamed_columns =
+      build_base_columns(unnamed);
+  const xmb_column* unnamed_game = find_column(unnamed_columns, "game");
+  check("title without a NACP name falls back to Title <id>",
+        unnamed_game && unnamed_game->items.size() == 1 &&
+            unnamed_game->items[0].title == "Title 01000000000000ab" &&
+            unnamed_game->items[0].icon.no_icon);
 
   const xmb_column* network = find_column(columns, "network");
   check("network column descriptor and fixed rows",
@@ -969,7 +1018,9 @@ void test_section_game_items() {
 // ------------------------------------------------------------- placement
 
 void test_apply_sections() {
-  const std::vector<xmb_column> base = build_base_columns();
+  base_columns_options options;
+  options.media_categories = true;
+  const std::vector<xmb_column> base = build_base_columns(options);
 
   auto ids = [](const std::vector<xmb_column>& columns) {
     std::vector<std::string> out;

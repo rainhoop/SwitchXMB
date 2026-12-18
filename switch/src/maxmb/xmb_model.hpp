@@ -17,14 +17,16 @@
 // Scope of this step (what is modelled and what waits for its subsystem):
 //   - base column descriptors in MaXMB's order (users first, then
 //     BASE_COLUMNS), the users column (Turn Off System, Create New User,
-//     profiles), the look of the PSN column (original / modern), and the
-//     fixed rows of the media, game, network and TV/Video columns that do not
-//     depend on a library or account read;
+//     profiles), the look of the PSN column (original / modern), the fixed
+//     rows of the TV/Video and Network columns, and the Game column built
+//     from installed titles (name / author / icon / application id);
+//   - the Photo / Music / Video stub columns are deferred in the v0.1
+//     HOME-menu scope and are emitted only with `media_categories` set;
 //   - variable bodies wait for their subsystems: the Settings menu tree
-//     (_settingsItems), the media libraries and playlists added under the
-//     fixed rows (_mediaSectionItems / _musicItems / _photoPlaylistItems),
-//     the game library rows after the fixed game rows (_gameItems), the PSN
-//     and Friends columns (accounts, trophies, players);
+//     (_settingsItems), the media libraries and playlists (_mediaSectionItems
+//     / _musicItems / _photoPlaylistItems), game folders/albums from the game
+//     library (_gameItems), the PSN and Friends columns (accounts, trophies,
+//     players);
 //   - custom sections: placement (after), subsections (within, nested up to
 //     the caller's depth; MAX_LAYERS = 50 is enforced when a section is
 //     edited), item/folder/group building from content_item entries in every
@@ -55,6 +57,7 @@
 
 #include "maxmb/content.hpp"
 
+#include <cstdint>
 #include <utility>
 #include <vector>
 #include <string>
@@ -117,6 +120,8 @@ struct xmb_item {
   std::string pre;         // music artist / album line
   icon_ref icon;
   std::string action;      // "act" of action rows
+  // Installed Switch title id of a kind::game row (0 = none / source-less).
+  std::uint64_t application_id = 0;
   std::string background;  // info-box backdrop or item folder background
   std::string music;       // item folder music
   bool user_sub = false;   // sub line is the user name (game utility rows)
@@ -141,20 +146,37 @@ struct user_profile {
   std::string avatar;  // profile picture path ("" = none)
 };
 
+// One installed application read from the console's ns service: NACP name,
+// author and the cached control-data icon path ("" = no icon available).
+struct installed_title {
+  std::uint64_t application_id = 0;
+  std::string name;
+  std::string author;
+  std::string icon_path;
+};
+
 struct base_columns_options {
   bool locked = false;         // locked: only the users column is built
   bool logged_in_once = false; // users label "Users" instead of "Log In"
   bool psn_modern = false;     // modern PSN icon + single-line title
+  // v0.1 HOME-menu scope: the Photo / Music / Video columns are deferred.
+  // Without this flag (config.txt media_categories=on) they are omitted;
+  // the Game column is always present.
+  bool media_categories = false;
   std::vector<user_profile> users;  // profiles listed under Create New User
-  std::string user_name;       // name shown on game utility rows ("" = "User 1")
+  // Rows of the Game column (installed titles); sorted naturally by name with
+  // application id as the tie-breaker. Empty means an empty Game column.
+  std::vector<installed_title> installed_titles;
 };
 
 // MaXMB BASE_COLUMNS: the system columns after Users, in order.
 [[nodiscard]] const std::vector<std::string>& base_column_ids() noexcept;
 
 // Builds the category row: [users] when locked, else [users, ...BASE_COLUMNS].
-// Fixed static rows are included; variable bodies wait for their subsystems
-// (see the scope notes at the top).
+// Media columns (photo / music / video) are emitted only when
+// options.media_categories is set. The Game column rows come from
+// options.installed_titles; the remaining variable bodies wait for their
+// subsystems (see the scope notes at the top).
 [[nodiscard]] std::vector<xmb_column> build_base_columns(
     const base_columns_options& options = {});
 

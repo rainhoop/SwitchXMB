@@ -203,9 +203,11 @@ struct event_result {
   bool changed = false;
   bool drilled = false;
   bool has_action = false;
+  bool launch_title = false;
   bool user_row = false;
   bool new_user_row = false;
   std::string action;
+  std::uint64_t title_id = 0;
 };
 
 event_result to_event(const app_nav_result& result) {
@@ -213,9 +215,11 @@ event_result to_event(const app_nav_result& result) {
   out.changed = result.changed;
   out.drilled = result.drilled;
   out.has_action = result.has_action;
+  out.launch_title = result.launch_title;
   out.user_row = result.user_row;
   out.new_user_row = result.new_user_row;
   out.action = result.action;
+  out.title_id = result.title_id;
   return out;
 }
 
@@ -343,10 +347,16 @@ class harness {
     return condition;
   }
 
-  std::vector<xmb_column> base_columns() const {
+  std::vector<xmb_column> base_columns(bool media = false) const {
     base_columns_options column_options;
     column_options.logged_in_once = true;
+    column_options.media_categories = media;
     column_options.users.push_back(user_profile{"Player One", ""});
+    column_options.installed_titles = {
+        {0x0100000000000002ULL, "Zelda Test", "Nintendo",
+         "romfs:/covers/cover_0.png"},
+        {0x0100000000000001ULL, "Alpha Test", "", ""},
+    };
     return maxmb::build_base_columns(column_options);
   }
 
@@ -518,11 +528,65 @@ class harness {
     event_result empty = activate();
     ok = expect("activate on an empty column is a no-op",
                 !empty.has_action && !empty.changed && !empty.drilled &&
-                    !empty.user_row && !empty.new_user_row) &&
+                    !empty.launch_title && !empty.user_row &&
+                    !empty.new_user_row) &&
          ok;
 
-    ok = expect("category_next moves Settings -> Photo",
-                navigate(app_nav::category_next) && current_column_id() == "photo") &&
+    ok = expect("media hidden by default: Settings -> TV/Video Services",
+                navigate(app_nav::category_next) &&
+                    current_column_id() == "tvvideo") &&
+         ok;
+    ok = expect("category_next moves TV/Video Services -> Game",
+                navigate(app_nav::category_next) &&
+                    current_column_id() == "game") &&
+         ok;
+    ok = prepare_scene("base game") && ok;
+    ok = expect("Game column lists installed titles sorted naturally",
+                app_.row_count() == 2 && selected_title() == "Alpha Test") &&
+         ok;
+    const xmb_item* alpha = app_.selected_item();
+    ok = expect("title without icon uses the no-icon placeholder",
+                alpha != nullptr && alpha->sub.empty() &&
+                    alpha->icon.no_icon && alpha->icon.path.empty() &&
+                    alpha->application_id == 0x0100000000000001ULL &&
+                    app_.textures_missing() == 0) &&
+         ok;
+    ok = render_frame(0.0, options_.out + "/xmb_app_game_" + res + ".png") && ok;
+
+    ok = expect("vertical_next selects Zelda Test",
+                navigate(app_nav::vertical_next) &&
+                    selected_title() == "Zelda Test") &&
+         ok;
+    const xmb_item* zelda = app_.selected_item();
+    ok = expect("installed title row carries author and cached icon art",
+                zelda != nullptr && zelda->sub == "Nintendo" &&
+                    !zelda->icon.no_icon &&
+                    zelda->icon.path == "romfs:/covers/cover_0.png" &&
+                    zelda->application_id == 0x0100000000000002ULL) &&
+         ok;
+    ok = prepare_scene("base game row") && ok;
+    event_result launch = activate();
+    ok = expect("installed title row reports launch_title with its id",
+                launch.launch_title &&
+                    launch.title_id == 0x0100000000000002ULL &&
+                    !launch.changed && !launch.has_action && !launch.drilled &&
+                    selected_title() == "Zelda Test") &&
+         ok;
+    ok = expect("vertical_next stops at the last Game row",
+                !navigate(app_nav::vertical_next)) &&
+         ok;
+    ok = expect("category_next moves Game -> Network",
+                navigate(app_nav::category_next) &&
+                    current_column_id() == "network" &&
+                    selected_title() == "Online Instruction Manuals") &&
+         ok;
+
+    app_.set_columns(base_columns(true));
+    ok = expect("media_categories flag restores Photo after Settings",
+                navigate(app_nav::category_next) &&
+                    current_column_id() == "settings" &&
+                    navigate(app_nav::category_next) &&
+                    current_column_id() == "photo") &&
          ok;
     ok = expect("Photo first row is Search for Media Servers (placeholder)",
                 selected_title() == "Search for Media Servers") &&
@@ -536,7 +600,7 @@ class harness {
     event_result gallery = activate();
     ok = expect("Photo Gallery reports action photo_gallery",
                 gallery.has_action && gallery.action == "photo_gallery" &&
-                    !gallery.changed) &&
+                    !gallery.changed && !gallery.launch_title) &&
          ok;
     return ok;
   }
