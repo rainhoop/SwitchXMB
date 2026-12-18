@@ -88,7 +88,7 @@ press down
 press a
 settle
 expect settings/sound:volume
-press down
+press down 5
 press a
 press up
 press a
@@ -96,7 +96,7 @@ wait 0.3
 called volume 1 2
 press b
 settle
-press down
+press down 6
 press a
 settle
 expect settings/clock:clock24
@@ -113,7 +113,7 @@ settle
 shot english
 press b
 settle
-press down 6
+press down 5
 settle
 expect settings:system
 press a

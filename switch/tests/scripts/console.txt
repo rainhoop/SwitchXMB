@@ -3,7 +3,7 @@ press a
 settle
 press left
 settle
-press down 6
+press down 11
 settle
 expect settings:power-saving
 shot settings_console
@@ -44,7 +44,7 @@ wait 0.4
 press b
 settle
 # volume follows the cursor, B puts it back
-press up 4
+press up 9
 settle
 expect settings:sound
 press a
@@ -61,26 +61,19 @@ wait 0.2
 called set 0 60
 press b
 settle
-# network column: Bluetooth asks before it goes off
+# network column: airplane mode, the setup window, saved networks
 press right 3
 settle
 expect network:status
-press down 2
-settle
-expect network:wireless
 press down
-shot network_settings
-press a
-wait 0.4
-press down
-press a
-wait 0.6
-expect dialog
-press left
-press a
-wait 0.4
-called set 3 0
-press up 2
 press a
 wait 0.3
 called internet
+press down 2
+settle
+expect network:networks
+shot network_settings
+press a
+settle
+expect network/networks:net:0
+shot networks

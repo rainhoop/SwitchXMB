@@ -19,6 +19,8 @@ extern "C" {
 #include <switch.h>
 
 extern "C" u32 __nx_applet_exit_mode;
+extern "C" TimeServiceType __nx_time_service_type;
+extern "C" void __libnx_init_time(void);
 
 #include <dirent.h>
 #include <strings.h>
@@ -111,7 +113,8 @@ bool inflate_names(const NacpStruct& nacp, std::vector<NacpLanguageEntry>& out) 
 
 class SwitchPlatform final : public Platform, public HomeShell {
  public:
-  SwitchPlatform(const char* self, bool home) : self_(self != nullptr ? self : "") {
+  SwitchPlatform(const char* self, bool home, u32 main_core)
+      : self_(self != nullptr ? self : ""), main_core_(main_core) {
     if (self_.starts_with('/')) self_ = "sdmc:" + self_;
     home_.active = home;
     poll();
@@ -337,15 +340,15 @@ class SwitchPlatform final : public Platform, public HomeShell {
   }
   void take_music_back() override { (void)ask(home::Command::music_back); }
 
-  // Compares megabytes on the card, so once is enough.
   home::InstallState home_install_state() override {
-    if (!install_known_) install_ = home::install_state(home::Places{});
-    install_known_ = true;
-    return install_;
+    const u64 started = armGetSystemTick();
+    const home::InstallState state = home::install_state(home::Places{});
+    log_line("[xmb] files of the HOME menu: state %d, checked in %llu ms", static_cast<int>(state),
+             static_cast<unsigned long long>(armTicksToNs(armGetSystemTick() - started) / 1000000));
+    return state;
   }
 
   std::string install_home_menu() override {
-    install_known_ = false;
     const std::string why = home::install(home::Places{}, self_);
     log_line("[xmb] HOME menu replacement: %s", why.empty() ? "installed" : why.c_str());
     log_flush();
@@ -354,7 +357,6 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   std::string remove_home_menu() override {
     if (home_.active) return ask(home::Command::restore);
-    install_known_ = false;
     const std::string why = home::uninstall(home::Places{});
     log_line("[xmb] standard HOME menu: %s", why.empty() ? "restored" : why.c_str());
     log_flush();
@@ -483,12 +485,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
         hidLaCreateControllerSupportArg(&options);
         // The ordinary call only opens a window when the console thinks one is
         // needed; this one always does, as the HOME menu's own button.
-        const u64 opened = armGetSystemTick();
-        const Result result = hidLaShowControllerSupportForSystem(nullptr, &options, true);
-        const bool shown = armTicksToNs(armGetSystemTick() - opened) > 700'000'000ULL;
-        // Closing the window without pairing anything is reported as an error.
-        log_line("[xmb] controllers -> 0x%08x, window %s", result, shown ? "shown" : "not shown");
-        return R_SUCCEEDED(result) || shown ? std::string{} : error_code(result);
+        return window("controllers", [&] { return hidLaShowControllerSupportForSystem(nullptr, &options, true); });
       }
       case SystemAction::create_user:
         return report("create user", pselShowUserCreator());
@@ -504,6 +501,20 @@ class SwitchPlatform final : public Platform, public HomeShell {
         return internet();
       case SystemAction::mii:
         return report("mii", miiLaShowMiiEdit(MiiSpecialKeyCode_Normal));
+      case SystemAction::remap_buttons: {
+        HidLaControllerKeyRemappingArg options;
+        hidLaCreateControllerKeyRemappingArg(&options);
+        return window("button mapping", [&] {
+          return hidLaShowControllerKeyRemappingForSystem(&options, HidLaControllerSupportCaller_System);
+        });
+      }
+      case SystemAction::update_pads: {
+        HidLaControllerFirmwareUpdateArg options;
+        hidLaCreateControllerFirmwareUpdateArg(&options);
+        return window("controller update", [&] {
+          return hidLaShowControllerFirmwareUpdateForSystem(&options, HidLaControllerSupportCaller_System);
+        });
+      }
     }
     return {};
   }
@@ -564,6 +575,17 @@ class SwitchPlatform final : public Platform, public HomeShell {
       std::snprintf(text, sizeof(text), "%u.%u.%u.%u", address & 0xFF, address >> 8 & 0xFF,
                     address >> 16 & 0xFF, address >> 24);
       out.ip = text;
+      out.network = network_name();
+      u32 now = 0, mask = 0, gateway = 0, first = 0, second = 0;
+      if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&now, &mask, &gateway, &first, &second))) {
+        const auto dotted = [&](u32 value) {
+          std::snprintf(text, sizeof(text), "%u.%u.%u.%u", value & 0xFF, value >> 8 & 0xFF, value >> 16 & 0xFF, value >> 24);
+          return std::string(text);
+        };
+        if (gateway != 0) out.gateway = dotted(gateway);
+        if (first != 0) out.dns = dotted(first);
+        if (second != 0) out.dns += ", " + dotted(second);
+      }
     }
     if (ns_) {
       const auto space = [](NcmStorageId storage, std::uint64_t& free, std::uint64_t& total) {
@@ -628,6 +650,17 @@ class SwitchPlatform final : public Platform, public HomeShell {
         return lbl_ ? yes_no(lblIsAutoBrightnessControlEnabled(&flag)) : -1;
       case SystemOption::wireless:
         return nifm_ ? yes_no(nifmIsWirelessCommunicationEnabled(&flag)) : -1;
+      case SystemOption::tv_sound: return sound_mode(AudioTarget_Tv);
+      case SystemOption::speaker_sound: return sound_mode(AudioTarget_Speaker);
+      case SystemOption::headphone_sound: return sound_mode(AudioTarget_Headphone);
+      case SystemOption::language: return language_;
+      case SystemOption::region: {
+        SetRegion region{};
+        if (R_FAILED(setInitialize())) return -1;
+        const Result result = setGetRegionCode(&region);
+        setExit();
+        return R_SUCCEEDED(result) ? static_cast<int>(region) : -1;
+      }
       default:
         break;
     }
@@ -663,6 +696,30 @@ class SwitchPlatform final : public Platform, public HomeShell {
         float volume = 0.0f;
         if (R_FAILED(setsysGetVibrationMasterVolume(&volume))) return -1;
         return std::clamp(static_cast<int>(volume * 100.0f + 0.5f), 0, 100);
+      }
+      case SystemOption::tv_resolution:
+      case SystemOption::tv_range:
+      case SystemOption::tv_cec:
+      case SystemOption::tv_burn_in: {
+        SetSysTvSettings tv{};
+        if (R_FAILED(setsysGetTvSettings(&tv))) return -1;
+        if (option == SystemOption::tv_resolution) return tv.tv_resolution;
+        if (option == SystemOption::tv_range) return tv.rgb_range;
+        return (tv.flags & (option == SystemOption::tv_cec ? kTvCec : kTvBurnIn)) != 0 ? 1 : 0;
+      }
+      case SystemOption::mute_unplugged: return yes_no(setsysGetSpeakerAutoMuteFlag(&flag));
+      case SystemOption::wired_pads: return yes_no(setsysGetUsbFullKeyEnableFlag(&flag));
+      case SystemOption::touch_mode: {
+        SetSysTouchScreenMode mode{};
+        return R_SUCCEEDED(setsysGetTouchScreenMode(&mode)) ? static_cast<int>(mode) : -1;
+      }
+      case SystemOption::notice_volume:
+      case SystemOption::notice_downloads:
+      case SystemOption::notice_news: {
+        SetSysNotificationSettings notices{};
+        if (R_FAILED(setsysGetNotificationSettings(&notices))) return -1;
+        if (option == SystemOption::notice_volume) return notices.volume;
+        return (notices.flags & (option == SystemOption::notice_news ? kNoticeNews : kNoticeDownloads)) != 0 ? 1 : 0;
       }
       default: return -1;
     }
@@ -713,8 +770,118 @@ class SwitchPlatform final : public Platform, public HomeShell {
       case SystemOption::vibration:
         return report("vibration",
                       setsysSetVibrationMasterVolume(static_cast<float>(value) / 100.0f));
+      case SystemOption::tv_resolution:
+      case SystemOption::tv_range:
+      case SystemOption::tv_cec:
+      case SystemOption::tv_burn_in: {
+        SetSysTvSettings tv{};
+        const Result result = setsysGetTvSettings(&tv);
+        if (R_FAILED(result)) return report("tv settings", result);
+        const u32 bit = option == SystemOption::tv_cec ? kTvCec : kTvBurnIn;
+        if (option == SystemOption::tv_resolution) {
+          tv.tv_resolution = value;
+        } else if (option == SystemOption::tv_range) {
+          tv.rgb_range = value;
+        } else {
+          tv.flags = on ? tv.flags | bit : tv.flags & ~bit;
+        }
+        return report("tv settings", setsysSetTvSettings(&tv));
+      }
+      case SystemOption::tv_sound: return set_sound_mode(AudioTarget_Tv, 0, value);
+      case SystemOption::speaker_sound: return set_sound_mode(AudioTarget_Speaker, 1, value);
+      case SystemOption::headphone_sound: return set_sound_mode(AudioTarget_Headphone, 2, value);
+      case SystemOption::mute_unplugged: return report("speaker auto mute", setsysSetSpeakerAutoMuteFlag(on));
+      case SystemOption::wired_pads: {
+        const Result result = setsysSetUsbFullKeyEnableFlag(on);
+        if (R_SUCCEEDED(result) && R_SUCCEEDED(hidsysInitialize())) {  // at once, not at the next start
+          (void)report("usb controllers now", hidsysEnableUsbFullKeyController(on));
+          hidsysExit();
+        }
+        return report("usb controllers", result);
+      }
+      case SystemOption::touch_mode:
+        return report("touch screen mode", setsysSetTouchScreenMode(static_cast<SetSysTouchScreenMode>(value)));
+      case SystemOption::notice_volume:
+      case SystemOption::notice_downloads:
+      case SystemOption::notice_news: {
+        SetSysNotificationSettings notices{};
+        const Result result = setsysGetNotificationSettings(&notices);
+        if (R_FAILED(result)) return report("notifications", result);
+        const u32 bit = option == SystemOption::notice_news ? kNoticeNews : kNoticeDownloads;
+        if (option == SystemOption::notice_volume) {
+          notices.volume = value;
+        } else {
+          notices.flags = on ? notices.flags | bit : notices.flags & ~bit;
+        }
+        return report("notifications", setsysSetNotificationSettings(&notices));
+      }
+      case SystemOption::language: {
+        Result result = setInitialize();
+        if (R_FAILED(result)) return report("language", result);
+        u64 code = 0;
+        result = setMakeLanguageCode(static_cast<SetLanguage>(value), &code);
+        setExit();
+        if (R_SUCCEEDED(result)) result = setsysSetLanguageCode(code);
+        if (R_SUCCEEDED(result)) language_ = static_cast<SetLanguage>(value);
+        return report("language", result);
+      }
+      case SystemOption::region: return report("region", setsysSetRegionCode(static_cast<SetRegion>(value)));
     }
     return {};
+  }
+
+  // ---------------------------------------------------- lists of the console
+  std::vector<SystemEntry> system_list(SystemList list) override {
+    switch (list) {
+      case SystemList::networks: return networks();
+      case SystemList::headphones: return headphones();
+      case SystemList::pads: return pads();
+      case SystemList::software: return software();
+      case SystemList::saves: return saves();
+      case SystemList::time_zones: return time_zones();
+    }
+    return {};
+  }
+
+  std::string system_do(SystemCommand command, const std::string& id) override {
+    switch (command) {
+      case SystemCommand::archive_title:
+        log_line("[xmb] archiving %s", id.c_str());
+        return report("nsDeleteApplicationEntity", nsDeleteApplicationEntity(std::strtoull(id.c_str(), nullptr, 16)));
+      case SystemCommand::delete_save:
+        log_line("[xmb] deleting save %s", id.c_str());
+        return report("nsDeleteSaveData", nsDeleteSaveData(FsSaveDataSpaceId_User, std::strtoull(id.c_str(), nullptr, 16)));
+      case SystemCommand::time_zone: {
+        TimeLocationName name{};
+        if (id.empty() || id.size() >= sizeof(name.name)) return "ENAMETOOLONG";
+        id.copy(name.name, sizeof(name.name) - 1);
+        const std::string why = with_clock([&] { return timeSetDeviceLocationName(&name); }, "time zone");
+        __libnx_init_time();  // the clock of this program follows
+        return why;
+      }
+      case SystemCommand::clock: return set_clock(id);
+      default: break;
+    }
+    const Result opened = btmsysInitialize();
+    if (R_FAILED(opened)) return report("btm:sys", opened);
+    BtdrvAddress address{};
+    for (std::size_t i = 0; i < 6 && id.size() == 12; ++i) {
+      address.address[i] = static_cast<u8>(std::strtoul(id.substr(i * 2, 2).c_str(), nullptr, 16));
+    }
+    std::string why;
+    switch (command) {
+      case SystemCommand::headphones_search: why = report("headphones: search", btmsysStartAudioDeviceDiscovery()); break;
+      case SystemCommand::headphones_stop: why = report("headphones: stop", btmsysStopAudioDeviceDiscovery()); break;
+      case SystemCommand::headphones_connect: why = report("headphones: connect", btmsysConnectAudioDevice(address)); break;
+      case SystemCommand::headphones_disconnect:
+        why = report("headphones: disconnect", btmsysDisconnectAudioDevice(address));
+        break;
+      case SystemCommand::headphones_forget: why = report("headphones: forget", btmsysRemoveAudioDevicePairing(address)); break;
+      case SystemCommand::pads_forget: why = report("controllers: forget", btmsysClearGamepadPairingDatabase()); break;
+      default: break;
+    }
+    btmsysExit();
+    return why;
   }
 
   std::string set_nickname(const std::string& name) override {
@@ -1062,6 +1229,268 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return R_FAILED(result) ? error_code(result) : std::string("HOME");
   }
 
+  // Closing one of these windows without doing anything is reported as an error.
+  template <typename Show>
+  static std::string window(const char* what, Show show) {
+    const u64 opened = armGetSystemTick();
+    const Result result = show();
+    const bool shown = armTicksToNs(armGetSystemTick() - opened) > 700'000'000ULL;
+    log_line("[xmb] %s -> 0x%08x, window %s", what, result, shown ? "shown" : "not shown");
+    return R_SUCCEEDED(result) || shown ? std::string{} : error_code(result);
+  }
+
+  // Bits of SetSysTvSettings::flags and SetSysNotificationSettings::flags, see
+  // switchbrew.org/wiki/Settings_services.
+  static constexpr u32 kTvCec = BIT(2);
+  static constexpr u32 kTvBurnIn = BIT(3);
+  static constexpr u32 kNoticeDownloads = BIT(1);
+  static constexpr u32 kNoticeNews = BIT(8);
+
+  int sound_mode(AudioTarget target) const {
+    AudioOutputMode mode{};
+    return audctl_ && R_SUCCEEDED(audctlGetOutputModeSetting(&mode, target)) && mode != AudioOutputMode_Invalid
+               ? static_cast<int>(mode)
+               : -1;
+  }
+  // `saved`: the same output as the settings of the console count it.
+  std::string set_sound_mode(AudioTarget target, int saved, int value) const {
+    const auto mode = static_cast<AudioOutputMode>(value);
+    const Result result = audctlSetOutputModeSetting(target, mode);
+    if (R_SUCCEEDED(result)) {
+      (void)report("sound mode now", audctlSetAudioOutputMode(target, mode));
+      (void)report("sound mode saved", setsysSetAudioOutputMode(static_cast<SetSysAudioOutputModeTarget>(saved),
+                                                                static_cast<SetSysAudioOutputMode>(value)));
+    }
+    return report("sound mode", result);
+  }
+
+  // Changing the clock takes another door of the time service than reading it.
+  template <typename Change>
+  static std::string with_clock(Change change, const char* what) {
+    const TimeServiceType before = __nx_time_service_type;
+    timeExit();
+    __nx_time_service_type = TimeServiceType_Menu;
+    Result result = timeInitialize();
+    if (R_SUCCEEDED(result)) {
+      result = change();
+      timeExit();
+    }
+    __nx_time_service_type = before;
+    if (const Result back = timeInitialize(); R_FAILED(back)) log_line("[xmb] time -> 0x%08x", back);
+    return report(what, result);
+  }
+
+  std::string set_clock(const std::string& text) const {
+    int day = 0, month = 0, year = 0, hour = 0, minute = 0;
+    if (std::sscanf(text.c_str(), "%d.%d.%d %d:%d", &day, &month, &year, &hour, &minute) != 5 || day < 1 ||
+        day > 31 || month < 1 || month > 12 || year < 2017 || year > 2060 || hour < 0 || hour > 23 || minute < 0 ||
+        minute > 59) {
+      return russian_ ? "нужен вид 18.12.2026 15:25" : "it has to look like 18.12.2026 15:25";
+    }
+    const TimeCalendarTime wanted{static_cast<u16>(year), static_cast<u8>(month), static_cast<u8>(day),
+                                  static_cast<u8>(hour), static_cast<u8>(minute), 0, 0};
+    u64 moment = 0;
+    s32 count = 0;
+    const Result result = timeToPosixTimeWithMyRule(&wanted, &moment, 1, &count);
+    if (R_FAILED(result)) return report("clock", result);
+    if (count < 1) return russian_ ? "такого времени нет" : "there is no such time";
+    return with_clock([moment] { return timeSetCurrentTime(TimeType_UserSystemClock, moment); }, "clock");
+  }
+
+  // The profile also holds the password: only the name leaves this function.
+  std::string network_name() const {
+    const auto profile = std::make_unique<NifmNetworkProfileData>();
+    if (R_FAILED(nifmGetCurrentNetworkProfile(profile.get()))) return {};
+    const std::string name = one_line(fixed_string(profile->network_name));
+    std::memset(static_cast<void*>(profile.get()), 0, sizeof(*profile));
+    return name;
+  }
+
+  std::vector<SystemEntry> networks() const {
+    std::vector<SystemEntry> out;
+    if (!nifm_) return out;
+    // libnx 4.12 has no call for this list yet: EnumerateNetworkProfiles of
+    // nifm's IGeneralService, switchbrew.org/wiki/Network_Interface_services.
+    struct Profile {
+      Uuid uuid;
+      char network_name[0x40];
+      u8 type;
+      u8 connection;
+      u8 ssid_len;
+      char ssid[0x20];
+      u8 authentication;
+      u8 encryption;
+    };
+    static_assert(sizeof(Profile) == 0x75);
+    std::vector<Profile> list(32);
+    s32 count = 0;
+    Service* general = nifmGetServiceSession_GeneralService();
+    serviceAssumeDomain(general);
+    const u8 saved_by_user = 1;
+    const Result result = serviceDispatchInOut(general, 7, saved_by_user, count,
+                                               .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
+                                               .buffers = {{list.data(), list.size() * sizeof(Profile)}});
+    log_line("[xmb] saved networks: %d, 0x%08x", count, result);
+    if (R_FAILED(result)) return out;
+    const std::string now = network_name();
+    for (s32 i = 0; i < std::min<s32>(count, static_cast<s32>(list.size())); ++i) {
+      const Profile& one = list[static_cast<std::size_t>(i)];
+      SystemEntry entry;
+      entry.id = std::to_string(i);
+      entry.name = one_line(fixed_string(one.network_name));
+      if (entry.name.empty()) entry.name = one_line(std::string(one.ssid, std::min<std::size_t>(one.ssid_len, sizeof(one.ssid))));
+      entry.active = !now.empty() && entry.name == now;
+      if (!entry.name.empty()) out.push_back(std::move(entry));
+    }
+    return out;
+  }
+
+  static std::vector<SystemEntry> headphones() {
+    std::vector<SystemEntry> out;
+    if (R_FAILED(btmsysInitialize())) return out;
+    constexpr s32 kMost = 10;
+    std::vector<BtmAudioDevice> list(kMost);
+    const auto address = [](const BtmAudioDevice& one) {
+      char text[16];
+      const u8* a = one.addr.address;
+      std::snprintf(text, sizeof(text), "%02x%02x%02x%02x%02x%02x", a[0], a[1], a[2], a[3], a[4], a[5]);
+      return std::string(text);
+    };
+    const auto add = [&](const BtmAudioDevice& one, bool known) {
+      SystemEntry entry;
+      entry.id = address(one);
+      entry.name = one_line(fixed_string(one.name));
+      if (entry.name.empty()) entry.name = entry.id;
+      entry.known = known;
+      const bool listed = std::any_of(out.begin(), out.end(), [&](const SystemEntry& other) { return other.id == entry.id; });
+      if (!listed) out.push_back(std::move(entry));
+    };
+    s32 count = 0;
+    if (R_SUCCEEDED(btmsysGetPairedAudioDevices(list.data(), kMost, &count))) {
+      for (s32 i = 0; i < std::min(count, kMost); ++i) add(list[static_cast<std::size_t>(i)], true);
+    }
+    count = 0;
+    if (R_SUCCEEDED(btmsysGetConnectedAudioDevices(list.data(), kMost, &count))) {
+      for (s32 i = 0; i < std::min(count, kMost); ++i) {
+        add(list[static_cast<std::size_t>(i)], true);
+        for (SystemEntry& entry : out) entry.active = entry.active || entry.id == address(list[static_cast<std::size_t>(i)]);
+      }
+    }
+    count = 0;
+    if (R_SUCCEEDED(btmsysGetDiscoveredAudioDevice(list.data(), kMost, &count))) {
+      for (s32 i = 0; i < std::min(count, kMost); ++i) add(list[static_cast<std::size_t>(i)], false);
+    }
+    btmsysExit();
+    return out;
+  }
+
+  std::vector<SystemEntry> pads() const {
+    std::vector<SystemEntry> out;
+    const auto add = [&](HidNpadIdType id, std::string name, const HidPowerInfo& power, const char* side) {
+      SystemEntry entry;
+      entry.id = std::to_string(static_cast<int>(id)) + side;
+      entry.name = std::move(name);
+      if (id != HidNpadIdType_Handheld) entry.user = std::to_string(static_cast<int>(id) + 1);
+      entry.value = static_cast<int>(std::min<u32>(power.battery_level, 4));
+      entry.active = power.is_charging;
+      out.push_back(std::move(entry));
+    };
+    const std::string left = russian_ ? "Joy-Con, левый" : "Joy-Con, left";
+    const std::string right = russian_ ? "Joy-Con, правый" : "Joy-Con, right";
+    for (const HidNpadIdType id : {HidNpadIdType_Handheld, HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3,
+                                   HidNpadIdType_No4, HidNpadIdType_No5, HidNpadIdType_No6, HidNpadIdType_No7,
+                                   HidNpadIdType_No8}) {
+      const u32 style = hidGetNpadStyleSet(id);
+      HidPowerInfo one{}, two{};
+      if (style & HidNpadStyleTag_NpadFullKey) {
+        hidGetNpadPowerInfoSingle(id, &one);
+        add(id, "Pro Controller", one, "");
+      } else if (style & (HidNpadStyleTag_NpadHandheld | HidNpadStyleTag_NpadJoyDual)) {
+        hidGetNpadPowerInfoSplit(id, &one, &two);
+        const u32 device = hidGetNpadDeviceType(id);
+        if (device & (HidDeviceTypeBits_JoyLeft | HidDeviceTypeBits_HandheldLeft)) add(id, left, one, "l");
+        if (device & (HidDeviceTypeBits_JoyRight | HidDeviceTypeBits_HandheldRight)) add(id, right, two, "r");
+      } else if (style & (HidNpadStyleTag_NpadJoyLeft | HidNpadStyleTag_NpadJoyRight)) {
+        const bool is_left = (style & HidNpadStyleTag_NpadJoyLeft) != 0;
+        hidGetNpadPowerInfoSingle(id, &one);
+        add(id, is_left ? left : right, one, "");
+      }
+    }
+    return out;
+  }
+
+  std::vector<SystemEntry> software() {
+    std::vector<SystemEntry> out;
+    if (!ns_) return out;
+    std::vector<NsApplicationRecord> records(64);
+    for (s32 offset = 0;;) {
+      s32 count = 0;
+      if (R_FAILED(nsListApplicationRecord(records.data(), static_cast<s32>(records.size()), offset, &count)) || count <= 0) break;
+      for (s32 i = 0; i < count; ++i) {
+        SystemEntry entry;
+        entry.title = records[static_cast<std::size_t>(i)].application_id;
+        if (entry.title == 0) continue;
+        entry.id = hex16(entry.title);
+        entry.size = title_size(entry.title);
+        out.push_back(std::move(entry));
+      }
+      offset += count;
+    }
+    std::stable_sort(out.begin(), out.end(), [](const SystemEntry& a, const SystemEntry& b) { return a.size > b.size; });
+    return out;
+  }
+
+  static std::vector<SystemEntry> saves() {
+    std::vector<SystemEntry> out;
+    FsSaveDataInfoReader reader{};
+    Result result = fsOpenSaveDataInfoReader(&reader, FsSaveDataSpaceId_User);
+    if (R_SUCCEEDED(result)) {
+      std::vector<FsSaveDataInfo> part(32);
+      s64 count = 0;
+      while (R_SUCCEEDED(result = fsSaveDataInfoReaderRead(&reader, part.data(), part.size(), &count)) && count > 0) {
+        for (s64 i = 0; i < count; ++i) {
+          const FsSaveDataInfo& one = part[static_cast<std::size_t>(i)];
+          const bool own = one.save_data_type == FsSaveDataType_Account;
+          if ((!own && one.save_data_type != FsSaveDataType_Device) || one.application_id == 0) continue;
+          SystemEntry entry;
+          entry.id = hex16(one.save_data_id);
+          entry.title = one.application_id;
+          entry.size = one.size;
+          if (own) entry.user = uid_text(one.uid);
+          out.push_back(std::move(entry));
+        }
+      }
+      fsSaveDataInfoReaderClose(&reader);
+    }
+    log_line("[xmb] saves: %zu, 0x%08x", out.size(), result);
+    std::stable_sort(out.begin(), out.end(), [](const SystemEntry& a, const SystemEntry& b) { return a.size > b.size; });
+    return out;
+  }
+
+  static std::vector<SystemEntry> time_zones() {
+    std::vector<SystemEntry> out;
+    TimeLocationName now{};
+    (void)timeGetDeviceLocationName(&now);
+    const std::string current = fixed_string(now.name);
+    std::vector<TimeLocationName> part(64);
+    Result result = 0;
+    for (s32 at = 0;;) {
+      s32 count = 0;
+      result = timeLoadLocationNameList(at, part.data(), static_cast<s32>(part.size()), &count);
+      if (R_FAILED(result) || count <= 0) break;
+      for (s32 i = 0; i < count; ++i) {
+        SystemEntry entry;
+        entry.id = entry.name = fixed_string(part[static_cast<std::size_t>(i)].name);
+        entry.active = entry.name == current;
+        if (!entry.name.empty()) out.push_back(std::move(entry));
+      }
+      at += count;
+    }
+    log_line("[xmb] time zones: %zu, 0x%08x, now %s", out.size(), result, current.c_str());
+    std::sort(out.begin(), out.end(), [](const SystemEntry& a, const SystemEntry& b) { return a.name < b.name; });
+    return out;
+  }
+
   std::string ask(home::Command command, const std::string& text = {}) {
     home::Request request;
     request.command = command;
@@ -1135,11 +1564,9 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool handing_over_ = false;
   bool shown_ = false;
   bool lock_in_games_ = false;
-  bool install_known_ = false;
-  home::InstallState install_ = home::InstallState::unsupported;
   u64 sleeping_since_ = 0;
   std::string self_;
-  const u32 main_core_ = svcGetCurrentProcessorNumber();
+  const u32 main_core_;  // where the frame loop runs
   bool ns_ = false, account_ = false, pdm_ = false, psm_ = false, nifm_ = false;
   bool setsys_ = false, lbl_ = false, audctl_ = false, socket_ = false, ssl_ = false;
   bool russian_ = false;
@@ -1159,8 +1586,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
 }  // namespace
 
-std::unique_ptr<Platform> make_switch_platform(const char* self, bool home) {
-  return std::make_unique<SwitchPlatform>(self, home);
+std::unique_ptr<Platform> make_switch_platform(const char* self, bool home, unsigned main_core) {
+  return std::make_unique<SwitchPlatform>(self, home, main_core);
 }
 
 HomeShell& home_shell(Platform& platform) { return static_cast<SwitchPlatform&>(platform); }

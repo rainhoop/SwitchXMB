@@ -1,0 +1,199 @@
+# The settings of the console: internet, Bluetooth, controllers, data, time.
+press a
+settle
+press left
+settle
+press down 4
+settle
+expect settings:internet
+shot settings_switch
+press a
+settle
+press a
+wait 0.6
+expect dialog
+shot connection
+press a
+wait 0.4
+press b
+settle
+# Bluetooth asks before it goes off; headphones are found, connected, forgotten
+press down
+press a
+settle
+expect settings/bluetooth:bluetooth
+press a
+wait 0.4
+press down
+press a
+wait 0.6
+expect dialog
+press left
+press a
+wait 0.4
+called set 3 0
+press down
+press a
+wait 0.3
+called search
+settle
+shot bluetooth
+press down 2
+settle
+expect bt:001122334455
+press a
+wait 0.4
+shot headphones
+press a
+wait 0.3
+called stop ;connect 001122334455
+settle
+press up
+settle
+expect bt:a1b2c3d4e5f6
+press a
+wait 0.4
+press down
+press a
+wait 0.3
+called forget a1b2c3d4e5f6
+settle
+refute bt:a1b2c3d4e5f6
+expect settings/bluetooth:forget-pads
+press a
+wait 0.6
+expect dialog
+press left
+press a
+wait 0.4
+called forget pads
+press b
+settle
+# Controllers and sensors
+press down
+press a
+settle
+expect settings/pads:controllers
+shot pads
+press a
+wait 0.3
+called controllers
+press down 3
+settle
+expect settings/pads:remap
+press a
+wait 0.3
+called remap_buttons
+press down
+press a
+wait 0.3
+called update_pads
+press b
+settle
+# Data: an archived game, a deleted save
+press down
+press a
+settle
+expect settings/data:sd
+shot data
+press down 2
+press a
+settle
+expect settings/data/software:soft:0
+shot software
+press a
+wait 0.4
+press a
+wait 0.6
+expect dialog
+shot archive
+press left
+press a
+wait 0.5
+called archive 0
+settle
+press b
+settle
+press down
+press a
+settle
+expect settings/data/saves:save:0
+shot saves
+press a
+wait 0.6
+expect dialog
+# the safe answer is the first one
+press a
+wait 0.4
+press a
+wait 0.6
+press left
+press a
+wait 0.5
+called delete save 0
+settle
+refute save:0
+# a refusal is told
+fail 2105-0001
+press a
+wait 0.6
+press left
+press a
+wait 0.6
+expect dialog
+fail -
+press a
+wait 0.4
+press b
+settle
+press b
+settle
+press down
+press a
+settle
+expect settings/notices:notice-volume
+shot notices
+press b
+settle
+# Time: the zone, and the clock by hand once the internet does not set it
+press down
+press a
+settle
+expect settings/clock:
+shot clock
+press down 4
+settle
+expect settings/clock:zones
+press a
+settle
+shot zones
+press down 2
+settle
+expect zone:Europe
+press a
+settle
+expect city:Europe/Moscow
+shot cities
+press down
+press a
+wait 0.3
+called zone Europe/Samara
+press b
+settle
+press b
+settle
+press up
+settle
+expect settings/clock:auto-clock
+press a
+wait 0.4
+press down
+press a
+settle
+press down 2
+settle
+expect settings/clock:set-clock
+type 01.01.2027 00:00
+press a
+wait 0.3
+called clock 01.01.2027 00:00

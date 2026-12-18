@@ -50,6 +50,10 @@ bool __nx_fsdev_support_cwd = false;
 // Used by trampoline.s
 Result g_lastRet = 0;
 
+// When this process started and when the launcher was in memory: the launcher
+// writes to its log how long opening the menu took.
+static u64 g_startTick;
+
 static const char* const g_menuPlaces[] = {
     "sdmc:/switch/SwitchXMB.nro",
     "sdmc:/switch/SwitchXMB/SwitchXMB.nro",
@@ -406,6 +410,7 @@ void loadNro(void)
         svcExitProcess();
     first = false;
 
+    const bool isMenu = !g_isApplication && strstr(g_nextArgv, " --home") != NULL;
     memcpy(g_argv, g_nextArgv, sizeof g_argv);
 
     svcBreak(BreakReason_NotificationOnlyFlag | BreakReason_PreLoadDll, (uintptr_t)g_argv, sizeof(g_argv));
@@ -438,6 +443,11 @@ void loadNro(void)
 
     close(fd);
     fsdevUnmountAll();
+    if (isMenu && g_startTick != 0) {
+        size_t used = strlen(g_argv);
+        snprintf(g_argv + used, sizeof(g_argv) - used, " --at %016lx %016lx", g_startTick, armGetSystemTick());
+        g_startTick = 0;
+    }
 
     size_t total_size = header->size + header->bss_size;
     total_size = (total_size+0xFFF) & ~0xFFF;
@@ -562,6 +572,7 @@ void loadNro(void)
 
 int main(int argc, char **argv)
 {
+    g_startTick = armGetSystemTick();
     memcpy(g_savedTls, (u8*)armGetTls() + 0x100, 0x100);
 
     getIsApplication();

@@ -13,5 +13,6 @@ struct ImagePixels {
 
 // Decodes `path` (for example "romfs:/icons/xmb_icon_040.png"), converts it to
 // ABGR8888/RGBA8 and returns tightly packed pixels. Returns false and leaves
-// `out` empty on failure.
-bool load_image_pixels(const char* path, ImagePixels& out);
+// `out` empty on failure. With `max_size` a much larger picture is scaled down
+// row by row, so that it never exists twice in memory.
+bool load_image_pixels(const char* path, ImagePixels& out, int max_size = 0);

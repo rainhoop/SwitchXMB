@@ -50,6 +50,9 @@ struct SystemInfo {
   std::string firmware;
   std::string nickname;
   std::string ip;
+  std::string network;  // name of the connection in use
+  std::string gateway;
+  std::string dns;
   std::uint64_t sd_free = 0, sd_total = 0;
   std::uint64_t nand_free = 0, nand_total = 0;
 };
@@ -75,6 +78,58 @@ enum class SystemOption {
   lock_screen,       // 0 / 1
   usb3,              // 0 / 1
   vibration,         // 0..100 %
+  tv_resolution,     // 0 auto, 1 1080p, 2 720p, 3 480p
+  tv_range,          // 0 auto, 1 full, 2 limited RGB
+  tv_cec,            // 0 / 1, the TV follows the console
+  tv_burn_in,        // 0 / 1, dims a still picture
+  tv_sound,          // 1 mono, 2 stereo, 3 surround, 4 auto
+  speaker_sound,     // 1 mono, 2 stereo
+  headphone_sound,   // 1 mono, 2 stereo
+  mute_unplugged,    // 0 / 1, speakers stay silent when headphones come out
+  wired_pads,        // 0 / 1, Pro Controller talks over its cable
+  touch_mode,        // 0 stylus, 1 finger
+  notice_volume,     // 0 silent, 1 low, 2 high
+  notice_downloads,  // 0 / 1
+  notice_news,       // 0 / 1
+  language,          // SetLanguage
+  region,            // SetRegion
+};
+
+// Lists only the console knows. Reading one may take a while: worker threads.
+enum class SystemList {
+  networks,     // saved Wi-Fi networks
+  headphones,   // paired Bluetooth sound devices, then the ones found nearby
+  pads,         // connected controllers, `value` = battery 0..4 or -1
+  software,     // installed games, `size`
+  saves,        // save data, `title`, `user`, `size`
+  time_zones,   // "Europe/Moscow"
+};
+inline constexpr std::size_t kSystemLists = 6;
+
+struct SystemEntry {
+  std::string id;
+  std::string name;
+  std::string user;          // saves: UserInfo::id, "" = shared; pads: player number
+  std::uint64_t title = 0;
+  std::uint64_t size = 0;
+  int value = -1;
+  bool active = false;       // connected, in use, charging
+  bool known = true;         // headphones: paired before
+  bool operator==(const SystemEntry&) const = default;
+};
+
+// What can be done with an entry of those lists.
+enum class SystemCommand {
+  headphones_search,
+  headphones_stop,
+  headphones_connect,
+  headphones_disconnect,
+  headphones_forget,
+  pads_forget,      // all wireless controllers
+  archive_title,    // the icon and the saves stay
+  delete_save,
+  time_zone,
+  clock,            // "18.12.2026 15:25"
 };
 
 enum class ArtKind { icon, background, video };
@@ -106,6 +161,8 @@ enum class SystemAction {
   home_menu,
   internet,   // network setup window
   mii,
+  remap_buttons,
+  update_pads,
 };
 
 // SwitchXMB in the place of the HOME menu, see switch/home.
@@ -153,6 +210,7 @@ class Platform {
   virtual void close_title() = 0;  // returns at once, home() tells when it is gone
   virtual void home_options(bool lock_in_games) = 0;
   virtual void take_music_back() = 0;  // home().music tells when
+  // Compares megabytes on the card: on a worker thread.
   virtual home::InstallState home_install_state() = 0;
   // Takes effect at the next start of the console.
   virtual std::string install_home_menu() = 0;
@@ -168,6 +226,9 @@ class Platform {
   virtual void set_brightness(int percent) = 0;
   virtual int system_get(SystemOption option) = 0;
   virtual std::string system_set(SystemOption option, int value) = 0;
+  // On a worker thread.
+  virtual std::vector<SystemEntry> system_list(SystemList list) = 0;
+  virtual std::string system_do(SystemCommand command, const std::string& id) = 0;
   virtual std::string set_nickname(const std::string& name) = 0;
   // Removes the game from the console. Saves stay.
   virtual std::string delete_title(std::uint64_t id) = 0;

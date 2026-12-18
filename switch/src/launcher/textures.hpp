@@ -220,7 +220,7 @@ class TextureStore {
       const std::string kind = job.path.substr(job.path.rfind('.') + 1);
       const bool film = kind == "mp4" || kind == "webm" || kind == "mkv";
       try {
-        if (film ? video_still(job.path, done.pixels) : load_image_pixels(job.path.c_str(), done.pixels)) {
+        if (film ? video_still(job.path, done.pixels) : load_image_pixels(job.path.c_str(), done.pixels, job.max_size)) {
           shrink(done.pixels, job.max_size);
         } else {
           done.pixels = {};

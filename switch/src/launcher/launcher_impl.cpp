@@ -100,8 +100,8 @@ constexpr std::array<wave_look, 12> kWaveLooks{{
     {2, -0.02f, 0.08f, 0.24f, 0.20f, 1.2f, 0.36f, 0.9f, 1.2f, 0.5f, 0.10f, 0.92f, 0.8f, 0.0f},
 }};
 
-enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kClock, kStyleCount };
-constexpr std::array<int, kStyleCount> kStyleSize{34, 25, 25, 29, 46, 21, 150};
+enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kClock, kLockClock, kStyleCount };
+constexpr std::array<int, kStyleCount> kStyleSize{34, 25, 25, 29, 46, 21, 150, 216};
 
 // ------------------------------------------------------------------ model
 struct Icon {
@@ -276,8 +276,15 @@ std::vector<DirEntry> list_directory(const std::string& path) {
 
 // The console keeps screenshots and videos as YYYY/MM/DD/<time>-<game>.jpg or
 // .mp4, both on the SD card and in its own memory. Newest first.
-std::vector<Photo> scan_album(const std::vector<std::string>& roots) {
+std::vector<Photo> scan_album(std::vector<std::string> roots) {
   std::vector<Photo> out;
+  // Some games save their own pictures to Extra/<game>/, with the same folders inside.
+  for (std::size_t i = 0, count = roots.size(); i < count; ++i) {
+    const std::string extra = roots[i] + "/Extra";
+    for (const DirEntry& game : list_directory(extra)) {
+      if (game.directory) roots.push_back(extra + "/" + game.name);
+    }
+  }
   for (const std::string& root : roots) {
     for (const DirEntry& year : list_directory(root.ends_with(':') ? root + "/" : root)) {
       if (!year.directory || year.name.size() != 4) continue;
@@ -424,6 +431,7 @@ struct Launcher::Impl {
   std::atomic<bool> music_halt{false};
   std::vector<Section> sections;
   std::unordered_map<std::uint64_t, std::string> own_icons;
+  bool photos_ready = false;
   bool titles_ready = false;
   bool homebrew_ready = false;
   Inbox inbox;
@@ -591,11 +599,31 @@ struct Launcher::Impl {
   std::function<void()> after_close;
   bool music_asked = false;   // the service plays our music: give it back
   bool music_taken = false;
+  // Lists of the console and the state of the HOME menu replacement, read on a
+  // thread of their own: the rows appear when they are there.
+  std::array<std::vector<SystemEntry>, kSystemLists> lists;
+  std::array<bool, kSystemLists> lists_known{};
+  std::array<bool, kSystemLists> lists_wanted{};
+  std::array<std::optional<std::vector<SystemEntry>>, kSystemLists> lists_read;  // the thread's
+  std::optional<home::InstallState> home_state;
+  std::optional<home::InstallState> home_state_read;
+  bool home_state_wanted = true;
+  bool was_at_home = false;
+  std::thread asker;
+  bool asking = false;
+  std::atomic<bool> asked{false};
+  float bluetooth_wait = 0.0f;
+  bool headphones_searching = false;
+  float headphones_time = 0.0f;
+  std::string zone_group;     // "Europe"
+
   bool locked = false;
   bool lock_resumes = false;  // unlocking returns to the game
   bool lock_touched = false;
   bool lock_sent = false;
   float lock_t = 0.0f;
+  float lock_in = 0.0f;       // how far its parts have come in
+  float dark_t = 0.0f;        // black before and after sleep
 
   std::array<std::array<int, kStyleCount>, 2> style_ids{};
   std::array<int, 2> style_heights{0, 0};
@@ -734,9 +762,13 @@ struct Launcher::Impl {
       post(inbox.users, std::move(users_found));
       post(inbox.icons, scan_icons());
       post(inbox.titles, platform.load_titles(user));
+      std::vector<Photo> shots = scan_album(platform.album_folders());
+      const auto films = std::count_if(shots.begin(), shots.end(), [](const Photo& one) { return one.video; });
+      log_line("[xmb] album: %d pictures, %d films", static_cast<int>(shots.size()) - static_cast<int>(films),
+               static_cast<int>(films));
+      post(inbox.photos, std::move(shots));
       post(inbox.homebrew, platform.load_homebrew());
       post(inbox.sections, scan_sections());
-      post(inbox.photos, scan_album(platform.album_folders()));
       const std::lock_guard lock(loader_mutex);
       loader_running = false;
     });
@@ -769,6 +801,91 @@ struct Launcher::Impl {
     return loader_running;
   }
 
+  // -------------------------------------------------- lists of the console
+  static std::size_t slot(SystemList list) { return static_cast<std::size_t>(list); }
+  void ask(SystemList list) { lists_wanted[slot(list)] = true; }
+  // The rows of a list that is read when somebody opens it.
+  const std::vector<SystemEntry>& entries(SystemList list) {
+    if (!lists_known[slot(list)]) ask(list);
+    return lists[slot(list)];
+  }
+
+  bool in_level(std::string_view id) const {
+    return std::any_of(stack.begin(), stack.end(), [id](const Level& level) { return level.id == id; });
+  }
+
+  void update_lists(float dt) {
+    const bool at_home = in_level("home");  // looked at again whenever it is opened
+    if (at_home && !was_at_home) home_state_wanted = true;
+    was_at_home = at_home;
+    if (in_level("bluetooth") || in_level("pads")) {  // things come and go by themselves
+      bluetooth_wait -= dt;
+      if (bluetooth_wait <= 0.0f) {
+        bluetooth_wait = 1.5f;
+        ask(in_level("pads") ? SystemList::pads : SystemList::headphones);
+      }
+    } else {
+      bluetooth_wait = 0.0f;
+    }
+    if (headphones_searching) {
+      headphones_time += dt;
+      if (headphones_time > 60.0f || !in_level("bluetooth")) stop_search();
+    }
+    if (asking) {
+      if (!asked) return;
+      asker.join();
+      asking = false;
+      bool changed = false;
+      for (std::size_t i = 0; i < kSystemLists; ++i) {
+        if (!lists_read[i]) continue;
+        changed = changed || !lists_known[i] || lists[i] != *lists_read[i];
+        lists[i] = std::move(*lists_read[i]);
+        lists_known[i] = true;
+        lists_read[i].reset();
+      }
+      if (home_state_read) {
+        changed = changed || home_state != home_state_read;
+        home_state = std::exchange(home_state_read, std::nullopt);
+      }
+      if (changed) refresh();
+    }
+    // The games come first: both read the card.
+    const bool state = home_state_wanted && (!loading() || in_level("home"));
+    const auto wanted = lists_wanted;
+    if (!state && std::none_of(wanted.begin(), wanted.end(), [](bool one) { return one; })) return;
+    if (state) home_state_wanted = false;
+    lists_wanted = {};
+    asking = true;
+    asked = false;
+    asker = std::thread([this, wanted, state] {
+      platform.prepare_worker();
+      try {
+        for (std::size_t i = 0; i < kSystemLists; ++i) {
+          if (wanted[i]) lists_read[i] = platform.system_list(static_cast<SystemList>(i));
+        }
+        if (state) home_state_read = platform.home_install_state();
+      } catch (const std::bad_alloc&) {
+        log_line("[xmb] no memory for a list of the console");
+      }
+      asked = true;
+    });
+  }
+
+  // Does something with an entry and reads the list again.
+  bool command(SystemCommand what, const std::string& id, SystemList list) {
+    const std::string error = platform.system_do(what, id);
+    ask(list);
+    if (error.empty()) return true;
+    message(S("Консоль отказала", "The console refused"), S("Код ошибки: ", "Error code: ") + error);
+    return false;
+  }
+
+  void stop_search() {
+    headphones_searching = false;
+    (void)platform.system_do(SystemCommand::headphones_stop, {});
+    refresh();
+  }
+
   void collect() {
     bool changed = false;
     std::optional<ThemeScan> scan;
@@ -786,7 +903,7 @@ struct Launcher::Impl {
       take(inbox.icons, own_icons);
       if (take(inbox.titles, titles)) titles_ready = true;
       if (take(inbox.homebrew, homebrew)) homebrew_ready = true;
-      take(inbox.photos, photos);
+      if (take(inbox.photos, photos)) photos_ready = true;
       if (take(inbox.playlists, playlists)) find_favourites();
       if (take(inbox.music, music)) {
         music_ready = inbox.music_done;
@@ -1548,9 +1665,29 @@ struct Launcher::Impl {
                          S("Громкость интерфейса и музыка игр.",
                            "Interface volume and game music."),
                          badge("xmb/sound"), &Impl::sound_items));
+    out.push_back(folder("internet", S("Настройки интернета", "Internet Settings"),
+                         S("Wi-Fi, сохранённые сети и режим полёта.",
+                           "Wi-Fi, saved networks and airplane mode."),
+                         badge("categories/icon_category_network"), &Impl::internet_items));
+    out.push_back(folder("bluetooth", S("Настройки Bluetooth", "Bluetooth Settings"),
+                         S("Беспроводные наушники, колонки и контроллеры.",
+                           "Wireless headphones, speakers and controllers."),
+                         badge("xmb/globe"), &Impl::bluetooth_items));
+    out.push_back(folder("pads", S("Контроллеры и сенсоры", "Controllers and Sensors"),
+                         S("Подключение, кнопки, вибрация, сенсорный экран и NFC.",
+                           "Pairing, buttons, vibration, touch screen and NFC."),
+                         badge("xmb/controller"), &Impl::pad_items));
+    out.push_back(folder("data", S("Управление данными", "Data Management"),
+                         S("Свободное место, игры, сохранения и место для снимков.",
+                           "Free space, games, save data and where screenshots go."),
+                         badge("icon_files_folder"), &Impl::data_items));
+    out.push_back(folder("notices", S("Настройки уведомлений", "Notification Settings"),
+                         S("Громкость и о чём сообщает консоль.",
+                           "Volume and what the console tells about."),
+                         badge("xmb/info"), &Impl::notice_items));
     out.push_back(folder("clock", S("Настройки даты и времени", "Date and Time Settings"),
-                         S("Формат часов и даты в строке состояния.",
-                           "Clock and date format of the status bar."),
+                         S("Время, часовой пояс и вид часов.",
+                           "Time, time zone and the look of the clock."),
                          badge("xmb/clock"), &Impl::clock_items));
     out.push_back(folder("columns", S("Настройки меню", "Menu Settings"),
                          S("Язык, шрифт, заставка и дополнительные разделы.",
@@ -1560,14 +1697,9 @@ struct Launcher::Impl {
                          S("Когда консоль засыпает сама.", "When the console goes to sleep."),
                          badge("xmb/moon"), &Impl::sleep_items));
     out.push_back(folder("console", S("Настройки консоли", "Console Settings"),
-                         S("Имя консоли, обновления, хранение снимков и другое.",
-                           "Console name, updates, screenshots and more."),
+                         S("Имя, язык и регион консоли, обновления и другое.",
+                           "Name, language and region of the console, updates and more."),
                          badge("items/icon_switch_settings"), &Impl::console_items));
-    out.push_back(action("controllers", S("Настройки контроллеров", "Controller Settings"),
-                         S("Открывает системное окно подключения контроллеров.",
-                           "Opens the console's controller window."),
-                         badge("xmb/controller"),
-                         [this] { run_action(SystemAction::controllers); }));
     // They live inside the standard HOME menu and are gone along with it.
     if (!platform.home().active) out.push_back(action("switch", S("Системные настройки", "System Settings"),
                          S("Открывает меню HOME, там выберите «Системные настройки»: обновление прошивки, родительский контроль, перенос "
@@ -1605,7 +1737,12 @@ struct Launcher::Impl {
   std::vector<Item> home_items() {
     using home::InstallState;
     std::vector<Item> out;
-    const InstallState state = platform.home_install_state();
+    if (!home_state) {
+      home_state_wanted = true;
+      out.push_back(action("home-wait", S("Проверка файлов…", "Checking the files…"), {}, sys("xmb/info"), {}));
+      return out;
+    }
+    const InstallState state = *home_state;
     if (state == InstallState::unsupported) {
       out.push_back(action("home-none", S("Недоступно", "Not available"),
                            S("На SD-карте нет папки atmosphere: заменить меню может только Atmosphère.",
@@ -1701,6 +1838,8 @@ struct Launcher::Impl {
 
   void install_home() {
     const std::string error = platform.install_home_menu();
+    home_state_wanted = true;
+    if (error.empty()) home_state = home::InstallState::installed;
     refresh();
     if (!error.empty()) return message(S("Не удалось поставить", "Could not install"), error);
     ask_restart(S("Готово. SwitchXMB откроется вместо меню HOME после перезапуска консоли.",
@@ -1709,6 +1848,8 @@ struct Launcher::Impl {
 
   void remove_home() {
     const std::string error = platform.remove_home_menu();
+    home_state_wanted = true;
+    if (error.empty() && !platform.home().active) home_state = home::InstallState::absent;
     refresh();
     if (!error.empty()) {
       message(S("Не удалось вернуть меню", "Could not restore the menu"), error + "\n" + home_rescue());
@@ -2148,11 +2289,20 @@ struct Launcher::Impl {
     add_system(out, "system-theme", S("Тема системных окон", "System windows theme"),
                S("Клавиатура, альбом и меню HOME. ", "Keyboard, album and HOME Menu. ") + restart,
                SystemOption::system_theme, {{0, S("Светлая", "Light")}, {1, S("Тёмная", "Dark")}});
-    add_system(out, "album-storage", S("Куда сохранять снимки", "Save screenshots to"), {},
-               SystemOption::album_storage,
-               {{1, S("SD-карта", "SD card")}, {0, S("Память консоли", "Console memory")}});
-    add_system(out, "vibration", S("Сила вибрации", "Vibration strength"), {},
-               SystemOption::vibration, percents());
+    add_system(out, "console-language", S("Язык консоли", "Console language"),
+               S("Для игр и системных окон. Изменится после перезапуска консоли.",
+                 "For games and system windows. Changes after a restart of the console."),
+               SystemOption::language,
+               {{10, "Русский"}, {1, "English (US)"}, {12, "English (UK)"}, {3, "Deutsch"}, {2, "Français"},
+                {13, "Français (Canada)"}, {4, "Italiano"}, {5, "Español"}, {14, "Español (Latinoamérica)"},
+                {9, "Português"}, {17, "Português (Brasil)"}, {8, "Nederlands"}, {0, "日本語"}, {7, "한국어"},
+                {15, "简体中文"}, {16, "繁體中文"}});
+    add_system(out, "region", S("Регион консоли", "Console region"),
+               S("Влияет на список языков в некоторых играх. ", "Some games choose their languages by it. ") + restart,
+               SystemOption::region,
+               {{2, S("Европа", "Europe")}, {1, S("Америка", "The Americas")}, {0, S("Япония", "Japan")},
+                {3, S("Австралия и Новая Зеландия", "Australia and New Zealand")},
+                {4, S("Гонконг, Тайвань и Корея", "Hong Kong, Taiwan and Korea")}});
     add_system(out, "auto-download", S("Автообновление игр", "Update games automatically"),
                S("Консоль скачивает обновления игр сама.", "The console downloads game updates."),
                SystemOption::auto_download, on_off());
@@ -2169,7 +2319,353 @@ struct Launcher::Impl {
                SystemOption::usb3, on_off());
     out.push_back(action("mii", S("Редактор Mii", "Mii editor"), {}, sys("ps3/menu_user"),
                          [this] { run_action(SystemAction::mii); }));
+    out.push_back(action("not-here", S("Чего здесь нет", "What is missing here"),
+                         S("Настройки, которые есть только в стандартном меню HOME.",
+                           "Settings that exist only in the standard HOME menu."),
+                         sys("xmb/info"), [this] {
+      message(S("Только в стандартном меню HOME", "Only in the standard HOME menu"),
+              S("Обновление прошивки, родительский контроль, перенос данных на другую консоль, перемещение игр "
+                "между картой и памятью, калибровка стиков и датчика движения, сброс консоли.",
+                "System update, parental controls, transfer to another console, moving games between the card and "
+                "the console, calibration of sticks and motion, factory reset."));
+    }));
     return out;
+  }
+
+  // ------------------------------------------------------------- internet
+  Item connection_status() {
+    return action("status", S("Состояние подключения", "Connection status"), {}, badge("xmb/globe"), [this] {
+      const SystemInfo info = platform.system_info();
+      const DeviceStatus now = platform.status();
+      Dialog box;
+      box.icon = sys("xmb/globe");
+      const auto row = [&](std::string name, const std::string& value) {
+        box.rows.push_back({std::move(name), value.empty() ? std::string("—") : value});
+      };
+      row(S("Подключение", "Connection"), now.network == 1   ? std::string("Wi-Fi")
+                                          : now.network == 2 ? S("Кабель", "Cable")
+                                                             : S("Нет", "None"));
+      row(S("Сеть", "Network"), info.network);
+      row(S("IP-адрес", "IP address"), info.ip);
+      row(S("Шлюз", "Gateway"), info.gateway);
+      row("DNS", info.dns);
+      open_dialog(std::move(box));
+    });
+  }
+
+  std::vector<Item> internet_items() {
+    std::vector<Item> out;
+    out.push_back(connection_status());
+    out.push_back(action("setup", S("Настроить подключение", "Set up the connection"),
+                         S("Если сети нет, откроется системное окно выбора Wi-Fi.",
+                           "Without a connection the console's Wi-Fi window opens."),
+                         badge("categories/icon_category_network"), [this] { run_action(SystemAction::internet); }));
+    add_system(out, "wireless", S("Беспроводная связь", "Wireless communication"),
+               S("«Выкл.» — режим полёта: Wi-Fi не работает.", "Off is airplane mode: no Wi-Fi."),
+               SystemOption::wireless, on_off());
+    out.push_back(folder("networks", S("Сохранённые сети", "Saved networks"),
+                         S("К ним консоль подключается сама.", "The console joins them by itself."),
+                         badge("categories/icon_category_network"), &Impl::network_list));
+    return out;
+  }
+
+  Item waiting_row(SystemList list, std::string nothing) {
+    const bool known = lists_known[slot(list)];
+    return action("nothing", known ? std::move(nothing) : S("Чтение…", "Reading…"), {}, sys("xmb/info"), {});
+  }
+
+  std::vector<Item> network_list() {
+    std::vector<Item> out;
+    for (const SystemEntry& one : entries(SystemList::networks)) {
+      Item item = action(("net:" + one.id).c_str(), one.name, {}, sys("categories/icon_category_network"), {});
+      if (one.active) item.value = S("Подключено", "Connected");
+      out.push_back(std::move(item));
+    }
+    if (out.empty()) out.push_back(waiting_row(SystemList::networks, S("Сохранённых сетей нет", "No saved networks")));
+    return out;
+  }
+
+  // ------------------------------------------------------------ bluetooth
+  std::vector<Item> bluetooth_items() {
+    std::vector<Item> out;
+    add_system(out, "bluetooth", "Bluetooth",
+               S("Нужен беспроводным контроллерам и наушникам.", "Wireless controllers and headphones need it."),
+               SystemOption::bluetooth, on_off());
+    Item search = action("search", headphones_searching ? S("Остановить поиск", "Stop searching")
+                                                        : S("Найти наушники или колонку", "Find headphones or a speaker"),
+                         headphones_searching ? S("Включите на устройстве режим сопряжения.",
+                                                  "Put the device into pairing mode.")
+                                              : S("С Bluetooth-наушниками работают не больше двух беспроводных контроллеров.",
+                                                  "With Bluetooth headphones no more than two wireless controllers work."),
+                         sys("player/search"), [this] {
+      if (headphones_searching) return stop_search();
+      if (!command(SystemCommand::headphones_search, {}, SystemList::headphones)) return;
+      headphones_searching = true;
+      headphones_time = 0.0f;
+      refresh();
+    });
+    if (headphones_searching) search.value = S("Идёт поиск…", "Searching…");
+    out.push_back(std::move(search));
+    for (const SystemEntry& one : entries(SystemList::headphones)) {
+      Item item = action(("bt:" + one.id).c_str(), one.name,
+                         one.known ? S("Сопряжено с консолью", "Paired with the console") : S("Найдено рядом", "Found nearby"),
+                         sys("xmb/sound"), [this, one] { headphones_panel(one); });
+      if (one.active) item.value = S("Подключено", "Connected");
+      out.push_back(std::move(item));
+    }
+    out.push_back(action("forget-pads", S("Забыть контроллеры", "Forget controllers"),
+                         S("Удаляет сопряжение со всеми беспроводными контроллерами.",
+                           "Removes the pairing with every wireless controller."),
+                         sys("xmb/controller"), [this] {
+      confirm(S("Забыть все беспроводные контроллеры? Их придётся подключать заново: кнопкой сопряжения или "
+                "присоединив Joy-Con к консоли.",
+                "Forget all wireless controllers? They have to be paired again: with their pairing button or by "
+                "attaching the Joy-Con."),
+              S("Забыть", "Forget"), [this] {
+        if (command(SystemCommand::pads_forget, {}, SystemList::pads)) {
+          show_notice(S("Контроллеры забыты", "The controllers are forgotten"));
+        }
+      });
+    }));
+    return out;
+  }
+
+  void headphones_panel(const SystemEntry& one) {
+    Panel panel;
+    panel.title = one.name;
+    const auto add = [&](std::string label, SystemCommand what, std::string done) {
+      Option row;
+      row.label = std::move(label);
+      row.act = [this, what, id = one.id, done = std::move(done)] {
+        if (headphones_searching && what == SystemCommand::headphones_connect) stop_search();
+        if (command(what, id, SystemList::headphones)) show_notice(done);
+      };
+      panel.options.push_back(std::move(row));
+    };
+    if (one.active) {
+      add(S("Отключить", "Disconnect"), SystemCommand::headphones_disconnect, S("Отключается…", "Disconnecting…"));
+    } else {
+      add(S("Подключить", "Connect"), SystemCommand::headphones_connect, S("Подключается…", "Connecting…"));
+    }
+    if (one.known) {
+      add(S("Забыть", "Forget"), SystemCommand::headphones_forget, S("Устройство забыто", "The device is forgotten"));
+    }
+    open_panel(std::move(panel));
+  }
+
+  // -------------------------------------------------- controllers, sensors
+  std::vector<Item> pad_items() {
+    std::vector<Item> out;
+    out.push_back(action("controllers", S("Подключить и расставить", "Pair and order"),
+                         S("Системное окно: новые контроллеры и номера игроков.",
+                           "The console's window: new controllers and player numbers."),
+                         badge("xmb/controller"), [this] { run_action(SystemAction::controllers); }));
+    for (const SystemEntry& one : entries(SystemList::pads)) {
+      Item item = action(("pad:" + one.id).c_str(), one.name,
+                         one.user.empty() ? S("Присоединён к консоли", "Attached to the console")
+                                          : S("Игрок ", "Player ") + one.user,
+                         sys("xmb/controller"), {});
+      if (one.value >= 0) {
+        item.value = S("Заряд ", "Battery ") + std::to_string(one.value * 25) + "%";
+        if (one.active) item.value += S(", заряжается", ", charging");
+      }
+      out.push_back(std::move(item));
+    }
+    out.push_back(action("remap", S("Переназначить кнопки", "Change button mapping"),
+                         S("Системное окно. Действует во всех играх.", "The console's window. Works in every game."),
+                         sys("ps3/menu_drivers"), [this] { run_action(SystemAction::remap_buttons); }));
+    out.push_back(action("pad-update", S("Обновить контроллеры", "Update controllers"),
+                         S("Ставит прошивку контроллеров, которая хранится в консоли.",
+                           "Installs the controller firmware stored in the console."),
+                         sys("xmb/restart"), [this] { run_action(SystemAction::update_pads); }));
+    add_system(out, "vibration", S("Сила вибрации", "Vibration strength"), {}, SystemOption::vibration, percents());
+    add_system(out, "wired-pads", S("Pro Controller по кабелю", "Pro Controller over its cable"),
+               S("Подключённый по USB контроллер работает без радиосвязи.",
+                 "A controller on USB works without the radio."),
+               SystemOption::wired_pads, on_off());
+    add_system(out, "touch-mode", S("Чувствительность экрана", "Touch screen sensitivity"),
+               S("Для пальца или для стилуса.", "For fingers or for a stylus."), SystemOption::touch_mode,
+               {{1, S("Обычная", "Standard")}, {0, S("Для стилуса", "For a stylus")}});
+    add_system(out, "nfc", "NFC", S("Нужен для amiibo.", "Needed for amiibo."), SystemOption::nfc, on_off());
+    return out;
+  }
+
+  // ----------------------------------------------------------------- data
+  std::vector<Item> data_items() {
+    std::vector<Item> out;
+    const SystemInfo info = platform.system_info();
+    const auto space = [&](const char* key, std::string title, std::uint64_t free, std::uint64_t total) {
+      if (total == 0) return;
+      Item item = action(key, std::move(title), bytes_text(free) + S(" свободно из ", " free of ") + bytes_text(total),
+                         sys("icon_files_folder"), {});
+      item.value = S("Занято ", "Used ") + std::to_string((total - std::min(free, total)) * 100 / total) + "%";
+      out.push_back(std::move(item));
+    };
+    space("sd", S("SD-карта", "SD card"), info.sd_free, info.sd_total);
+    space("nand", S("Память консоли", "Console memory"), info.nand_free, info.nand_total);
+    out.push_back(folder("software", S("Игры и программы", "Games and software"),
+                         S("Сколько занимают. Архивировать или удалить.", "How much they take. Archive or delete."),
+                         sys("categories/icon_category_game"), &Impl::software_items));
+    out.push_back(folder("saves", S("Сохранения", "Save data"),
+                         S("Сохранения игр в памяти консоли.", "Saves of the games in the console's memory."),
+                         sys("icon_files_folder"), &Impl::save_items));
+    add_system(out, "album-storage", S("Куда сохранять снимки", "Save screenshots to"), {},
+               SystemOption::album_storage,
+               {{1, S("SD-карта", "SD card")}, {0, S("Память консоли", "Console memory")}});
+    return out;
+  }
+
+  Icon title_icon(std::uint64_t id) const {
+    const auto own = own_icons.find(id);
+    const TitleInfo* title = find_title(id);
+    if (own == own_icons.end() && title == nullptr) return sys("categories/icon_category_game");
+    return Icon{own != own_icons.end() ? own->second : title->icon, false, true};
+  }
+  std::string title_name(std::uint64_t id) const {
+    if (const TitleInfo* title = find_title(id)) return title->name;
+    char text[24];
+    std::snprintf(text, sizeof(text), "ID %016llx", static_cast<unsigned long long>(id));
+    return text;
+  }
+
+  std::vector<Item> software_items() {
+    std::vector<Item> out;
+    for (const SystemEntry& one : entries(SystemList::software)) {
+      if (find_title(one.title) == nullptr) continue;  // deleted a moment ago
+      Item item = action(("soft:" + one.id).c_str(), title_name(one.title), {}, title_icon(one.title),
+                         [this, one] { software_panel(one); });
+      item.value = one.size > 0 ? bytes_text(one.size) : S("В архиве", "Archived");
+      out.push_back(std::move(item));
+    }
+    if (out.empty()) out.push_back(waiting_row(SystemList::software, S("Установленных игр нет", "No games installed")));
+    return out;
+  }
+
+  void software_panel(const SystemEntry& one) {
+    Panel panel;
+    panel.title = title_name(one.title);
+    if (one.size > 0) {
+      Option archive;
+      archive.label = S("Архивировать", "Archive");
+      archive.act = [this, one] {
+        if (platform.home().running == one.title) return busy_title();
+        confirm(S("Архивировать «", "Archive \"") + title_name(one.title) +
+                    S("»? Файлы игры удалятся, значок и сохранения останутся. Скачать снова можно только игру из eShop.",
+                      "\"? Its files are removed, the icon and the saves stay. Only a game from the eShop can be "
+                      "downloaded again."),
+                S("Архивировать", "Archive"), [this, one] {
+          if (command(SystemCommand::archive_title, one.id, SystemList::software)) {
+            show_notice(S("Игра в архиве", "The game is archived"));
+          }
+        });
+      };
+      panel.options.push_back(std::move(archive));
+    }
+    Option remove;
+    remove.label = S("Удалить с консоли", "Delete from console");
+    remove.act = [this, one] {
+      if (platform.home().running == one.title) return busy_title();
+      delete_title(one.title);
+    };
+    panel.options.push_back(std::move(remove));
+    Option about;
+    about.label = S("Информация", "Information");
+    about.act = [this, one] { show_title_info(one.title); };
+    panel.options.push_back(std::move(about));
+    open_panel(std::move(panel));
+  }
+
+  void busy_title() {
+    message(S("Игра запущена", "The game is running"), S("Сначала закройте её.", "Close it first."));
+  }
+
+  std::vector<Item> save_items() {
+    std::vector<Item> out;
+    for (const SystemEntry& one : entries(SystemList::saves)) {
+      std::string owner = S("Общее для всех", "Shared by everybody");
+      for (const UserInfo& user : users) {
+        if (user.id == one.user) owner = user.name;
+      }
+      Item item = action(("save:" + one.id).c_str(), title_name(one.title), owner, title_icon(one.title),
+                         [this, one, owner] {
+        if (platform.home().running == one.title) return busy_title();
+        confirm(S("Удалить сохранение «", "Delete the save data of \"") + title_name(one.title) + S("» (", "\" (") + owner +
+                    S(")? Вернуть его будет нельзя.", ")? It cannot be brought back."),
+                S("Удалить", "Delete"), [this, one] {
+          if (command(SystemCommand::delete_save, one.id, SystemList::saves)) {
+            show_notice(S("Сохранение удалено", "The save data is deleted"));
+          }
+        });
+      });
+      item.value = bytes_text(one.size);
+      out.push_back(std::move(item));
+    }
+    if (out.empty()) out.push_back(waiting_row(SystemList::saves, S("Сохранений нет", "No save data")));
+    return out;
+  }
+
+  std::vector<Item> notice_items() {
+    std::vector<Item> out;
+    add_system(out, "notice-volume", S("Громкость уведомлений", "Notification volume"), {}, SystemOption::notice_volume,
+               {{0, S("Без звука", "Silent")}, {1, S("Тихо", "Low")}, {2, S("Громко", "High")}});
+    add_system(out, "notice-downloads", S("Загрузка завершена", "Download complete"), {},
+               SystemOption::notice_downloads, on_off());
+    add_system(out, "notice-news", S("Новости", "News"), {}, SystemOption::notice_news, on_off());
+    if (out.empty()) out.push_back(unavailable());
+    return out;
+  }
+
+  // ------------------------------------------------------------ time zone
+  std::vector<Item> zone_items() {
+    std::vector<Item> out;
+    for (const SystemEntry& one : entries(SystemList::time_zones)) {
+      const std::string group = one.name.substr(0, one.name.find('/'));
+      const bool single = group.size() == one.name.size();
+      if (!out.empty() && out.back().title == group) {
+        if (one.active) out.back().value = one.name.substr(group.size() + 1);
+        continue;
+      }
+      Item item = action(("zone:" + group).c_str(), group, {}, sys("xmb/globe"), {});
+      if (one.active) item.value = single ? S("Выбран", "Selected") : one.name.substr(group.size() + 1);
+      if (single) {
+        item.act = [this, id = one.id] { set_zone(id); };
+      } else {
+        item.open = [this, group] {
+          zone_group = group;
+          Level level;
+          level.id = "zone";
+          level.items = city_items();
+          level.rebuild = [this] { return city_items(); };
+          for (std::size_t i = 0; i < level.items.size(); ++i) {
+            if (!level.items[i].value.empty()) level.selected = static_cast<int>(i);
+          }
+          return level;
+        };
+      }
+      out.push_back(std::move(item));
+    }
+    if (out.empty()) out.push_back(waiting_row(SystemList::time_zones, S("Недоступно", "Unavailable")));
+    return out;
+  }
+
+  std::vector<Item> city_items() {
+    std::vector<Item> out;
+    for (const SystemEntry& one : lists[slot(SystemList::time_zones)]) {
+      if (!one.name.starts_with(zone_group + "/")) continue;
+      std::string city = one.name.substr(zone_group.size() + 1);
+      std::replace(city.begin(), city.end(), '_', ' ');
+      Item item = action(("city:" + one.id).c_str(), std::move(city), {}, sys("xmb/clock"),
+                         [this, id = one.id] { set_zone(id); });
+      if (one.active) item.value = S("Выбран", "Selected");
+      out.push_back(std::move(item));
+    }
+    return out;
+  }
+
+  void set_zone(const std::string& id) {
+    if (!command(SystemCommand::time_zone, id, SystemList::time_zones)) return;
+    status_timer = 0.0f;
+    show_notice(S("Часовой пояс: ", "Time zone: ") + id);
   }
 
   std::vector<std::pair<int, std::string>> sort_values() const {
@@ -2295,6 +2791,21 @@ struct Launcher::Impl {
     add_system(out, "auto-brightness", S("Автояркость", "Auto-brightness"),
                S("Экран подстраивается под освещение.", "The screen adapts to the room."),
                SystemOption::auto_brightness, on_off());
+    add_system(out, "tv-resolution", S("Разрешение телевизора", "TV resolution"),
+               S("Если ничего не изменилось, достаньте консоль из док-станции и вставьте снова.",
+                 "If nothing changes, take the console out of the dock and put it back."),
+               SystemOption::tv_resolution, {{0, S("Авто", "Automatic")}, {1, "1080p"}, {2, "720p"}, {3, "480p"}});
+    add_system(out, "tv-range", S("Диапазон RGB", "RGB range"),
+               S("Для телевизора. «Полный», если чёрный выглядит серым.", "For the TV. Full, when black looks grey."),
+               SystemOption::tv_range,
+               {{0, S("Авто", "Automatic")}, {1, S("Полный", "Full")}, {2, S("Ограниченный", "Limited")}});
+    add_system(out, "tv-cec", S("Включать телевизор", "Match TV power state"),
+               S("Телевизор включается вместе с консолью, если умеет это.",
+                 "The TV turns on with the console when it can."),
+               SystemOption::tv_cec, on_off());
+    add_system(out, "tv-burn-in", S("Защита от выгорания", "Screen burn-in reduction"),
+               S("Экран темнеет, если картинка долго не меняется.", "Dims the screen when the picture stands still."),
+               SystemOption::tv_burn_in, on_off());
     out.push_back(choice("status", S("Строка состояния", "Status bar"), {}, dot,
                          &Settings::status_style,
                          {{0, S("Рамка, как на PS3", "PS3 frame")},
@@ -2350,6 +2861,15 @@ struct Launcher::Impl {
                S("Для динамиков, наушников или телевизора — что подключено сейчас.",
                  "For the speakers, headphones or TV in use now."),
                SystemOption::volume, percents(), true);
+    const std::pair<int, std::string> mono{1, S("Моно", "Mono")};
+    const std::pair<int, std::string> stereo{2, S("Стерео", "Stereo")};
+    add_system(out, "tv-sound", S("Звук на телевизоре", "TV sound"), {}, SystemOption::tv_sound,
+               {{4, S("Авто", "Automatic")}, {3, S("Объёмный", "Surround")}, stereo, mono});
+    add_system(out, "speaker-sound", S("Звук динамиков", "Speaker sound"), {}, SystemOption::speaker_sound, {stereo, mono});
+    add_system(out, "headphone-sound", S("Звук наушников", "Headphone sound"), {}, SystemOption::headphone_sound, {stereo, mono});
+    add_system(out, "mute-unplugged", S("Тишина без наушников", "Mute when headphones are unplugged"),
+               S("Когда наушники вынули, динамики молчат.", "The speakers stay silent when the headphones come out."),
+               SystemOption::mute_unplugged, on_off());
     out.push_back(choice("ui-volume", S("Звуки интерфейса", "Interface sounds"), {}, dot,
                          &Settings::ui_volume, volumes));
     out.push_back(choice("music-volume", S("Громкость музыки", "Music volume"), {}, dot,
@@ -2382,6 +2902,22 @@ struct Launcher::Impl {
                           {2, S("Не показывать", "Hidden")}}));
     add_system(out, "auto-clock", S("Время из интернета", "Set clock from the internet"), {},
                SystemOption::auto_clock, on_off());
+    out.push_back(folder("zones", S("Часовой пояс", "Time zone"), {}, sys("xmb/globe"), &Impl::zone_items));
+    if (platform.system_get(SystemOption::auto_clock) == 0) {
+      out.push_back(action("set-clock", S("Дата и время", "Date and time"),
+                           S("Вводятся вручную: 18.12.2026 15:25", "Typed by hand: 18.12.2026 15:25"), dot, [this] {
+        char now[64];
+        std::snprintf(now, sizeof(now), "%02d.%02d.%04d %02d:%02d", clock.tm_mday, clock.tm_mon + 1,
+                      clock.tm_year + 1900, clock.tm_hour, clock.tm_min);
+        std::string text = now;
+        if (!platform.keyboard(S("День.месяц.год часы:минуты", "Day.month.year hours:minutes"), text)) return;
+        const std::string error = platform.system_do(SystemCommand::clock, text);
+        status_timer = 0.0f;
+        if (!error.empty()) {
+          message(S("Время не изменено", "The time was not changed"), S("Причина: ", "Reason: ") + error);
+        }
+      }));
+    }
     return out;
   }
 
@@ -2916,34 +3452,11 @@ struct Launcher::Impl {
 
   std::vector<Item> network_items() {
     std::vector<Item> out;
-    out.push_back(action("status", S("Состояние подключения", "Connection status"), {},
-                         badge("xmb/globe"), [this] {
-      const SystemInfo info = platform.system_info();
-      const DeviceStatus now = platform.status();
-      Dialog box;
-      box.icon = sys("xmb/globe");
-      box.rows = {{S("Подключение", "Connection"),
-                   now.network == 1   ? "Wi-Fi"
-                   : now.network == 2 ? S("Кабель", "Cable")
-                                      : S("Нет", "None")},
-                  {S("IP-адрес", "IP address"), info.ip.empty() ? "—" : info.ip}};
-      open_dialog(std::move(box));
-    }));
-    out.push_back(action("setup", S("Настроить подключение", "Set up the connection"),
-                         S("Если сети нет, откроется системное окно выбора Wi-Fi.",
-                           "Without a connection the console's Wi-Fi window opens."),
-                         badge("categories/icon_category_network"), [this] {
-      run_action(SystemAction::internet);
-    }));
-    add_system(out, "wireless", S("Беспроводная связь", "Wireless communication"),
-               S("«Выкл.» — режим полёта: Wi-Fi не работает.", "Off is airplane mode: no Wi-Fi."),
-               SystemOption::wireless, on_off());
-    add_system(out, "bluetooth", "Bluetooth",
-               S("Нужен беспроводным контроллерам и наушникам.",
-                 "Wireless controllers and headphones need it."),
-               SystemOption::bluetooth, on_off());
-    add_system(out, "nfc", "NFC", S("Нужен для amiibo.", "Needed for amiibo."), SystemOption::nfc,
-               on_off());
+    out = internet_items();
+    out.push_back(folder("bluetooth", "Bluetooth",
+                         S("Беспроводные наушники, колонки и контроллеры.",
+                           "Wireless headphones, speakers and controllers."),
+                         badge("xmb/globe"), &Impl::bluetooth_items));
     const auto site = [&](const char* key, std::string title, std::string sub, Icon icon,
                           std::string url) {
       out.push_back(action(key, std::move(title), std::move(sub), std::move(icon),
@@ -3020,16 +3533,28 @@ struct Launcher::Impl {
 
   std::vector<Item> photo_items() {
     std::vector<Item> out;
-    out.push_back(action("album", S("Системный альбом", "System album"),
+    out.push_back(action("album", S("Открыть системный альбом", "Open the system album"),
                          S("Альбом консоли: отправка на телефон, обрезка видео, удаление.",
                            "The console's album: send to a phone, trim videos, delete."),
                          sys("ps3/images"), [this] { run_action(SystemAction::album); }));
+    if (photos.empty()) {
+      out.push_back(action("album-empty",
+                           photos_ready ? S("Снимков и видео пока нет", "No pictures or videos yet")
+                                        : S("Чтение альбома…", "Reading the album…"),
+                           photos_ready ? S("Кнопка «Снимок» в игре: нажать — фото, удерживать — видео.",
+                                            "The Capture button in a game: press for a picture, hold for a video.")
+                                        : std::string{},
+                           sys("xmb/info"), {}));
+      return out;
+    }
     std::map<std::string, std::vector<Photo>, std::greater<>> days;
     std::vector<Photo> films;
+    std::vector<Photo> shots;
     for (const Photo& photo : photos) {
       days[photo.day].push_back(photo);
-      if (photo.video) films.push_back(photo);
+      (photo.video ? films : shots).push_back(photo);
     }
+    if (!shots.empty() && days.size() > 1) out.push_back(shots_row("pictures", S("Все снимки", "All pictures"), shots));
     if (!films.empty() && days.size() > 1) out.push_back(shots_row("videos", S("Все видео", "All videos"), films));
     for (const auto& [day, list] : days) {
       out.push_back(shots_row("day:" + day, day.substr(8) + "." + day.substr(5, 2) + "." + day.substr(0, 4), list));
@@ -3240,10 +3765,14 @@ struct Launcher::Impl {
   }
 
   // ---------------------------------------------------------- lock screen
+  // Called when the console goes to sleep: the screen is black from now on, what
+  // is behind it shows after waking up.
   void lock() {
+    dark_t = 1.0f;
     if (settings.lock_screen == 0) return;
     locked = true;
     lock_t = 1.0f;
+    lock_in = 0.0f;
     close_panels();
   }
   void unlock() {
@@ -3265,30 +3794,65 @@ struct Launcher::Impl {
       lock_sent = in_games;
       platform.home_options(in_games);
     }
-    if (!locked) approach(lock_t, 0.0f, dt, 10.0f);
+    approach(dark_t, 0.0f, dt, 5.0f);
+    if (locked) {
+      lock_in = std::min(1.0f, lock_in + dt / 0.9f);
+    } else {
+      approach(lock_t, 0.0f, dt, 7.0f);
+    }
+  }
+  // Part `index` of the lock screen: how visible it is and how far from its place.
+  struct LockPart {
+    float alpha;
+    float shift;
+  };
+  LockPart lock_part(int index) const {
+    const float in = smooth(std::clamp((lock_in - 0.12f * static_cast<float>(index)) / 0.55f, 0.0f, 1.0f));
+    const float out = smooth(lock_t);
+    return {in * out, 34.0f * (1.0f - in) - 90.0f * (1.0f - out)};
   }
   void draw_lock() {
     const float a = smooth(lock_t);
     if (a <= 0.004f) return;
-    // Only the waves stay behind the clock.
     const rect screen{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
     if (scene.valid()) gfx->draw_target(scene, screen, blend_mode::alpha, a);
-    fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, (lock_resumes ? 0.6f : 0.3f) * a});
+    if (lock_resumes) fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, 0.35f * a});
+    // Darker towards the bottom, where the words are; the waves stay bright.
+    const color clear{0.0f, 0.0f, 0.0f, 0.0f};
+    const color dark{0.0f, 0.0f, 0.0f, 0.62f * a};
+    const std::array<vertex, 6> shade{corner(0.0f, 420.0f * s, clear), corner(0.0f, 1080.0f * s, dark),
+                                      corner(1920.0f * s, 420.0f * s, clear), corner(1920.0f * s, 420.0f * s, clear),
+                                      corner(0.0f, 1080.0f * s, dark), corner(1920.0f * s, 1080.0f * s, dark)};
+    gfx->draw_mesh(shade);
+
+    constexpr float kLeft = 140.0f;
+    constexpr float kRight = 1780.0f;
     char text[32];
-    if (settings.clock_24h != 0) {
-      std::snprintf(text, sizeof(text), "%d:%02d", clock.tm_hour, clock.tm_min);
-    } else {
-      std::snprintf(text, sizeof(text), "%d:%02d %s", clock.tm_hour % 12 == 0 ? 12 : clock.tm_hour % 12,
-                    clock.tm_min, clock.tm_hour < 12 ? "AM" : "PM");
+    const int hour = settings.clock_24h != 0 ? clock.tm_hour : clock.tm_hour % 12 == 0 ? 12 : clock.tm_hour % 12;
+    std::snprintf(text, sizeof(text), "%d:%02d", hour, clock.tm_min);
+    const LockPart time_part = lock_part(0);
+    draw_text(kLockClock, text, kLeft - 8.0f, 800.0f + time_part.shift, time_part.alpha);
+    if (settings.clock_24h == 0) {
+      draw_text(kBig, clock.tm_hour < 12 ? "AM" : "PM", kLeft + text_width(kLockClock, text) + 20.0f,
+                800.0f + time_part.shift, 0.8f * time_part.alpha);
     }
-    draw_text(kClock, text, 960.0f, 520.0f, a, Align::center);
+
+    // A thin line fills up once a minute.
+    const LockPart line = lock_part(1);
+    const float y = 850.0f + line.shift;
+    const float whole = kRight - kLeft;
+    fill(kLeft, y, whole, 2.0f, color{1.0f, 1.0f, 1.0f, 0.20f * line.alpha});
+    const float done = whole * std::min(1.0f, (static_cast<float>(clock.tm_sec) + 1.0f - std::clamp(status_timer, 0.0f, 1.0f)) / 60.0f);
+    horizontal_gradient(kLeft, kLeft + done, y, y + 2.0f, color{1.0f, 1.0f, 1.0f, 0.25f * line.alpha},
+                        color{1.0f, 1.0f, 1.0f, 0.95f * line.alpha});
+
     static constexpr std::array<std::pair<const char*, const char*>, 12> kMonths{{
         {"января", "January"}, {"февраля", "February"}, {"марта", "March"}, {"апреля", "April"},
         {"мая", "May"}, {"июня", "June"}, {"июля", "July"}, {"августа", "August"},
         {"сентября", "September"}, {"октября", "October"}, {"ноября", "November"}, {"декабря", "December"}}};
     static constexpr std::array<std::pair<const char*, const char*>, 7> kDays{{
-        {"воскресенье", "Sunday"}, {"понедельник", "Monday"}, {"вторник", "Tuesday"}, {"среда", "Wednesday"},
-        {"четверг", "Thursday"}, {"пятница", "Friday"}, {"суббота", "Saturday"}}};
+        {"Воскресенье", "Sunday"}, {"Понедельник", "Monday"}, {"Вторник", "Tuesday"}, {"Среда", "Wednesday"},
+        {"Четверг", "Thursday"}, {"Пятница", "Friday"}, {"Суббота", "Saturday"}}};
     const auto& month = kMonths[static_cast<std::size_t>(std::clamp(clock.tm_mon, 0, 11))];
     const auto& day = kDays[static_cast<std::size_t>(std::clamp(clock.tm_wday, 0, 6))];
     char date[96];
@@ -3297,14 +3861,38 @@ struct Launcher::Impl {
     } else {
       std::snprintf(date, sizeof(date), "%s, %s %d", day.second, month.second, clock.tm_mday);
     }
-    draw_text(kTitle, date, 960.0f, 592.0f, 0.9f * a, Align::center);
+    const LockPart under = lock_part(2);
+    draw_text(kTitle, date, kLeft, 910.0f + under.shift, under.alpha);
     if (device.battery >= 0) {
       std::snprintf(date, sizeof(date), device.charging ? L("Заряд %d%%, заряжается", "Battery %d%%, charging")
                                                         : L("Заряд %d%%", "Battery %d%%"), device.battery);
-      draw_text(kPanel, date, 960.0f, 652.0f, 0.75f * a, Align::center);
+      draw_text(kPanel, date, kRight, 910.0f + under.shift, 0.85f * under.alpha, Align::right);
     }
-    draw_text(kPanel, L("Нажмите любую кнопку", "Press any button"), 960.0f, 1004.0f,
-              a * (0.55f + 0.25f * std::sin(static_cast<float>(time) * 2.2f)), Align::center);
+
+    // What waits behind: the suspended game, else the song that plays.
+    const LockPart side = lock_part(1);
+    const HomeMenu& now = platform.home();
+    const bool game = now.running != 0;
+    if (game || !playing.empty()) {
+      Icon icon;
+      if (!game) {
+        icon = player_song.cover.empty() ? player_blank : Icon{player_song.cover, false, true};
+      } else if (now.app.empty()) {
+        icon = title_icon(now.running);
+      } else {
+        icon = sys("xmb/apps");
+      }
+      constexpr float kSize = 150.0f;
+      const float top = 660.0f + side.shift;
+      draw_icon(icon, kRight - kSize * 0.5f, top + kSize * 0.5f, kSize, side.alpha);
+      const float right = kRight - kSize - 34.0f;
+      draw_text(kSub, game ? S("Приостановлено", "Suspended") : S("Играет", "Now playing"), right, top + 62.0f,
+                0.75f * side.alpha, Align::right);
+      draw_text(kTitle, fit(kTitle, game ? running_name() : player_song.title, 620.0f), right, top + 104.0f, side.alpha,
+                Align::right);
+    }
+    draw_text(kSub, L("Нажмите любую кнопку", "Press any button"), kLeft, 984.0f + lock_part(3).shift,
+              lock_part(3).alpha * (0.62f + 0.22f * std::sin(static_cast<float>(time) * 2.2f)));
   }
 
   void stop_player() {
@@ -4482,6 +5070,7 @@ struct Launcher::Impl {
     update_home();
     update_closing(dt);
     update_lock(dt);
+    update_lists(dt);
     update_theme(dt);
     wave_clock += static_cast<double>(dt) * settings.wave_speed / 100.0;
 
@@ -6072,8 +6661,8 @@ struct Launcher::Impl {
     }
     draw_boot();
     draw_lock();
-    if (launch_t > 0.004f) {
-      fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, launch_t});
+    if (const float black = std::max(launch_t, dark_t); black > 0.004f) {
+      fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, black});
     }
     gfx->end_frame();
   }
@@ -6139,6 +6728,7 @@ void Launcher::shutdown() {
   if (d.music_loader.joinable()) d.music_loader.join();
   if (d.unpacker.joinable()) d.unpacker.join();
   if (d.scanner.joinable()) d.scanner.join();
+  if (d.asker.joinable()) d.asker.join();
   d.platform.set_mixer({});
   d.audio.stop();
   if (d.kept_awake) d.platform.keep_awake(false);
@@ -6196,7 +6786,7 @@ int Launcher::background_percent() const {
 
 bool Launcher::settled() const {
   Impl& d = *impl_;
-  if (d.loading() || d.booting || d.unpacking || d.scanning || !d.unpack_checked || d.textures.busy()) return false;
+  if (d.loading() || d.booting || d.unpacking || d.scanning || d.asking || d.home_state_wanted || !d.unpack_checked || d.textures.busy()) return false;
   if (d.moving_loader.joinable() && !d.moving_done) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);

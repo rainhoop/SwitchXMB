@@ -42,6 +42,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -151,7 +152,7 @@ class FakeConsole final : public xmb::Platform {
   std::string run(xmb::SystemAction action, const std::string& argument) override {
     static const char* names[] = {"shutdown", "reboot", "sleep", "album", "controllers",
                                   "create_user", "edit_user_icon", "edit_user_name",
-                                  "browser", "home_menu", "internet", "mii"};
+                                  "browser", "home_menu", "internet", "mii", "remap_buttons", "update_pads"};
     calls += std::string(names[static_cast<int>(action)]) + " " + argument + ";";
     return error;
   }
@@ -162,7 +163,7 @@ class FakeConsole final : public xmb::Platform {
   }
   xmb::DeviceStatus status() override { return {82, false, 1, 2}; }
   xmb::SystemInfo system_info() override {
-    return {"21.0.1", "Switch", "192.168.0.24", 48ULL << 30, 128ULL << 30, 9ULL << 30, 26ULL << 30};
+    return {"21.0.1", "Switch", "192.168.0.24", "Домашняя сеть", "192.168.0.1", "192.168.0.1, 1.1.1.1", 48ULL << 30, 128ULL << 30, 9ULL << 30, 26ULL << 30};
   }
   std::uint64_t title_size(std::uint64_t) override { return 14ULL << 30; }
   int brightness() override { return light_; }
@@ -185,6 +186,74 @@ class FakeConsole final : public xmb::Platform {
     calls += "set " + std::to_string(static_cast<int>(option)) + " " + std::to_string(value) + ";";
     if (error.empty()) console_[option] = value;
     return error;
+  }
+  std::vector<xmb::SystemEntry> system_list(xmb::SystemList list) override {
+    const std::lock_guard lock(lists_mutex_);
+    std::vector<xmb::SystemEntry> out;
+    const auto add = [&](std::string id, std::string name) -> xmb::SystemEntry& {
+      out.emplace_back();
+      out.back().id = std::move(id);
+      out.back().name = std::move(name);
+      return out.back();
+    };
+    switch (list) {
+      case xmb::SystemList::networks:
+        add("0", "Домашняя сеть").active = true;
+        add("1", "Cafe Guest");
+        break;
+      case xmb::SystemList::headphones:
+        if (!forgotten_) add("a1b2c3d4e5f6", "Wireless Buds").active = connected_ == "a1b2c3d4e5f6";
+        if (searching_) add("001122334455", "Колонка на кухне").known = false;
+        break;
+      case xmb::SystemList::pads: {
+        add("0", "Pro Controller").user = "1";
+        out.back().value = 3;
+        xmb::SystemEntry& left = add("32l", "Joy-Con, левый");
+        left.value = 4;
+        left.active = true;
+        break;
+      }
+      case xmb::SystemList::software:
+        for (std::uint64_t i = 0; i < 12; ++i) {
+          xmb::SystemEntry& one = add(std::to_string(i), {});
+          one.title = kFirstTitle + i * 0x2000;
+          one.size = i == 11 || one.id == archived_ ? 0 : (16 - i) << 30;
+        }
+        break;
+      case xmb::SystemList::saves:
+        for (std::uint64_t i = 0; i < 5; ++i) {
+          if (std::to_string(i) == deleted_) continue;
+          xmb::SystemEntry& one = add(std::to_string(i), {});
+          one.title = i == 4 ? 0x0100AAAA00001000ULL : kFirstTitle + i * 0x2000;
+          one.size = (64 - i * 9) << 20;
+          if (i != 2) one.user = "00000000000000000000000000000001";
+        }
+        break;
+      case xmb::SystemList::time_zones:
+        for (const char* name : {"Asia/Tokyo", "Asia/Yekaterinburg", "Europe/Berlin", "Europe/Moscow",
+                                 "Europe/Samara", "America/New_York", "UTC"}) {
+          add(name, name).active = zone_ == name;
+        }
+        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+        break;
+    }
+    return out;
+  }
+  std::string system_do(xmb::SystemCommand command, const std::string& id) override {
+    static const char* names[] = {"search", "stop", "connect", "disconnect", "forget",
+                                  "forget pads", "archive", "delete save", "zone", "clock"};
+    calls += std::string(names[static_cast<int>(command)]) + " " + id + ";";
+    if (!error.empty()) return error;
+    const std::lock_guard lock(lists_mutex_);
+    using enum xmb::SystemCommand;
+    if (command == headphones_search || command == headphones_stop) searching_ = command == headphones_search;
+    if (command == headphones_connect) connected_ = id;
+    if (command == headphones_disconnect) connected_.clear();
+    if (command == headphones_forget) forgotten_ = true;
+    if (command == archive_title) archived_ = id;
+    if (command == delete_save) deleted_ = id;
+    if (command == time_zone) zone_ = id;
+    return {};
   }
   std::string set_nickname(const std::string& name) override {
     calls += "nickname " + name + ";";
@@ -279,6 +348,10 @@ class FakeConsole final : public xmb::Platform {
   int loudest = 0;
 
  private:
+  std::mutex lists_mutex_;  // they are read on a thread
+  bool searching_ = false;
+  bool forgotten_ = false;
+  std::string connected_, archived_, deleted_, zone_ = "Europe/Moscow";
   int light_ = 70;
   bool playing_ = false;
   std::function<void(std::int16_t*, std::size_t)> mixer_;

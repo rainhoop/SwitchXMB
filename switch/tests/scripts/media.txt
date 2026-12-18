@@ -13,7 +13,7 @@ expect photo:album
 press a
 wait 0.3
 called album
-press down
+press down 2
 settle
 expect photo:videos
 shot photo

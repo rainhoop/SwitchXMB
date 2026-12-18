@@ -2,6 +2,7 @@
 settle
 sleep
 expect locked
+wait 1.5
 shot lock
 press down
 wait 0.5

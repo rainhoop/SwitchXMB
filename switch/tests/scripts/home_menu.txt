@@ -2,6 +2,14 @@
 settle
 expect game:0100000000012000
 shot home_running
+# The lock screen names the suspended game
+sleep
+wait 1.5
+expect locked
+shot lock_game
+press down
+wait 1
+refute locked
 press x
 settle
 shot home_options

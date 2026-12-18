@@ -20,8 +20,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <new>
 
 extern "C" u32 __nx_applet_exit_mode;
 
@@ -34,6 +36,15 @@ struct Size {
   int width;
   int height;
 };
+
+// How long opening took, stage by stage. Counts from the start of the process
+// when the loader of the HOME menu says when that was.
+u64 g_started = 0;
+
+void stage(const char* what) {
+  log_line("[start] %4llu ms: %s",
+           static_cast<unsigned long long>(armTicksToNs(armGetSystemTick() - g_started) / 1'000'000), what);
+}
 
 Size output_size() {
   return appletGetOperationMode() == AppletOperationMode_Console ? Size{1920, 1080}
@@ -180,15 +191,14 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   int drawn = 0;
   bool asleep = false;
   double busy = 0.0;  // CPU time of the frames
-  const u64 opened = armGetSystemTick();
 
   while (appletMainLoop() && !launcher.exit_requested() && !home.leaving()) {
     home.poll();
     if (home.sleeping()) {
-      if (!asleep) {  // the first picture after waking up is the lock screen
+      if (!asleep) {
         asleep = true;
         launcher.lock();
-        launcher.render();
+        launcher.render();  // black: what is behind it shows after waking up
         SDL_GL_SwapWindow(window);
         log_line("[xmb] going to sleep");
       }
@@ -221,9 +231,10 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     gpu.end_frame();
     busy += static_cast<double>(armGetSystemTick() - now) * ticks_to_seconds;
     SDL_GL_SwapWindow(window);
-    if (++drawn == 20) {
+    if (++drawn == 1) stage("first picture of the menu");
+    if (drawn == 20) {
       home.ready();
-      log_line("[xmb] on the screen after %.1f s", static_cast<double>(armGetSystemTick() - opened) * ticks_to_seconds);
+      stage("20 pictures");
     }
 
     if (elapsed > 0.5) continue;
@@ -264,7 +275,78 @@ void leave_soon() {
   if (R_SUCCEEDED(threadCreate(&thread, wait, nullptr, nullptr, 0x4000, 0x2B, -2))) threadStart(&thread);
 }
 
+// The console side of the launcher (a dozen services, the sound) gets ready on
+// another core while this one makes the graphics.
+class PlatformMaker {
+ public:
+  PlatformMaker(const char* self, bool home) : self_(self), home_(home), main_core_(svcGetCurrentProcessorNumber()) {
+    u64 allowed = 0;
+    if (R_FAILED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) return;
+    const u32 others = static_cast<u32>(allowed) & ~(1U << main_core_);
+    if (others == 0) return;
+    const auto entry = [](void* self_pointer) { static_cast<PlatformMaker*>(self_pointer)->make(); };
+    if (R_FAILED(threadCreate(&thread_, entry, this, nullptr, 0x40000, 0x2C, __builtin_ctz(others)))) return;
+    running_ = R_SUCCEEDED(threadStart(&thread_));
+    if (!running_) threadClose(&thread_);
+  }
+  ~PlatformMaker() { join(); }
+  PlatformMaker(const PlatformMaker&) = delete;
+  PlatformMaker& operator=(const PlatformMaker&) = delete;
+
+  std::unique_ptr<xmb::Platform> take() {
+    join();
+    if (made_ == nullptr) make();
+    return std::move(made_);
+  }
+  void discard() {  // after a failure: the sound closes before SDL does
+    join();
+    made_.reset();
+  }
+
+ private:
+  void make() {
+    try {
+      made_ = xmb::make_switch_platform(self_, home_, main_core_);
+    } catch (const std::bad_alloc&) {
+      log_line("[xmb] no memory for the console side");
+    }
+  }
+  void join() {
+    if (!running_) return;
+    threadWaitForExit(&thread_);
+    threadClose(&thread_);
+    running_ = false;
+  }
+
+  const char* self_;
+  bool home_;
+  u32 main_core_;
+  Thread thread_{};
+  bool running_ = false;
+  std::unique_ptr<xmb::Platform> made_;
+};
+
+// Full processor speed while the menu opens, as games do when they load. The
+// graphics run slower meanwhile, so it ends with the first frame.
+class FastStart {
+ public:
+  FastStart() : on_(R_SUCCEEDED(appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad))) {
+    log_line("[start] processor boost: %s", on_ ? "on" : "refused");
+  }
+  ~FastStart() { end(); }
+  FastStart(const FastStart&) = delete;
+  FastStart& operator=(const FastStart&) = delete;
+  void end() {
+    if (on_) log_line("[start] processor boost off: 0x%08x", appletSetCpuBoostMode(ApmCpuBoostMode_Normal));
+    on_ = false;
+  }
+
+ private:
+  bool on_;
+};
+
 int start(const char* self, bool home) {
+  FastStart boost;
   if (R_FAILED(romfsInit())) {
     log_line("[xmb] romfs unavailable");
     return 1;
@@ -279,6 +361,8 @@ int start(const char* self, bool home) {
     return 1;
   }
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+  stage("SDL");
+  PlatformMaker maker(self, home);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_EGL, 1);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
@@ -302,12 +386,18 @@ int start(const char* self, bool home) {
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     SDL_GL_SwapWindow(window);
+    stage("OpenGL, black picture");
 
     xmb::render::renderer renderer;
-    if (renderer.initialize()) {
-      const std::unique_ptr<xmb::Platform> platform = xmb::make_switch_platform(self, home);
+    const bool drawable = renderer.initialize();
+    stage("renderer");
+    const std::unique_ptr<xmb::Platform> platform = drawable ? maker.take() : nullptr;
+    stage("services and sound");
+    if (platform != nullptr) {
       xmb::Launcher launcher(*platform);
       if (launcher.initialize(renderer, size.width, size.height)) {
+        stage("launcher");
+        boost.end();
         run(window, context, size, renderer, launcher, xmb::home_shell(*platform));
         result = 0;
       }
@@ -317,6 +407,7 @@ int start(const char* self, bool home) {
     renderer.shutdown();
     SDL_GL_DeleteContext(context);
   }
+  maker.discard();
   if (window != nullptr) SDL_DestroyWindow(window);
   IMG_Quit();
   SDL_Quit();
@@ -339,6 +430,17 @@ int main(int argc, char** argv) {
   install_crash_handler();
   open_log();
   log_line("[xmb] SwitchXMB " XMB_VERSION);
+  g_started = armGetSystemTick();
+  if (argc > 4 && std::strcmp(argv[2], "--at") == 0) {
+    const u64 started = std::strtoull(argv[3], nullptr, 16);
+    const u64 loaded = std::strtoull(argv[4], nullptr, 16);
+    if (started <= loaded && loaded <= g_started) {
+      log_line("[start] program read in %llu ms",
+               static_cast<unsigned long long>(armTicksToNs(loaded - started) / 1'000'000));
+      g_started = started;
+    }
+  }
+  stage("program running");
   const bool home = opened_as_home_menu(argc, argv);
   if (home) {
     log_line("[xmb] running as the HOME menu");
