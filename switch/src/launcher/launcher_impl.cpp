@@ -1,5 +1,6 @@
 module;
 
+#include "jukebox.hpp"
 #include "launcher/audio.hpp"
 #include "launcher/library.hpp"
 #include "launcher/music.hpp"
@@ -99,8 +100,8 @@ constexpr std::array<wave_look, 12> kWaveLooks{{
     {2, -0.02f, 0.08f, 0.24f, 0.20f, 1.2f, 0.36f, 0.9f, 1.2f, 0.5f, 0.10f, 0.92f, 0.8f, 0.0f},
 }};
 
-enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kStyleCount };
-constexpr std::array<int, kStyleCount> kStyleSize{34, 25, 25, 29, 46, 21};
+enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kClock, kStyleCount };
+constexpr std::array<int, kStyleCount> kStyleSize{34, 25, 25, 29, 46, 21, 150};
 
 // ------------------------------------------------------------------ model
 struct Icon {
@@ -578,11 +579,23 @@ struct Launcher::Impl {
   render_target blur_b;
   float scene_scale = 0.0f;
   bool scene_aa = false;
-  float auto_scale = 1.5f;  // of the waves, see best_scale()
+  float auto_scale = 1.0f;  // of the waves
   int slow_seconds = 0;
   int calm_seconds = 0;
   bool raised = false;      // the size went up again once
   bool keep_scale = false;  // and had to come down: no more attempts
+
+  std::string app_shown;      // like running_shown
+  bool closing = false;       // the suspended game was asked to close
+  float closing_time = 0.0f;
+  std::function<void()> after_close;
+  bool music_asked = false;   // the service plays our music: give it back
+  bool music_taken = false;
+  bool locked = false;
+  bool lock_resumes = false;  // unlocking returns to the game
+  bool lock_touched = false;
+  bool lock_sent = false;
+  float lock_t = 0.0f;
 
   std::array<std::array<int, kStyleCount>, 2> style_ids{};
   std::array<int, 2> style_heights{0, 0};
@@ -680,7 +693,7 @@ struct Launcher::Impl {
     if (!placed && titles_ready) {
       placed = true;
       for (std::size_t i = 0; i < columns.size(); ++i) {
-        if (columns[i].id == "game") focus_first_game(columns[i].level, platform.home().running);
+        if (columns[i].id == "game") focus_first_game(columns[i].level, running_game());
       }
     }
   }
@@ -873,6 +886,52 @@ struct Launcher::Impl {
   }
 
   // ============================================================= actions
+  // ------------------------------------------------------- suspended game
+  bool serves() const { return platform.home().active && !platform.home().old_service; }
+  std::uint64_t running_game() const { return platform.home().app.empty() ? platform.home().running : 0; }
+  std::string running_name() const {
+    const HomeMenu& now = platform.home();
+    if (!now.app.empty()) return app_name(now.app);
+    const TitleInfo* title = find_title(now.running);
+    return title != nullptr ? title->name : std::string("?");
+  }
+  std::string app_name(const std::string& path) const {
+    for (const HomebrewInfo& app : homebrew) {
+      if (app.path == path) return app.name;
+    }
+    return path.substr(path.rfind('/') + 1);
+  }
+  // The menu stays alive while the game closes; `then` runs when it is gone.
+  void close_running(std::function<void()> then = {}) {
+    after_close = std::move(then);
+    closing = true;
+    closing_time = 0.0f;
+    platform.close_title();
+  }
+  void update_closing(float dt) {
+    if (!closing) return;
+    closing_time += dt;
+    if (platform.home().running == 0) {
+      closing = false;
+      notice_time = std::min(notice_time, 0.3f);
+      const std::function<void()> act = std::exchange(after_close, {});
+      if (act) act();
+    } else if (closing_time > 15.0f) {  // the service gives up long before
+      closing = false;
+      after_close = {};
+      show_notice(S("Не удалось закрыть: ", "Could not close: ") + running_name());
+    } else if (notice_time < 1.0f) {
+      show_notice(S("Закрывается: ", "Closing: ") + running_name());
+    }
+  }
+  void ask_close(std::string yes, std::function<void()> then) {
+    confirm((platform.home().app.empty() ? S("Сейчас приостановлена игра «", "A game is suspended: \"")
+                                         : S("Сейчас приостановлено приложение «", "An app is suspended: \"")) +
+                running_name() +
+                S("». Закрыть? Несохранённое будет потеряно.", "\". Close it? Unsaved progress will be lost."),
+            std::move(yes), [this, then = std::move(then)] { close_running(then); });
+  }
+
   void show_notice(std::string text) {
     notice = std::move(text);
     notice_time = 2.6f;
@@ -902,14 +961,6 @@ struct Launcher::Impl {
   }
 
   void run_action(SystemAction action, const std::string& argument = {}) {
-    if (action == SystemAction::home_menu && platform.home().active) {
-      message(S("Системные настройки недоступны", "System Settings are not available"),
-              S("Они есть только внутри стандартного меню HOME, а сейчас вместо него "
-                "SwitchXMB. Чтобы попасть в них, верните стандартное меню: Настройки → Меню HOME.",
-                "They are part of the standard HOME menu, and SwitchXMB is in its place. To reach "
-                "them, bring the standard menu back: Settings → HOME Menu."));
-      return;
-    }
     const std::string error = platform.run(action, argument);
     if (error == kCancelled) return;
     if (!error.empty() && action == SystemAction::home_menu) {
@@ -937,15 +988,10 @@ struct Launcher::Impl {
   }
 
   void launch_title(std::uint64_t id) {
-    const std::uint64_t running = platform.home().running;
-    if (running == id) return resume_title();
-    if (running != 0) {
-      const TitleInfo* title = find_title(running);
-      return confirm(S("Сейчас приостановлена игра «", "A game is suspended: \"") +
-                         (title != nullptr ? title->name : std::string("?")) +
-                         S("». Закрыть её? Несохранённое будет потеряно.",
-                           "\". Close it? Unsaved progress will be lost."),
-                     S("Закрыть и запустить", "Close and start"), [this, id] { start_title(id); });
+    if (closing) return;
+    if (running_game() == id && id != 0) return resume_title();
+    if (platform.home().running != 0) {
+      return ask_close(S("Закрыть и запустить", "Close and start"), [this, id] { start_title(id); });
     }
     start_title(id);
   }
@@ -981,7 +1027,57 @@ struct Launcher::Impl {
     });
   }
 
+  // The installed game whose place homebrew takes to get its memory: the
+  // chosen one, else the one nobody has played for the longest time.
+  std::uint64_t homebrew_host() const {
+    if (!serves() || settings.homebrew_memory == 0) return 0;
+    const std::uint64_t wanted = std::strtoull(settings.homebrew_title.c_str(), nullptr, 16);
+    if (wanted != 0 && find_title(wanted) != nullptr) return wanted;
+    std::vector<const TitleInfo*> all;
+    for (const TitleInfo& title : titles) all.push_back(&title);
+    std::sort(all.begin(), all.end(), [](const TitleInfo* a, const TitleInfo* b) {
+      return a->last_played != b->last_played ? a->last_played < b->last_played : a->id < b->id;
+    });
+    // A game on a card or an archived one takes no space and may not start.
+    for (const TitleInfo* title : all) {
+      if (platform.title_size(title->id) > 0) return title->id;
+    }
+    return 0;
+  }
+
   void launch_homebrew(const std::string& path) {
+    if (closing) return;
+    const std::uint64_t host = homebrew_host();
+    if (host == 0) return launch_small(path);
+    if (platform.home().app == path) return resume_title();
+    if (platform.home().running == 0) return launch_big(path, host);
+    Dialog box;
+    box.text = S("Чтобы дать приложению всю память, нужно закрыть «", "To give the app all the memory, \"") +
+               running_name() +
+               S("». Несохранённое будет потеряно. Без закрытия приложение получит меньше памяти.",
+                 "\" has to be closed. Unsaved progress will be lost. Without that the app gets less memory.");
+    box.buttons.push_back({S("Закрыть и запустить", "Close and start"), [this, path, host] {
+      close_running([this, path, host] { launch_big(path, host); });
+    }});
+    box.buttons.push_back({S("Не закрывать", "Keep it"), [this, path] { launch_small(path); }});
+    box.buttons.push_back({S("Отмена", "Cancel"), {}});
+    box.selected = 2;
+    open_dialog(std::move(box));
+  }
+
+  void launch_big(const std::string& path, std::uint64_t host) {
+    begin_launch([this, path, host] {
+      const std::string error = platform.launch_homebrew_app(path, host, settings.active_user);
+      if (error.empty()) {
+        launched = true;
+        launched_time = 0.0f;
+      } else {
+        message(S("Не удалось запустить приложение", "The app could not be started"), error);
+      }
+    });
+  }
+
+  void launch_small(const std::string& path) {
     begin_launch([this, path] {
       const std::string error = platform.launch_homebrew(path);
       if (error.empty()) {
@@ -1467,7 +1563,8 @@ struct Launcher::Impl {
                            "Opens the console's controller window."),
                          badge("xmb/controller"),
                          [this] { run_action(SystemAction::controllers); }));
-    out.push_back(action("switch", S("Системные настройки", "System Settings"),
+    // They live inside the standard HOME menu and are gone along with it.
+    if (!platform.home().active) out.push_back(action("switch", S("Системные настройки", "System Settings"),
                          S("Открывает меню HOME, там выберите «Системные настройки»: обновление прошивки, родительский контроль, перенос "
                            "данных и экран телевизора есть только там.",
                            "Opens the HOME menu; choose System Settings there. System update, "
@@ -1524,6 +1621,33 @@ struct Launcher::Impl {
                                       "Opens when the console starts and with the HOME button."),
                            sys("xmb/star"), [this, state] { ask_home_install(state); }));
     }
+    if (platform.home().active) {
+      out.push_back(toggle("homebrew-memory", S("Вся память приложениям", "Full memory for apps"),
+                           S("Homebrew запускается вместо одной из установленных игр и получает её память. "
+                             "Сама игра и её сохранения не меняются.",
+                             "Homebrew runs in place of an installed game and gets its memory. The game "
+                             "and its saves are not changed."),
+                           sys("xmb/apps"), &Settings::homebrew_memory));
+      const TitleInfo* host = find_title(homebrew_host());
+      if (settings.homebrew_memory != 0) {
+        out.push_back(action("homebrew-title", S("Вместо какой игры", "In place of which game"),
+                             (host != nullptr ? host->name : S("Нет подходящей игры", "No suitable game")) +
+                                 S(". Другую можно выбрать в её меню по кнопке X.",
+                                   ". Pick another one in its own menu with the X button."),
+                             sys("xmb/info"), [this] {
+          settings.homebrew_title.clear();
+          settings_changed();
+          show_notice(S("Игра снова выбирается сама", "The game is chosen automatically again"));
+        }));
+      }
+      out.push_back(choice("lock-screen", S("Экран блокировки", "Lock screen"),
+                           S("После сна показывает часы, пока не нажата кнопка. В играх возврат занимает "
+                             "несколько секунд.",
+                             "Shows the clock after sleep until a button is pressed. In games the way back "
+                             "takes a few seconds."),
+                           sys("xmb/info"), &Settings::lock_screen,
+                           {{0, S("Выкл.", "Off")}, {1, S("В меню", "In the menu")}, {2, S("В меню и играх", "In the menu and games")}}));
+    }
     if (state == InstallState::installed || state == InstallState::outdated) {
       out.push_back(action("home-remove", S("Вернуть стандартное меню HOME", "Restore the standard HOME menu"),
                            S("Убирает службу SwitchXMB и перезапускает консоль.",
@@ -1556,27 +1680,26 @@ struct Launcher::Impl {
 
   void ask_home_install(home::InstallState state) {
     std::string text =
-        S("Пробная функция: на консоли она ещё не проверялась. Сделайте копию SD-карты.\n"
-          "Пока стоит замена, недоступны системные настройки, eShop и новости; homebrew получает "
-          "меньше памяти. Изменённая система всегда несёт риск бана.\n",
-          "Experimental: it has not been tested on a console yet. Back up the SD card.\n"
-          "While it is installed, System Settings, eShop and News are not available, and homebrew "
-          "gets less memory. A modified system always carries the risk of a ban.\n");
+        S("Пробная функция. Сделайте копию SD-карты.\n"
+          "Пока стоит замена, недоступны системные настройки, eShop и новости. Изменённая "
+          "система всегда несёт риск бана.\n",
+          "Experimental. Back up the SD card.\n"
+          "While it is installed, System Settings, eShop and News are not available. A modified "
+          "system always carries the risk of a ban.\n");
     if (state == home::InstallState::foreign) {
       text += S("Сейчас стоит другая замена меню. Она сохранится и вернётся при удалении.\n",
                 "Another menu replacement is installed. It is kept and comes back on removal.\n");
     }
     text += home_rescue();
-    confirm(std::move(text), S("Поставить", "Install"), [this] {
-      const std::string error = platform.install_home_menu();
-      refresh();
-      if (!error.empty()) {
-        return message(S("Не удалось поставить, на карте всё осталось как было",
-                         "Could not install, the card is unchanged"), error);
-      }
-      ask_restart(S("Готово. SwitchXMB откроется вместо меню HOME после перезапуска консоли.",
-                    "Done. SwitchXMB opens in place of the HOME menu after a restart."));
-    });
+    confirm(std::move(text), S("Поставить", "Install"), [this] { install_home(); });
+  }
+
+  void install_home() {
+    const std::string error = platform.install_home_menu();
+    refresh();
+    if (!error.empty()) return message(S("Не удалось поставить", "Could not install"), error);
+    ask_restart(S("Готово. SwitchXMB откроется вместо меню HOME после перезапуска консоли.",
+                  "Done. SwitchXMB opens in place of the HOME menu after a restart."));
   }
 
   void remove_home() {
@@ -1983,7 +2106,8 @@ struct Launcher::Impl {
                SystemOption::sleep_docked,
                {{0, "1" + hours}, {1, "2" + hours}, {2, "3" + hours}, {3, "6" + hours},
                 {4, "12" + hours}, {5, S("Никогда", "Never")}});
-    add_system(out, "lock", S("Экран блокировки", "Lock screen"),
+    // Part of the standard menu; ours is in Settings → HOME Menu.
+    if (!platform.home().active) add_system(out, "lock", S("Экран блокировки", "Lock screen"),
                S("После сна консоль ждёт трёх нажатий.", "Asks for three presses after sleep."),
                SystemOption::lock_screen, on_off());
     if (out.empty()) out.push_back(unavailable());
@@ -2231,6 +2355,12 @@ struct Launcher::Impl {
                            "Plays /switch/SwitchXMB/titles/<ID>/music.ogg (or .mp3, .flac) "
                            "while the game is focused."),
                          dot, &Settings::game_music));
+    if (platform.home().active) {
+      out.push_back(toggle("music-in-games", S("Музыка в играх", "Music in games"),
+                           S("Песня из плеера играет дальше в игре и приложении, поверх их звука.",
+                             "The song of the player goes on in games and apps, over their own sound."),
+                           dot, &Settings::music_in_games));
+    }
     return out;
   }
 
@@ -2312,7 +2442,7 @@ struct Launcher::Impl {
       if (!item.sub.empty()) item.sub += "  ·  ";
       item.sub += played;
     }
-    if (platform.home().running == title.id) {
+    if (running_game() == title.id) {
       item.sub = S("Приостановлена", "Suspended") + (item.sub.empty() ? "" : "  ·  " + item.sub);
     }
     const auto own = own_icons.find(title.id);
@@ -2326,12 +2456,10 @@ struct Launcher::Impl {
 
   Options title_options(std::uint64_t id) {
     Options out;
-    if (platform.home().running == id) {
+    if (running_game() == id) {
       out.push_back({S("Продолжить", "Resume"), [this] { resume_title(); }});
       out.push_back({S("Закрыть игру", "Close the game"), [this] {
-        confirm(S("Закрыть игру? Несохранённое будет потеряно.",
-                  "Close the game? Unsaved progress will be lost."),
-                S("Закрыть", "Close"), [this] { platform.close_title(); });
+        ask_close(S("Закрыть", "Close"), {});
       }});
     } else {
       out.push_back({S("Запустить", "Start"), [this, id] { launch_title(id); }});
@@ -2341,6 +2469,16 @@ struct Launcher::Impl {
       library.set_favorite(id, !library.favorite(id));
       library_changed();
     }});
+    if (serves() && settings.homebrew_memory != 0) {
+      Option host{S("Запускать приложения вместо неё", "Run apps in its place"), [this, id] {
+        char text[24];
+        std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(id));
+        settings.homebrew_title = text;
+        settings_changed();
+      }};
+      host.checked = std::strtoull(settings.homebrew_title.c_str(), nullptr, 16) == id;
+      out.push_back(std::move(host));
+    }
     Option move;
     move.label = S("Переместить в папку", "Move to folder");
     move.more = [this, id] { return folder_options(id); };
@@ -2737,13 +2875,23 @@ struct Launcher::Impl {
       item.title = app.name;
       item.sub = app.author;
       if (!app.version.empty()) item.sub += (item.sub.empty() ? "" : "  ·  ") + app.version;
+      const bool here = platform.home().app == app.path;
+      if (here) item.sub = S("Приостановлено", "Suspended") + (item.sub.empty() ? "" : "  ·  " + item.sub);
       item.icon = app.icon.empty() ? sys("xmb/apps") : Icon{app.icon, false, true};
       item.act = [this, path = app.path] { launch_homebrew(path); };
       item.options = [this, app] {
         Options options;
-        options.push_back({S("Запустить", "Start"), [this, path = app.path] {
+        const bool here = platform.home().app == app.path;
+        options.push_back({here ? S("Продолжить", "Resume") : S("Запустить", "Start"), [this, path = app.path] {
           launch_homebrew(path);
         }});
+        if (here) {
+          options.push_back({S("Закрыть", "Close"), [this] { ask_close(S("Закрыть", "Close"), {}); }});
+        } else if (homebrew_host() != 0) {
+          options.push_back({S("Запустить с малой памятью", "Start with little memory"), [this, path = app.path] {
+            launch_small(path);
+          }});
+        }
         options.push_back({S("Информация", "Information"), [this, app] {
           Dialog box;
           box.icon = app.icon.empty() ? sys("xmb/apps") : Icon{app.icon, false, true};
@@ -3032,6 +3180,128 @@ struct Launcher::Impl {
     audio.pause(paused || held);
   }
 
+  // ------------------------------------ the player while the menu is away
+  static constexpr const char* kMusicFile = XMB_DATA_DIR "/system/music.txt";
+  static constexpr std::array<float, 4> kLoud{0.0f, 0.27f, 0.58f, 1.0f};
+
+  void leave_music() {
+    if (playing.empty() || !serves()) return;
+    home::Playlist list;
+    for (const int i : order) list.songs.push_back(queue[static_cast<std::size_t>(i)].path);
+    list.at = order_at;
+    list.position = audio.position();
+    list.volume = kLoud[static_cast<std::size_t>(settings.music_volume)];
+    list.repeat = settings.music_repeat;
+    list.paused = paused || settings.music_in_games == 0;  // silent, but not forgotten
+    audio.stop();
+    if (!home::save_playlist(kMusicFile, list)) log_line("[music] could not be left to the service");
+  }
+
+  // The names come from the library, so wait for it, but not for ever.
+  void take_music(const HomeMenu& now) {
+    if (music_taken || !interactive()) return;
+    if (now.music == home::Music::playing) {
+      if (music_asked || (!music_ready && time < 6.0)) return;
+      music_asked = true;
+      platform.take_music_back();
+    } else if (now.music == home::Music::handed_over) {
+      music_taken = true;
+      home::Playlist list;
+      const bool good = home::load_playlist(kMusicFile, list);
+      std::remove(kMusicFile);
+      if (!good || !playing.empty()) return;
+      queue.clear();
+      for (const std::string& path : list.songs) {
+        const auto known = song_at.find(path);
+        if (known != song_at.end()) {
+          queue.push_back(music.songs[static_cast<std::size_t>(known->second)]);
+          continue;
+        }
+        Song song;
+        song.path = path;
+        song.title = path.substr(path.rfind('/') + 1);
+        song.title = song.title.substr(0, song.title.rfind('.'));
+        queue.push_back(std::move(song));
+      }
+      order.resize(queue.size());
+      std::iota(order.begin(), order.end(), 0);
+      order_at = list.at;
+      failures = 0;
+      start_song();
+      audio.seek(list.position);
+      paused = list.paused;
+      audio.pause(paused || held);
+    }
+  }
+
+  // ---------------------------------------------------------- lock screen
+  void lock() {
+    if (settings.lock_screen == 0) return;
+    locked = true;
+    lock_t = 1.0f;
+    close_panels();
+  }
+  void unlock() {
+    if (!locked) return;
+    locked = false;
+    platform.play(Sound::ok);
+    if (lock_resumes) {  // woke up in a game: back to it
+      leave_music();
+      platform.resume_title();
+      launched = true;
+      launched_time = 0.0f;
+      launch_t = 1.0f;
+    }
+    lock_resumes = false;
+  }
+  void update_lock(float dt) {
+    const bool in_games = settings.lock_screen == 2;
+    if (platform.home().active && in_games != lock_sent) {
+      lock_sent = in_games;
+      platform.home_options(in_games);
+    }
+    if (!locked) approach(lock_t, 0.0f, dt, 10.0f);
+  }
+  void draw_lock() {
+    const float a = smooth(lock_t);
+    if (a <= 0.004f) return;
+    // Only the waves stay behind the clock.
+    const rect screen{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
+    if (scene.valid()) gfx->draw_target(scene, screen, blend_mode::alpha, a);
+    fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, (lock_resumes ? 0.6f : 0.3f) * a});
+    char text[32];
+    if (settings.clock_24h != 0) {
+      std::snprintf(text, sizeof(text), "%d:%02d", clock.tm_hour, clock.tm_min);
+    } else {
+      std::snprintf(text, sizeof(text), "%d:%02d %s", clock.tm_hour % 12 == 0 ? 12 : clock.tm_hour % 12,
+                    clock.tm_min, clock.tm_hour < 12 ? "AM" : "PM");
+    }
+    draw_text(kClock, text, 960.0f, 520.0f, a, Align::center);
+    static constexpr std::array<std::pair<const char*, const char*>, 12> kMonths{{
+        {"января", "January"}, {"февраля", "February"}, {"марта", "March"}, {"апреля", "April"},
+        {"мая", "May"}, {"июня", "June"}, {"июля", "July"}, {"августа", "August"},
+        {"сентября", "September"}, {"октября", "October"}, {"ноября", "November"}, {"декабря", "December"}}};
+    static constexpr std::array<std::pair<const char*, const char*>, 7> kDays{{
+        {"воскресенье", "Sunday"}, {"понедельник", "Monday"}, {"вторник", "Tuesday"}, {"среда", "Wednesday"},
+        {"четверг", "Thursday"}, {"пятница", "Friday"}, {"суббота", "Saturday"}}};
+    const auto& month = kMonths[static_cast<std::size_t>(std::clamp(clock.tm_mon, 0, 11))];
+    const auto& day = kDays[static_cast<std::size_t>(std::clamp(clock.tm_wday, 0, 6))];
+    char date[96];
+    if (russian) {
+      std::snprintf(date, sizeof(date), "%s, %d %s", day.first, clock.tm_mday, month.first);
+    } else {
+      std::snprintf(date, sizeof(date), "%s, %s %d", day.second, month.second, clock.tm_mday);
+    }
+    draw_text(kTitle, date, 960.0f, 592.0f, 0.9f * a, Align::center);
+    if (device.battery >= 0) {
+      std::snprintf(date, sizeof(date), device.charging ? L("Заряд %d%%, заряжается", "Battery %d%%, charging")
+                                                        : L("Заряд %d%%", "Battery %d%%"), device.battery);
+      draw_text(kPanel, date, 960.0f, 652.0f, 0.75f * a, Align::center);
+    }
+    draw_text(kPanel, L("Нажмите любую кнопку", "Press any button"), 960.0f, 1004.0f,
+              a * (0.55f + 0.25f * std::sin(static_cast<float>(time) * 2.2f)), Align::center);
+  }
+
   void stop_player() {
     audio.stop();
     playing.clear();
@@ -3045,7 +3315,6 @@ struct Launcher::Impl {
   }
 
   void update_player(float dt) {
-    static constexpr std::array<float, 4> kLoud{0.0f, 0.27f, 0.58f, 1.0f};
     audio.set_volume(kLoud[static_cast<std::size_t>(settings.music_volume)]);
     const bool film = watching() || (cinema && settings.video_sound != 0);
     if (film != held) {
@@ -3741,6 +4010,10 @@ struct Launcher::Impl {
   bool interactive() const { return !booting && ui_t > 0.5f && !pending_launch && !launched; }
 
   void press(Button button, int repeat) {
+    if (locked) {
+      if (repeat == 0) unlock();
+      return;
+    }
     if (booting) {
       if (repeat == 0 && (button == Button::a || button == Button::b || button == Button::plus)) {
         booting = false;
@@ -4040,6 +4313,11 @@ struct Launcher::Impl {
   void touch(Touch phase, float nx, float ny) {
     const float x = nx * 1920.0f;
     const float y = ny * 1080.0f;
+    if (locked) {
+      if (phase == Touch::down) lock_touched = true;
+      if (phase == Touch::up && std::exchange(lock_touched, false)) unlock();
+      return;
+    }
     if (phase == Touch::down) {
       touching = true;
       touch_moved = false;
@@ -4160,8 +4438,9 @@ struct Launcher::Impl {
   void update_home() {
     const HomeMenu& now = platform.home();
     if (!now.active) return;
-    if (now.running != running_shown) {
+    if (now.running != running_shown || now.app != app_shown) {
       running_shown = now.running;
+      app_shown = now.app;
       refresh();
     }
     if (!home_checked && interactive()) {
@@ -4169,8 +4448,18 @@ struct Launcher::Impl {
       if (!now.error.empty()) {
         message(S("Не удалось выполнить действие", "The action failed"),
                 S("Код ошибки: ", "Error code: ") + now.error);
+      } else if (now.old_service) {
+        Dialog box;
+        box.text = S("Служба меню HOME осталась от прошлой версии. Без обновления приложения получают "
+                     "мало памяти, а музыка не играет в играх. Обновить? Потом понадобится перезапуск.",
+                     "The HOME menu service is from the previous version. Until it is updated, apps get little "
+                     "memory and music stops in games. Update it? A restart is needed afterwards.");
+        box.buttons.push_back({S("Обновить", "Update"), [this] { install_home(); }});
+        box.buttons.push_back({S("Позже", "Later"), {}});
+        open_dialog(std::move(box));
       }
     }
+    take_music(now);
   }
 
   void update(double dt64) {
@@ -4186,6 +4475,8 @@ struct Launcher::Impl {
       device = platform.status();
     }
     update_home();
+    update_closing(dt);
+    update_lock(dt);
     update_theme(dt);
     wave_clock += static_cast<double>(dt) * settings.wave_speed / 100.0;
 
@@ -4239,6 +4530,7 @@ struct Launcher::Impl {
       approach(launch_t, 1.0f, dt, 9.0f);
       if (launch_t > 0.985f) {
         stop_video();
+        leave_music();
         if (!playing.empty()) stop_player();
         const std::function<void()> act = std::move(pending_launch);
         pending_launch = nullptr;
@@ -4753,11 +5045,9 @@ struct Launcher::Impl {
   // ============================================================== scene
   // On the small screen the waves are drawn larger and scaled down, which
   // smooths their outlines. A television has the pixels already.
-  float best_scale() const { return height <= 720 && settings.antialias != 0 ? 1.5f : 1.0f; }
-
   bool sync_targets() {
     const float scale =
-        settings.render_scale == 0 ? std::min(auto_scale, best_scale()) : static_cast<float>(settings.render_scale) / 100.0f;
+        settings.render_scale == 0 ? auto_scale : static_cast<float>(settings.render_scale) / 100.0f;
     const int w = std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * scale)));
     const int h = std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * scale)));
     const bool aa = settings.antialias != 0 && gfx->max_samples() >= 4;
@@ -5776,6 +6066,7 @@ struct Launcher::Impl {
       draw_text(kPanel, notice, 960.0f, 1028.0f, a, Align::center);
     }
     draw_boot();
+    draw_lock();
     if (launch_t > 0.004f) {
       fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, launch_t});
     }
@@ -5824,6 +6115,11 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   // Coming back from a game is not a start of the console.
   d.booting = d.settings.startup != 0 && (!d.platform.home().active || d.platform.home().first);
   d.running_shown = d.platform.home().running;
+  d.app_shown = d.platform.home().app;
+  if (d.platform.home().locked && d.platform.home().running != 0) {
+    d.lock();
+    d.lock_resumes = d.locked;
+  }
   d.start_loader();
   d.start_music();
   return true;
@@ -5832,6 +6128,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
 void Launcher::shutdown() {
   if (!impl_ || impl_->gfx == nullptr) return;
   Impl& d = *impl_;
+  d.leave_music();  // HOME returns to the game without asking us
   d.music_halt = true;
   if (d.loader.joinable()) d.loader.join();
   if (d.music_loader.joinable()) d.music_loader.join();
@@ -5857,6 +6154,7 @@ void Launcher::resize(int width, int height) {
 
 void Launcher::press(Button button, int repeat) { impl_->press(button, repeat); }
 void Launcher::touch(Touch phase, float x, float y) { impl_->touch(phase, x, y); }
+void Launcher::lock() { impl_->lock(); }
 void Launcher::update(double dt) { impl_->update(dt); }
 void Launcher::render() { impl_->render(); }
 bool Launcher::exit_requested() const { return impl_->exit; }
@@ -5864,15 +6162,15 @@ bool Launcher::exit_requested() const { return impl_->exit; }
 void Launcher::report_frame_time(double average_ms, double late) {
   Impl& d = *impl_;
   if (d.settings.render_scale != 0 || d.booting) return;
-  // One long frame is a file being read; a slow GPU is late most of the time.
-  const bool slow = late > 0.5;
+  // One long frame is a file being read. A GPU a little too slow misses every
+  // third frame or so, which is already 45 fps.
+  const bool slow = average_ms > 17.8 && late > 0.1;
   d.slow_seconds = slow ? d.slow_seconds + 1 : 0;
   d.calm_seconds = late < 0.05 ? d.calm_seconds + 1 : 0;
   if (d.slow_seconds >= 3 && d.auto_scale > 0.5f) {
-    d.auto_scale = std::min(d.auto_scale, d.best_scale());
     d.keep_scale = d.raised;  // full size was too much after all
     d.auto_scale -= 0.25f;
-  } else if (d.calm_seconds >= 30 && d.auto_scale < d.best_scale() && !d.keep_scale) {
+  } else if (d.calm_seconds >= 30 && d.auto_scale < 1.0f && !d.keep_scale) {
     d.raised = true;
     d.auto_scale += 0.25f;
   } else {
@@ -5885,7 +6183,7 @@ void Launcher::report_frame_time(double average_ms, double late) {
 
 int Launcher::background_percent() const {
   return impl_->settings.render_scale == 0
-             ? static_cast<int>(std::lround(std::min(impl_->auto_scale, impl_->best_scale()) * 100.0f))
+             ? static_cast<int>(std::lround(impl_->auto_scale * 100.0f))
              : impl_->settings.render_scale;
 }
 
@@ -5912,6 +6210,7 @@ std::string Launcher::describe() const {
     const Panel& panel = d.panels.back();
     out += " panel=" + panel.options[static_cast<std::size_t>(panel.selected)].label;
   }
+  if (d.locked) out += " locked";
   if (d.dialog_open) out += " dialog";
   if (d.cinema) out += " film";
   if (d.viewer_open) {

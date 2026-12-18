@@ -1,0 +1,14 @@
+# The service played our music while the menu was away; a game takes it again.
+settle
+wait 1
+called music back;
+wait 1
+expect song=Долгая дорога
+expect place=2 / 3
+shot home_music
+# Starting a game leaves the queue to the service
+press a
+wait 1
+called launch
+refute song=
+has sdmc:/switch/SwitchXMB/system/music.txt

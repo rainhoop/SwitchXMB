@@ -8,6 +8,8 @@
 #include <unistd.h>
 
 #define MENU_FILE "sdmc:/switch/SwitchXMB/system/menu.txt"
+// As an application it opens one .nro with the memory of a game instead.
+#define START_FILE "sdmc:/switch/SwitchXMB/system/start.txt"
 
 const char g_noticeText[] =
     "nx-hbloader " VERSION "\0"
@@ -64,12 +66,17 @@ static bool fileExists(const char* path)
 // Expects the SD card to be mounted.
 static bool findMenu(void)
 {
-    int fd = open(MENU_FILE, O_RDONLY);
+    int fd = open(g_isApplication ? START_FILE : MENU_FILE, O_RDONLY);
     if (fd >= 0) {
         ssize_t size = read(fd, g_nextNroPath, sizeof(g_nextNroPath)-1);
         close(fd);
         g_nextNroPath[size > 0 ? size : 0] = 0;
         g_nextNroPath[strcspn(g_nextNroPath, "\r\n")] = 0;
+    }
+    if (g_isApplication) {
+        if (!fileExists(g_nextNroPath)) return false;
+        snprintf(g_nextArgv, sizeof(g_nextArgv), "\"%s\"", g_nextNroPath);
+        return true;
     }
     for (size_t i = 0; !fileExists(g_nextNroPath); i++) {
         if (i == sizeof(g_menuPlaces)/sizeof(g_menuPlaces[0])) return false;

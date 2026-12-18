@@ -18,6 +18,7 @@ class HomeShell {
   virtual void poll() = 0;            // news from the service
   virtual void ready() = 0;           // the picture is on the screen
   virtual bool leaving() const = 0;   // a request is waiting for this window to close
+  virtual bool handing_over() const = 0;  // the same process starts another .nro
   virtual bool sleeping() const = 0;  // draw nothing for now
 };
 HomeShell& home_shell(Platform& platform);

@@ -1,7 +1,7 @@
 # Sources shared by the .nro and the Linux test harness.
 set(XMB_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 set(XMB_SRC "${XMB_ROOT}/src")
-set(XMB_VERSION "1.6.0")
+set(XMB_VERSION "1.7.0")
 
 # Every shader is compiled into the binary as a string constant.
 foreach(shader
@@ -30,6 +30,7 @@ set(XMB_SOURCES
   "${XMB_SRC}/maxmb/content.cpp"
   "${XMB_SRC}/log.cpp"
   "${XMB_ROOT}/home/install.cpp"
+  "${XMB_ROOT}/home/jukebox.cpp"
   "${XMB_SRC}/image_texture.cpp"
   "${XMB_SRC}/text_renderer.cpp"
   "${XMB_SRC}/quad_batch.cpp"

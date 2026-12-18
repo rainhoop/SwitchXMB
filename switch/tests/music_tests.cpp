@@ -1,5 +1,6 @@
 // Tags, covers, the remembered index, playlists and the song player.
 // Runs inside a sandbox made with XMB_WITH_MEDIA=1.
+#include "jukebox.hpp"
 #include "launcher/audio.hpp"
 #include "launcher/library.hpp"
 #include "launcher/music.hpp"
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <thread>
 
 namespace {
@@ -133,6 +135,38 @@ void test_player(const char* file, const char* what) {
 
 }  // namespace
 
+// The player of the HOME menu service.
+void test_jukebox() {
+  using namespace xmb::home;
+  Playlist list;
+  list.songs = {"sdmc:/music/rooms.m4a", "sdmc:/music/Записи/Битый файл.mp3", "sdmc:/music/Neon Drive/a.flac"};
+  list.position = 18.5;
+  list.volume = 0.58f;
+  list.repeat = 1;
+  const std::string file = "sdmc:/handed.txt";
+  Playlist back;
+  check(save_playlist(file, list) && load_playlist(file, back) && back.songs == list.songs && back.repeat == 1 &&
+            std::abs(back.position - 18.5) < 0.01 && std::abs(back.volume - 0.58f) < 0.01f, "a queue survives the way to the service");
+  std::ofstream(file) << "music 1\n7 0 0 0 0\nx\n";
+  check(!load_playlist(file, back) && back.songs.empty(), "nonsense is refused");
+  Jukebox box;
+  box.start(list, {});
+  std::vector<std::int16_t> sound(2048 * 2);
+  int peak = 0;
+  for (int i = 0; i < 160; ++i) {  // 6.8 s of sound: past the end of the first song
+    std::fill(sound.begin(), sound.end(), std::int16_t{0});
+    box.update();
+    box.mix(sound.data(), 2048);
+    if (i > 100) peak = std::max(peak, static_cast<int>(*std::max_element(sound.begin(), sound.end())));
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+  }
+  const Playlist now = box.stop();
+  std::printf("INFO  song %d at %.1f s, peak %d\n", now.at, now.position, peak);
+  check(peak > 500, "the service plays");
+  check(now.at == 2 && now.position > 0.5 && now.position < 6.0, "goes on to the next song, past a broken one");
+  check(!box.playing(), "and stops when asked");
+}
+
 int main() {
   test_text();
   test_player("sdmc:/music/Северный ветер/01.mp3", "MP3 plays, seeks, pauses and ends");
@@ -152,5 +186,6 @@ int main() {
   }
   test_index();
   test_playlists();
+  test_jukebox();
   return failed == 0 ? 0 : 1;
 }

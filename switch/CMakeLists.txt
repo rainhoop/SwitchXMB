@@ -38,14 +38,20 @@ target_link_libraries(SwitchXMB PRIVATE
   PkgConfig::SDL2MIXER PkgConfig::SDL2IMAGE PkgConfig::SDL2 PkgConfig::GLES2
   PkgConfig::HARFBUZZ PkgConfig::FREETYPE PkgConfig::CURL PkgConfig::JANSSON
   PkgConfig::FFMPEG)
+target_link_options(SwitchXMB PRIVATE -Wl,-wrap,fatalThrow)  # see stopped() in main.cpp
 set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # The HOME menu replacement: a service in place of qlaunch and the loader that
 # opens SwitchXMB.nro for it. Both travel inside the .nro.
-add_executable(xmb_home home/home_main.cpp home/supervisor.cpp home/install.cpp)
+add_executable(xmb_home home/home_main.cpp home/supervisor.cpp home/install.cpp
+  home/jukebox.cpp src/launcher/audio.cpp)
 target_compile_features(xmb_home PRIVATE cxx_std_23)
 target_compile_options(xmb_home PRIVATE -Wall -Wextra)
 target_compile_definitions(xmb_home PRIVATE XMB_VERSION="${XMB_VERSION}")
+target_include_directories(xmb_home PRIVATE src home)
+target_link_libraries(xmb_home PRIVATE PkgConfig::FFMPEG)
+# See open_output() in home_main.cpp.
+target_link_options(xmb_home PRIVATE -Wl,-wrap,appletGetAppletResourceUserId)
 nx_create_exefs(xmb_home OUTPUT "${CMAKE_BINARY_DIR}/home.nsp"
   CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/home/home.json")
 
@@ -56,10 +62,24 @@ target_link_options(xmb_loader PRIVATE -Wl,-wrap,exit)
 nx_create_exefs(xmb_loader OUTPUT "${CMAKE_BINARY_DIR}/loader.nsp"
   CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/home/loader/loader.json")
 
-# The read-only files of the .nro plus the two programs above.
+# The same loader as an application: homebrew gets the memory of a game.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/home/loader/loader.json" XMB_LOADER_JSON)
+string(REGEX REPLACE "(\"application_type\",[ \r\n\t]*\"value\": )2" "\\11" XMB_HOMEBREW_JSON "${XMB_LOADER_JSON}")
+if(XMB_HOMEBREW_JSON STREQUAL XMB_LOADER_JSON)
+  message(FATAL_ERROR "loader.json: application_type not found")
+endif()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/homebrew.json" CONTENT "${XMB_HOMEBREW_JSON}" @ONLY)
+add_executable(xmb_homebrew home/loader/main.c home/loader/trampoline.s)
+target_compile_definitions(xmb_homebrew PRIVATE VERSION="SwitchXMB ${XMB_VERSION}")
+target_link_options(xmb_homebrew PRIVATE -Wl,-wrap,exit)
+nx_create_exefs(xmb_homebrew OUTPUT "${CMAKE_BINARY_DIR}/homebrew.nsp"
+  CONFIG "${CMAKE_BINARY_DIR}/homebrew.json")
+
+# The read-only files of the .nro plus the programs above.
 set(XMB_ROMFS "${CMAKE_BINARY_DIR}/romfs")
 file(GLOB_RECURSE XMB_ROMFS_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/romfs/*")
-set(XMB_PROGRAMS "${CMAKE_BINARY_DIR}/home.nsp" "${CMAKE_BINARY_DIR}/loader.nsp")
+set(XMB_PROGRAMS "${CMAKE_BINARY_DIR}/home.nsp" "${CMAKE_BINARY_DIR}/loader.nsp"
+  "${CMAKE_BINARY_DIR}/homebrew.nsp")
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/romfs.stamp"
   COMMAND ${CMAKE_COMMAND} -E rm -rf "${XMB_ROMFS}"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/romfs" "${XMB_ROMFS}"
@@ -69,7 +89,7 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/romfs.stamp"
   DEPENDS ${XMB_ROMFS_FILES} ${XMB_PROGRAMS}
   VERBATIM)
 add_custom_target(xmb_romfs DEPENDS "${CMAKE_BINARY_DIR}/romfs.stamp")
-add_dependencies(xmb_romfs xmb_home_nsp xmb_loader_nsp)
+add_dependencies(xmb_romfs xmb_home_nsp xmb_loader_nsp xmb_homebrew_nsp)
 set_target_properties(xmb_romfs PROPERTIES DKP_ASSET_FOLDER "${XMB_ROMFS}"
   DKP_ASSET_FILES "${CMAKE_BINARY_DIR}/romfs.stamp")
 

@@ -329,9 +329,21 @@ class SwitchPlatform final : public Platform, public HomeShell {
   void resume_title() override { (void)ask(home::Command::resume); }
   void close_title() override { (void)ask(home::Command::close_title); }
 
-  home::InstallState home_install_state() override { return home::install_state(home::Places{}); }
+  void home_options(bool lock_in_games) override {
+    lock_in_games_ = lock_in_games;
+    if (shown_) ready();
+  }
+  void take_music_back() override { (void)ask(home::Command::music_back); }
+
+  // Compares megabytes on the card, so once is enough.
+  home::InstallState home_install_state() override {
+    if (!install_known_) install_ = home::install_state(home::Places{});
+    install_known_ = true;
+    return install_;
+  }
 
   std::string install_home_menu() override {
+    install_known_ = false;
     const std::string why = home::install(home::Places{}, self_);
     log_line("[xmb] HOME menu replacement: %s", why.empty() ? "installed" : why.c_str());
     log_flush();
@@ -340,6 +352,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   std::string remove_home_menu() override {
     if (home_.active) return ask(home::Command::restore);
+    install_known_ = false;
     const std::string why = home::uninstall(home::Places{});
     log_line("[xmb] standard HOME menu: %s", why.empty() ? "restored" : why.c_str());
     log_flush();
@@ -352,8 +365,10 @@ class SwitchPlatform final : public Platform, public HomeShell {
     while (R_SUCCEEDED(appletPopInData(&storage))) {
       home::Status status{};
       s64 size = 0;
-      const bool good = R_SUCCEEDED(appletStorageGetSize(&storage, &size)) && size == sizeof(status) &&
-                        R_SUCCEEDED(appletStorageRead(&storage, 0, &status, sizeof(status))) &&
+      const bool good = R_SUCCEEDED(appletStorageGetSize(&storage, &size)) &&
+                        size >= static_cast<s64>(home::kOldStatus) &&
+                        R_SUCCEEDED(appletStorageRead(&storage, 0, &status,
+                                                      std::min<s64>(size, sizeof(status)))) &&
                         status.magic == home::kMagic;
       appletStorageClose(&storage);
       if (!good) continue;  // the common arguments of every system window
@@ -361,13 +376,23 @@ class SwitchPlatform final : public Platform, public HomeShell {
       home_.running = status.title;
       if (status.error != 0) home_.error = error_code(status.error);
       home_.first = status.first != 0;
+      home_.locked = status.locked != 0;
+      home_.music = status.music;
+      home_.app = fixed_string(status.app);
+      home_.old_service = fixed_string(status.version) != XMB_VERSION;
       sleeping_since_ = status.sleeping != 0 ? armGetSystemTick() : 0;
     }
   }
   void ready() override {
-    if (home_.active) (void)ask(home::Command::ready);
+    if (!home_.active) return;
+    shown_ = true;
+    home::Request request;
+    request.command = home::Command::ready;
+    request.title = lock_in_games_ ? home::kLockInGames : 0;
+    (void)send(request);
   }
   bool leaving() const override { return leaving_; }
+  bool handing_over() const override { return handing_over_; }
   // Should the service forget about us, the picture returns on its own.
   bool sleeping() const override {
     return sleeping_since_ != 0 && armTicksToNs(armGetSystemTick() - sleeping_since_) < 3'000'000'000ULL;
@@ -396,11 +421,35 @@ class SwitchPlatform final : public Platform, public HomeShell {
     }
     const std::string why =
         report("envSetNextLoad", envSetNextLoad(path.c_str(), ("\"" + path + "\"").c_str()));
-    if (why.empty()) __nx_applet_exit_mode = 0;  // stay in this process: the loader goes on
+    if (why.empty()) {
+      __nx_applet_exit_mode = 0;  // stay in this process: the loader goes on
+      handing_over_ = true;
+    }
     if (why.empty() && home_.active) {
       return ask(home::Command::homebrew);
     }
     return why;
+  }
+
+  std::string launch_homebrew_app(const std::string& path, std::uint64_t host,
+                                  const std::string& user) override {
+    home::Request request;
+    request.command = home::Command::homebrew_app;
+    request.title = host;
+    if (path.size() >= sizeof(home::Status::app)) return "ENAMETOOLONG";
+    path.copy(request.text, sizeof(request.text) - 1);
+    // The borrowed game may insist on a user; which one does not matter.
+    AccountUid uid = uid_value(user);
+    std::array<AccountUid, ACC_USER_LIST_SIZE> list{};
+    s32 count = 0;
+    if (!accountUidIsValid(&uid) &&
+        R_SUCCEEDED(accountListAllUsers(list.data(), ACC_USER_LIST_SIZE, &count)) && count > 0) {
+      uid = list[0];
+    }
+    request.user[0] = uid.uid[0];
+    request.user[1] = uid.uid[1];
+    log_line("[xmb] %s in place of %016llx", path.c_str(), static_cast<unsigned long long>(host));
+    return send(request);
   }
 
   std::string run(SystemAction action, const std::string& argument) override {
@@ -1026,7 +1075,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
     if (R_FAILED(result)) return error_code(result);
     using home::Command;
     const Command command = request.command;
-    if (command != Command::ready && command != Command::sleep && command != Command::close_title) {
+    if (command != Command::ready && command != Command::sleep && command != Command::close_title &&
+        command != Command::music_back) {
       leaving_ = true;  // carried out when this window has closed
     }
     return {};
@@ -1080,6 +1130,11 @@ class SwitchPlatform final : public Platform, public HomeShell {
   HomeMenu home_;
   bool linked_ = false;
   bool leaving_ = false;
+  bool handing_over_ = false;
+  bool shown_ = false;
+  bool lock_in_games_ = false;
+  bool install_known_ = false;
+  home::InstallState install_ = home::InstallState::unsupported;
   u64 sleeping_since_ = 0;
   std::string self_;
   const u32 main_core_ = svcGetCurrentProcessorNumber();

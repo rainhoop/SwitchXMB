@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 // What the menu and the service that stands in for qlaunch tell each other.
@@ -23,8 +24,17 @@ enum class Command : std::uint32_t {
   reboot,
   shutdown,
   restore,      // bring the standard HOME menu back and restart
+  homebrew_app, // text = .nro, title = the game it runs in place of, user
+  music_back,   // the menu takes the music over, see jukebox.hpp
 };
 
+// Options the menu sends along with Command::ready, in Request::title.
+inline constexpr std::uint64_t kLockInGames = 1;  // a lock screen also after sleeping in a game
+
+enum class Music : std::uint32_t { none, playing, handed_over };
+
+// Both structures only ever grow at the end: after an update the menu speaks
+// to the older service until the console restarts.
 struct Request {
   std::uint32_t magic = kMagic;
   Command command = Command::none;
@@ -39,6 +49,13 @@ struct Status {
   std::uint64_t title = 0;       // suspended game
   std::uint32_t first = 0;       // the console has just been switched on
   std::uint32_t sleeping = 0;    // stop drawing: the console is going to sleep
+  // Since 1.7
+  char version[16] = {};         // of the service
+  std::uint32_t locked = 0;      // woke up in a game: lock screen first, then back to it
+  Music music = Music::none;
+  char app[256] = {};            // the suspended "game" is this .nro
 };
+
+inline constexpr std::size_t kOldStatus = 32;  // before 1.7
 
 }  // namespace xmb::home

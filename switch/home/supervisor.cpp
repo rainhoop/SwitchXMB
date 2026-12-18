@@ -1,13 +1,18 @@
 #include "supervisor.hpp"
 
 #include <cstdio>
+#include <cstring>
 
 namespace xmb::home {
 namespace {
 
 constexpr int kFailedStarts = 2;           // then the standard menu returns
 constexpr int kMisses = 4;
-constexpr std::uint64_t kMenuSilent = 25'000;
+constexpr std::uint64_t kFirstMenuSilent = 25'000;  // right after the console starts
+constexpr std::uint64_t kMenuSilent = 12'000;
+constexpr std::uint64_t kCloseWait = 6'000;   // a game may save before it goes
+constexpr std::uint64_t kKillWait = 3'000;
+constexpr std::uint64_t kMusicGap = 700;
 constexpr std::uint64_t kMenuHealthy = 60'000;
 constexpr std::uint64_t kTitleSettles = 1'500;  // suspending a game that is still starting breaks am
 constexpr std::uint64_t kSwitchWait = 1'500;
@@ -20,7 +25,18 @@ Status Supervisor::status() const {
   out.error = error_;
   out.title = title_;
   out.first = first_ ? 1 : 0;
+  out.locked = locked_ ? 1 : 0;
+  out.music = music_;
+  app_.copy(out.app, sizeof(out.app) - 1);
+  std::strncpy(out.version, XMB_VERSION, sizeof(out.version) - 1);
   return out;
+}
+
+void Supervisor::forget_title() {
+  if (title_ != 0) host_.title_stop();
+  title_ = 0;
+  app_.clear();
+  closing_ = 0;
 }
 
 void Supervisor::boot() {
@@ -41,10 +57,7 @@ void Supervisor::give_up(const char* why) {
   misses_ = 0;
   if (host_.restore()) {
     host_.set_failed_starts(0);
-    if (title_ != 0) {
-      host_.title_stop();
-      title_ = 0;
-    }
+    forget_title();
     host_.power(true);
     return;
   }
@@ -53,6 +66,10 @@ void Supervisor::give_up(const char* why) {
 }
 
 void Supervisor::start_menu() {
+  if (music_at_ != 0) {
+    music_at_ = 0;
+    if (host_.music_start()) music_ = Music::playing;
+  }
   switching_ = false;
   ready_ = false;
   pending_ = {};
@@ -64,7 +81,7 @@ void Supervisor::start_menu() {
   }
   screen_ = Screen::menu;
   error_ = 0;
-  first_ = false;
+  locked_ = false;
 }
 
 void Supervisor::menu_missed(const char* why) {
@@ -88,10 +105,20 @@ void Supervisor::step() {
     start_menu();
   }
 
-  if (title_ != 0 && !host_.title_running()) {
+  if (music_at_ != 0 && host_.now_ms() >= music_at_) {
+    music_at_ = 0;
+    if (host_.music_start()) music_ = Music::playing;
+  }
+
+  if (closing_ == 1 && host_.now_ms() - closing_since_ >= kCloseWait && host_.title_running()) {
+    host_.log("the game ignored the request to close");
+    host_.title_kill();
+    closing_ = 2;
+  }
+  const bool lost = closing_ == 2 && host_.now_ms() - closing_since_ >= kCloseWait + kKillWait;
+  if (title_ != 0 && (lost || !host_.title_running())) {
     host_.log("game: closed");
-    host_.title_stop();
-    title_ = 0;
+    forget_title();
     if (screen_ == Screen::title) {
       host_.home_front();
       host_.pause(kScreenSettles);
@@ -105,7 +132,7 @@ void Supervisor::step() {
   if (screen_ == Screen::menu || screen_ == Screen::window) {
     if (!host_.applet_running()) {
       applet_finished();
-    } else if (screen_ == Screen::menu && !ready_ && host_.now_ms() - menu_since_ >= kMenuSilent) {
+    } else if (screen_ == Screen::menu && !ready_ && host_.now_ms() - menu_since_ >= (first_ ? kFirstMenuSilent : kMenuSilent)) {
       host_.applet_stop();
       screen_ = Screen::nothing;
       menu_missed("no sign of life");
@@ -124,14 +151,29 @@ void Supervisor::read_requests() {
       case Command::ready:
         if (!ready_) host_.set_failed_starts(0);
         ready_ = true;
+        first_ = false;
+        lock_in_games_ = (request.title & kLockInGames) != 0;
         break;
       case Command::sleep: on_event(Event::sleep); break;
       case Command::close_title:
-        if (title_ != 0) {
-          host_.title_stop();
-          title_ = 0;
+        // The menu stays usable meanwhile; step() notices the end.
+        if (title_ != 0 && closing_ == 0) {
+          closing_ = 1;
+          closing_since_ = host_.now_ms();
+          host_.title_ask_exit();
+        }
+        break;
+      case Command::music_back:
+        if (music_ == Music::playing) {
+          host_.music_hand_over();
+          music_ = Music::handed_over;
           host_.applet_tell(status());
         }
+        break;
+      case Command::homebrew:
+        host_.log("homebrew in the place of the menu");
+        if (music_ != Music::playing) music_at_ = host_.now_ms() + kMusicGap;
+        pending_ = request;
         break;
       default: pending_ = request; break;  // carried out once the menu has left
     }
@@ -167,22 +209,26 @@ void Supervisor::carry_out(const Request& request) {
                 static_cast<unsigned>(request.command),
                 static_cast<unsigned long long>(request.title));
   host_.log(text);
+  first_ = false;
+  music_at_ = 0;
+  if (music_ != Music::playing) music_ = host_.music_start() ? Music::playing : Music::none;
   switch (request.command) {
     case Command::launch:
-      if (title_ == request.title && title_ != 0) break;  // the same game: go back to it
-      if (title_ != 0) {
-        host_.title_stop();
-        title_ = 0;
-      }
+    case Command::homebrew_app: {
+      const std::string app = request.command == Command::homebrew_app ? request.text : "";
+      if (title_ == request.title && title_ != 0 && app_ == app) break;  // the same one: go back to it
+      forget_title();
       error_ = host_.title_start(request);
       if (error_ != 0) {
         host_.home_front();
         return start_menu();
       }
       title_ = request.title;
+      app_ = app;
       title_since_ = host_.now_ms();
       screen_ = Screen::title;
       return;
+    }
     case Command::resume: break;
     case Command::reboot:
     case Command::shutdown:
@@ -191,10 +237,7 @@ void Supervisor::carry_out(const Request& request) {
         error_ = 1;
         return start_menu();
       }
-      if (title_ != 0) {
-        host_.title_stop();
-        title_ = 0;
-      }
+      forget_title();
       host_.power(request.command != Command::shutdown);
       return start_menu();  // only reached when the console refused
     default:
@@ -231,7 +274,7 @@ void Supervisor::on_home() {
         host_.applet_stop();
         return start_menu();
       }
-      if (title_ == 0 || pending_.command != Command::none) return;
+      if (title_ == 0 || closing_ != 0 || pending_.command != Command::none) return;
       host_.applet_stop();
       pending_ = {};
       pending_.command = Command::resume;
@@ -257,7 +300,8 @@ void Supervisor::on_event(Event event) {
       host_.pause(kScreenSettles);
       return start_menu();
     case Event::sleep:
-      if (screen_ == Screen::menu) {
+      host_.music_pause(true);
+      if (screen_ == Screen::menu && pending_.command == Command::none) {
         Status going = status();
         going.sleeping = 1;
         host_.applet_tell(going);
@@ -266,12 +310,20 @@ void Supervisor::on_event(Event event) {
       host_.sleep();
       return;
     case Event::awake:
+      host_.log("awake");
+      host_.music_pause(false);
+      if (screen_ == Screen::title && lock_in_games_ && !switching_) {
+        host_.home_front();
+        host_.pause(kScreenSettles);
+        locked_ = true;
+        return start_menu();
+      }
       if (screen_ == Screen::title) {
         host_.title_front();
       } else {
         host_.home_front();
       }
-      if (screen_ == Screen::menu) host_.applet_tell(status());
+      if (screen_ == Screen::menu && pending_.command == Command::none) host_.applet_tell(status());
       return;
     case Event::card_removed:
       // Everything this menu consists of was on that card.
@@ -285,10 +337,7 @@ void Supervisor::on_event(Event event) {
         host_.applet_stop();
       }
       screen_ = Screen::nothing;
-      if (title_ != 0) {
-        host_.title_stop();
-        title_ = 0;
-      }
+      forget_title();
       host_.power(event == Event::reboot);
       return;
   }

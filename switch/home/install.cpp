@@ -17,6 +17,9 @@ namespace {
 
 constexpr const char* kHomeMenu = "0100000000001000";  // qlaunch
 constexpr const char* kMenuSlot = "0100000000001013";  // "My page", opened as the menu
+constexpr const char* kHomebrew = "/homebrew.nsp";    // the loader as an application
+constexpr const char* kStart = "/start.txt";           // what it opens
+constexpr const char* kBorrowed = "/borrowed.txt";
 constexpr const char* kBackup = ".before-switchxmb";
 
 using Bytes = std::vector<unsigned char>;
@@ -149,19 +152,24 @@ InstallState install_state(const Places& places) {
       return InstallState::outdated;
     }
   }
+  if (!read_file(places.data + kHomebrew, have) || !read_file(places.package + kHomebrew, want) || have != want) {
+    return InstallState::outdated;
+  }
   return InstallState::installed;
 }
 
 std::string install(const Places& places, const std::string& menu) {
   if (!exists(places.card + "/atmosphere")) return "atmosphere: not found";
   if (!exists(menu)) return menu + ": not found";
-  Bytes home, loader;
+  Bytes home, loader, homebrew;
   if (!read_file(places.package + "/home.nsp", home) || home.empty()) return "home.nsp: not readable";
   if (!read_file(places.package + "/loader.nsp", loader) || loader.empty()) return "loader.nsp: not readable";
+  if (!read_file(places.package + kHomebrew, homebrew) || homebrew.empty()) return "homebrew.nsp: not readable";
   make_folders(places.data);
   const std::string line = menu + "\n";
   std::string why = write_file(places.data + "/menu.txt", Bytes(line.begin(), line.end()));
   std::remove((places.data + "/starts.txt").c_str());
+  if (why.empty()) why = write_file(places.data + kHomebrew, homebrew);
   // The HOME menu itself comes last: until then the console starts as before.
   if (why.empty()) why = put(places, kMenuSlot, loader);
   if (why.empty()) why = put(places, kHomeMenu, home);
@@ -170,10 +178,39 @@ std::string install(const Places& places, const std::string& menu) {
 }
 
 std::string uninstall(const Places& places) {
+  return_title(places);
   // The HOME menu first. A leftover loader alone only spoils "My page".
   std::string why = take(places, kHomeMenu);
   if (why.empty() && ours(places, kMenuSlot)) why = take(places, kMenuSlot);
+  if (why.empty()) std::remove((places.data + kHomebrew).c_str());
   return why;
+}
+
+std::string borrow_title(const Places& places, std::uint64_t title, const std::string& nro) {
+  return_title(places);
+  char id[24];
+  std::snprintf(id, sizeof(id), "%016llX", static_cast<unsigned long long>(title));
+  Bytes loader;
+  if (!read_file(places.data + kHomebrew, loader) || loader.empty()) return "homebrew.nsp: not readable";
+  if (exists(program(places, id)) || exists(folder(places, id) + "/exefs")) return std::string(id) + ": has a mod";
+  const std::string target = nro + "\n";
+  if (std::string why = write_file(places.data + kStart, Bytes(target.begin(), target.end())); !why.empty()) return why;
+  // Noted first: whatever happens next, it is given back.
+  if (std::string why = write_file(places.data + kBorrowed, Bytes(id, id + 16)); !why.empty()) return why;
+  make_folders(folder(places, id));
+  std::string why = write_file(program(places, id), loader);
+  if (!why.empty()) return_title(places);
+  return why;
+}
+
+void return_title(const Places& places) {
+  Bytes saved;
+  if (!read_file(places.data + kBorrowed, saved) || saved.size() != 16) return;
+  const std::string id(saved.begin(), saved.end());
+  if (id.find_first_not_of("0123456789ABCDEF") != std::string::npos) return;
+  if (exists(program(places, id.c_str())) && std::remove(program(places, id.c_str()).c_str()) != 0) return;
+  rmdir(folder(places, id.c_str()).c_str());  // only when empty
+  std::remove((places.data + kBorrowed).c_str());
 }
 
 }  // namespace xmb::home

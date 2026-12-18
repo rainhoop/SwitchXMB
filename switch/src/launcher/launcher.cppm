@@ -42,6 +42,9 @@ class Launcher {
   // Coordinates are 0..1 of the screen.
   void touch(Touch phase, float x, float y);
 
+  // Clock over everything until a button is pressed; for waking up.
+  void lock();
+
   void update(double dt);
   void render();
 

@@ -25,7 +25,10 @@
 #include "log.hpp"
 
 #include <GLES3/gl3.h>
+#include "jukebox.hpp"
+
 #include <SDL2/SDL.h>
+#include <sys/stat.h>
 #include <SDL2/SDL_image.h>
 
 #include <algorithm>
@@ -114,6 +117,23 @@ class FakeConsole final : public xmb::Platform {
   std::string remove_home_menu() override {
     calls += "remove home;";
     if (error.empty()) installed = xmb::home::InstallState::absent;
+    return error;
+  }
+  void home_options(bool games) override { calls += games ? "lock games;" : "lock menu;"; }
+  void take_music_back() override {
+    calls += "music back;";
+    xmb::home::Playlist left;
+    for (const char* name : {"01", "02", "03"}) left.songs.push_back(std::string("sdmc:/music/Северный ветер/") + name + ".mp3");
+    left.at = 1;
+    left.position = 5.0;
+    mkdir("sdmc:/switch/SwitchXMB/system", 0777);
+    if (!xmb::home::save_playlist("sdmc:/switch/SwitchXMB/system/music.txt", left)) calls += "no file;";
+    menu.music = xmb::home::Music::handed_over;
+  }
+  std::string launch_homebrew_app(const std::string& path, std::uint64_t host, const std::string&) override {
+    char text[40];
+    std::snprintf(text, sizeof(text), " in %016llx;", static_cast<unsigned long long>(host));
+    calls += "app " + path + text;
     return error;
   }
   xmb::HomeMenu menu;
@@ -318,7 +338,9 @@ int main(int argc, char** argv) {
       console.application = false;
       console.menu.active = true;
       console.installed = xmb::home::InstallState::installed;
-      if (value != "1") console.menu.running = std::stoull(value, nullptr, 16);
+      if (value != "1" && value != "music" && value != "old") console.menu.running = std::stoull(value, nullptr, 16);
+      if (value == "music") console.menu.music = xmb::home::Music::playing;
+      console.menu.old_service = value == "old";
     }
   }
 
@@ -433,6 +455,15 @@ int main(int argc, char** argv) {
         console.loudest = 0;
       } else if (command == "quiet") {
         console.loudest = 0;
+      } else if (command == "running") {  // what the service says is suspended: ID [.nro]
+        std::string id;
+        arguments >> id >> console.menu.app;
+        console.menu.running = std::stoull(id, nullptr, 16);
+      } else if (command == "sleep") {
+        launcher.lock();
+        step(0.1);
+      } else if (command == "has") {
+        check(std::ifstream(rest).good(), where + "file " + rest);
       } else if (command == "foreign") {
         console.installed = xmb::home::InstallState::foreign;
       } else if (command == "fail") {

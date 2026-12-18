@@ -48,6 +48,9 @@ constexpr Field kFields[] = {
     {"game_music", &Settings::game_music, 0, 1},
     {"music_shuffle", &Settings::music_shuffle, 0, 1},
     {"music_repeat", &Settings::music_repeat, 0, 2},
+    {"music_in_games", &Settings::music_in_games, 0, 1},
+    {"homebrew_memory", &Settings::homebrew_memory, 0, 1},
+    {"lock_screen", &Settings::lock_screen, 0, 2},
     {"sort", &Settings::sort, 0, 3},
     {"game_view", &Settings::game_view, 0, 2},
     {"game_art", &Settings::game_art, 0, 1},
@@ -68,6 +71,7 @@ struct TextField {
 constexpr TextField kTextFields[] = {
     {"steamgriddb_key", &Settings::steamgriddb_key},
     {"active_user", &Settings::active_user},
+    {"homebrew_title", &Settings::homebrew_title},
     {"theme", &Settings::theme},
     {"icons", &Settings::icons},
     {"wallpaper", &Settings::wallpaper},

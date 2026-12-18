@@ -1,6 +1,7 @@
 #pragma once
 
 #include "install.hpp"
+#include "protocol.hpp"
 
 #include <cstdint>
 #include <ctime>
@@ -113,6 +114,10 @@ struct HomeMenu {
   bool first = false;         // the console has just been switched on
   std::uint64_t running = 0;  // suspended game
   std::string error;          // why the last request failed
+  std::string app;            // the suspended "game" is this .nro
+  bool locked = false;        // the console woke up in a game: lock screen first
+  bool old_service = false;   // of another version, knows less
+  home::Music music = home::Music::none;  // what the service does with ours
 };
 
 // The user closed a system window: nothing happened and nothing to report.
@@ -136,9 +141,15 @@ class Platform {
   virtual std::string launch_title(std::uint64_t id, const std::string& user) = 0;
   virtual std::string launch_homebrew(const std::string& path) = 0;
   virtual std::string run(SystemAction action, const std::string& argument) = 0;
+  // In place of the HOME menu only: with the memory of a game, in place of the
+  // installed game `host`, which is closed if it runs.
+  virtual std::string launch_homebrew_app(const std::string& path, std::uint64_t host,
+                                          const std::string& user) = 0;
   virtual const HomeMenu& home() = 0;
   virtual void resume_title() = 0;
-  virtual void close_title() = 0;
+  virtual void close_title() = 0;  // returns at once, home() tells when it is gone
+  virtual void home_options(bool lock_in_games) = 0;
+  virtual void take_music_back() = 0;  // home().music tells when
   virtual home::InstallState home_install_state() = 0;
   // Takes effect at the next start of the console.
   virtual std::string install_home_menu() = 0;

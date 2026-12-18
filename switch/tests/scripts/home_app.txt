@@ -1,0 +1,29 @@
+# Homebrew with the memory of a game, closing games, the lock screen.
+settle
+sleep
+expect locked
+shot lock
+press down
+wait 0.5
+refute locked
+press right
+settle
+press down
+settle
+expect apps:app:sdmc:/hbmenu.nro
+# with a game suspended: ask first, the safe answer is the focused one
+running 0100000000012000
+settle
+press a
+wait 0.5
+expect dialog
+shot home_app_ask
+press a
+wait 0.5
+refute dialog
+press a
+wait 0.5
+press left 2
+press a
+wait 1
+called close;app sdmc:/hbmenu.nro in 01

@@ -8,6 +8,8 @@
 // GPL-3.0, see THIRD_PARTY_NOTICES.md.
 
 #include "install.hpp"
+#include "jukebox.hpp"
+#include "log.hpp"
 #include "supervisor.hpp"
 
 #include <switch.h>
@@ -17,12 +19,15 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <sys/stat.h>
 
 extern "C" {
 u32 __nx_applet_type = AppletType_SystemApplet;
-u32 __nx_fs_num_sessions = 2;
-size_t __nx_heap_size = 16 * 1024 * 1024;
+u32 __nx_fs_num_sessions = 3;
+size_t __nx_heap_size = 32 * 1024 * 1024;  // half of it for a song with a large cover
+u64 __real_appletGetAppletResourceUserId(void);
+u64 __wrap_appletGetAppletResourceUserId(void);
 void __appInit(void);
 void __appExit(void);
 }
@@ -32,6 +37,7 @@ namespace {
 constexpr const char* kData = "sdmc:/switch/SwitchXMB/system";
 constexpr const char* kLog = "sdmc:/switch/SwitchXMB/home.log";
 constexpr const char* kStarts = "sdmc:/switch/SwitchXMB/system/starts.txt";
+constexpr const char* kMusic = "sdmc:/switch/SwitchXMB/system/music.txt";
 constexpr const char* kSelf = "sdmc:/atmosphere/contents/0100000000001000/exefs.nsp";
 
 Result g_applet = 0, g_ns = 0, g_account = 0, g_pm = 0, g_card = 0;
@@ -49,6 +55,106 @@ Result g_applet = 0, g_ns = 0, g_account = 0, g_pm = 0, g_card = 0;
   std::fputc('\n', file);
   std::fclose(file);
 }
+
+// ------------------------------------------------------------------- music
+// Sound of a program that is not in front may be muted along with its window.
+// Opened for "nobody", as background players do, it belongs to no window.
+bool g_nobody = false;
+
+class MusicOut {
+ public:
+  bool start() {
+    const std::lock_guard lock(mutex_);
+    xmb::home::Playlist list;
+    const bool found = xmb::home::load_playlist(kMusic, list);
+    std::remove(kMusic);
+    if (!found || (!running_ && !open_output())) return false;
+    write_log("music: song %d of %zu", list.at + 1, list.songs.size());
+    box_.start(std::move(list), [] {
+      (void)svcSetThreadPriority(CUR_THREAD_HANDLE, 46);  // below the rules of the menu
+    });
+    return true;
+  }
+  void hand_over() {
+    const std::lock_guard lock(mutex_);
+    if (!box_.playing()) return;
+    if (!xmb::home::save_playlist(kMusic, box_.stop())) write_log("music: could not be handed over");
+  }
+  void pause(bool on) {
+    const std::lock_guard lock(mutex_);
+    box_.pause(on);
+  }
+
+ private:
+  static constexpr std::size_t kFrames = 2048;  // 43 ms each
+  static constexpr std::size_t kBytes = kFrames * 4;
+  static constexpr std::size_t kPage = 0x1000;
+  static_assert(kBytes % kPage == 0);
+
+  bool open_output() {
+    Result result = 0;
+    for (const bool nobody : {true, false}) {
+      g_nobody = nobody;
+      result = audoutInitialize();  // opens the default device, 48 kHz stereo
+      g_nobody = false;
+      write_log("music: output%s -> 0x%x", nobody ? "" : " of this window", result);
+      if (R_SUCCEEDED(result)) break;
+    }
+    if (R_FAILED(result)) return false;
+    if (R_SUCCEEDED(result = audoutStartAudioOut()) &&
+        R_SUCCEEDED(result = threadCreate(&thread_, &MusicOut::run, this, nullptr, 0x8000, 38, -2)) &&
+        R_SUCCEEDED(result = threadStart(&thread_))) {
+      running_ = true;
+      return true;
+    }
+    write_log("music: no output, 0x%x", result);
+    audoutExit();
+    return false;
+  }
+
+  // Ends with the console: an output that plays silence costs next to nothing.
+  static void run(void* self) { static_cast<MusicOut*>(self)->play(); }
+  void play() {
+    alignas(kPage) static std::int16_t sound[4][kFrames * 2];
+    static AudioOutBuffer buffers[4];
+    for (std::size_t i = 0; i < 4; ++i) {
+      buffers[i] = {};
+      buffers[i].buffer = sound[i];
+      buffers[i].buffer_size = kBytes;
+      buffers[i].data_size = kBytes;
+      fill(buffers[i]);
+    }
+    while (true) {
+      AudioOutBuffer* done = nullptr;
+      u32 count = 0;
+      if (R_FAILED(audoutWaitPlayFinish(&done, &count, 1'000'000'000ULL)) || count == 0) {
+        svcSleepThread(50'000'000);
+        continue;
+      }
+      while (count > 0 && done != nullptr) {
+        fill(*done);
+        done = nullptr;
+        if (R_FAILED(audoutGetReleasedAudioOutBuffer(&done, &count))) break;
+      }
+    }
+  }
+  void fill(AudioOutBuffer& buffer) {
+    auto* out = static_cast<std::int16_t*>(buffer.buffer);
+    std::memset(out, 0, kBytes);
+    {
+      const std::lock_guard lock(mutex_);
+      box_.update();
+      if (box_.playing()) box_.mix(out, kFrames);
+    }
+    armDCacheFlush(out, kBytes);
+    (void)audoutAppendAudioOutBuffer(&buffer);
+  }
+
+  std::mutex mutex_;
+  xmb::home::Jukebox box_;
+  Thread thread_{};
+  bool running_ = false;
+};
 
 [[noreturn]] void wait_for_power() {
   while (true) svcSleepThread(100'000'000);
@@ -244,8 +350,10 @@ class Console final : public xmb::home::Host {
   void applet_stop() override {
     if (!open_) return;
     if (!appletHolderCheckFinished(&applet_)) {
-      const Result result = appletHolderRequestExitOrTerminate(&applet_, 5'000'000'000ULL);
-      write_log("window closed -> 0x%x", result);
+      const std::uint64_t since = now_ms();
+      const Result result = appletHolderRequestExitOrTerminate(&applet_, 2'000'000'000ULL);
+      write_log("window closed -> 0x%x in %llu ms", result,
+                static_cast<unsigned long long>(now_ms() - since));
     }
     appletHolderClose(&applet_);
     applet_ = {};
@@ -253,7 +361,22 @@ class Console final : public xmb::home::Host {
   }
 
   std::uint32_t title_start(const xmb::home::Request& request) override {
+    const std::uint32_t result = start_title(request);
+    if (result != 0) give_back();
+    return result;
+  }
+
+  std::uint32_t start_title(const xmb::home::Request& request) {
     const AccountUid user{{request.user[0], request.user[1]}};
+    const bool homebrew = request.command == xmb::home::Command::homebrew_app;
+    xmb::home::return_title(xmb::home::Places{});
+    if (homebrew) {
+      const std::string why = xmb::home::borrow_title(xmb::home::Places{}, request.title, request.text);
+      write_log("homebrew %s in place of %016llx: %s", request.text,
+                static_cast<unsigned long long>(request.title), why.empty() ? "ready" : why.c_str());
+      if (!why.empty()) return MAKERESULT(Module_Libnx, LibnxError_IoError);
+      borrowed_ = true;
+    }
     (void)nsTouchApplication(request.title);
     bool wants_user = true;
     if (const Result saves = prepare_title(request.title, user, wants_user); no_space(saves)) return saves;
@@ -286,6 +409,8 @@ class Console final : public xmb::home::Host {
     u64 process = 0;
     if (R_SUCCEEDED(pmshellGetApplicationProcessIdForShell(&process))) {
       seen_ = true;
+      // Its code is in memory by now; from here on the game is itself again.
+      if (borrowed_ && now_ms() - started_ > 5'000) give_back();
       return true;
     }
     return !seen_ && now_ms() - started_ < 10'000;
@@ -297,22 +422,36 @@ class Console final : public xmb::home::Host {
     return R_SUCCEEDED(result);
   }
 
+  void title_ask_exit() override {
+    asked_ = now_ms();
+    const Result applets = appletApplicationTerminateAllLibraryApplets(&game_);
+    const Result result = appletApplicationRequestExit(&game_);
+    write_log("asked the game to close -> 0x%x, its windows 0x%x", result, applets);
+  }
+  void title_kill() override { write_log("game ended by force -> 0x%x", appletApplicationTerminate(&game_)); }
+
   void title_stop() override {
     if (title_running()) {
-      (void)appletApplicationTerminateAllLibraryApplets(&game_);
-      (void)appletApplicationRequestExit(&game_);
-      if (!wait_for_end(15'000)) {
-        write_log("the game ignored the request to close");
-        (void)appletApplicationTerminate(&game_);
+      if (asked_ == 0) title_ask_exit();
+      if (!wait_for_end(6'000)) {
+        title_kill();
         (void)wait_for_end(3'000);
       }
     }
+    if (asked_ != 0) write_log("closing took %llu ms", static_cast<unsigned long long>(now_ms() - asked_));
+    asked_ = 0;
+    give_back();
     appletApplicationClose(&game_);
     game_ = {};
     (void)appletRequestToGetForeground();
   }
 
   void home_front() override { (void)appletRequestToGetForeground(); }
+
+  bool music_start() override { return music_.start(); }
+  void music_hand_over() override { music_.hand_over(); }
+  void music_pause(bool on) override { music_.pause(on); }
+
   void sleep() override { write_log("sleep -> 0x%x", appletStartSleepSequence(true)); }
   void power(bool reboot) override { change_power(reboot); }
 
@@ -333,6 +472,11 @@ class Console final : public xmb::home::Host {
   bool restore() override { return standard_menu_back(); }
 
  private:
+  void give_back() {
+    if (borrowed_) xmb::home::return_title(xmb::home::Places{});
+    borrowed_ = false;
+  }
+
   bool wait_for_end(std::uint32_t ms) {
     const std::uint64_t until = now_ms() + ms;
     while (title_running()) {
@@ -411,10 +555,27 @@ class Console final : public xmb::home::Host {
   bool open_ = false;
   AppletApplication game_{};
   bool seen_ = false;
+  bool borrowed_ = false;  // homebrew runs in place of a game
+  std::uint64_t asked_ = 0;
+  MusicOut music_;
   std::uint64_t started_ = 0;
 };
 
 }  // namespace
+
+u64 __wrap_appletGetAppletResourceUserId(void) {
+  return g_nobody ? 0 : __real_appletGetAppletResourceUserId();
+}
+
+// The player says what it plays and what it cannot.
+void log_line(const char* format, ...) {
+  char text[512];
+  va_list args;
+  va_start(args, format);
+  std::vsnprintf(text, sizeof(text), format, args);
+  va_end(args);
+  write_log("%s", text);
+}
 
 // The card comes first: without it there is no log and no way back.
 void __appInit(void) {
@@ -458,6 +619,8 @@ int main() {
     change_power(true);
     diagAbortWithResult(R_FAILED(g_applet) ? g_applet : g_ns);
   }
+  xmb::home::return_title(xmb::home::Places{});  // left over from a power cut
+  std::remove(kMusic);
   // Without this call the windows opened below stay invisible.
   write_log("idle policy -> 0x%x", appletLoadAndApplyIdlePolicySettings());
 

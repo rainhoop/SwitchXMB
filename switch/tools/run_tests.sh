@@ -101,6 +101,9 @@ run console-720 console 1280 720
 XMB_WITH_MEDIA=1 run artwork-720 artwork 1280 720
 run home-720 home 1280 720
 run home-menu-720 home_menu 1280 720 --home 0100000000012000
+XMB_WITH_MEDIA=1 run home-music-720 home_music 1280 720 --home music
+run home-app-720 home_app 1280 720 --home 1
+run home-old-720 home_old 1280 720 --home old
 run empty-720 empty 1280 720 --titles 0 --applet 1
 
 printf '\nRESULT: %s (%d checks, %d failed)\n' \

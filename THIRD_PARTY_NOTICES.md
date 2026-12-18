@@ -24,7 +24,8 @@ are derived from the sources below; each keeps its own license.
   Changed to open SwitchXMB and to end the process when an app closes.
 - `home_main.cpp` — written for this project. The order of system calls a HOME
   menu has to make follows sSystem of sLaunch
-  (https://github.com/SKY1XS/slaunch-xmb-remastered), GPL-3.0.
+  (https://github.com/SKY1XS/slaunch-xmb-remastered), GPL-3.0. So does the idea of
+  running homebrew in the place of an installed game to give it full memory.
 
 ## Linked libraries
 

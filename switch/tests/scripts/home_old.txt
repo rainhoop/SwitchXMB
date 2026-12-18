@@ -1,0 +1,10 @@
+# The service on the card is from the previous version.
+settle
+wait 1
+expect dialog
+shot home_old
+press left
+press a
+settle
+called install home;
+expect dialog

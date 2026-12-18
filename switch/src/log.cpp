@@ -16,6 +16,8 @@ namespace {
 
 constexpr const char* kLogDir = xmb::kDataDir;
 constexpr const char* kLogPath = XMB_DATA_DIR "/log.txt";
+// The run before this one: the log that tells why it ended.
+constexpr const char* kLastPath = XMB_DATA_DIR "/log-before.txt";
 
 FILE* g_log = nullptr;
 std::mutex g_log_mutex;  // loader threads log too
@@ -26,6 +28,8 @@ bool g_atexit_registered = false;
 void open_log() {
   mkdir("sdmc:/switch", 0777);
   mkdir(kLogDir, 0777);
+  std::remove(kLastPath);
+  std::rename(kLogPath, kLastPath);
   g_log = std::fopen(kLogPath, "w");
   if (!g_atexit_registered) {
     // Registered once: a second open_log() would otherwise queue a second

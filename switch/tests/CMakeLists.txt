@@ -56,6 +56,7 @@ target_include_directories(launcher_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff")
 
 add_executable(home_tests home_tests.cpp "${XMB_ROOT}/home/supervisor.cpp" "${XMB_ROOT}/home/install.cpp")
+target_compile_definitions(home_tests PRIVATE XMB_VERSION="${XMB_VERSION}")
 target_compile_options(home_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(home_tests PRIVATE "${XMB_ROOT}/home")
 
@@ -70,7 +71,7 @@ target_include_directories(video_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")
 target_link_libraries(video_tests PRIVATE PkgConfig::FFMPEG Threads::Threads)
 
 add_executable(music_tests music_tests.cpp "${XMB_SRC}/launcher/audio.cpp" "${XMB_SRC}/launcher/music.cpp"
-  "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/log.cpp")
+  "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/log.cpp" "${XMB_ROOT}/home/jukebox.cpp")
 target_compile_options(music_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(music_tests PRIVATE XMB_HEADLESS=1)
 target_include_directories(music_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")

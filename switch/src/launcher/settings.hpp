@@ -36,6 +36,7 @@ struct Settings {
   int game_music = 1;
   int music_shuffle = 0;
   int music_repeat = 0;    // 0 off, 1 the queue, 2 one song
+  int music_in_games = 1;  // goes on in a game, in place of the HOME menu only
   // Games
   int sort = 0;            // 0 recent, 1 name, 2 play time, 3 publisher
   int game_view = 1;       // "All games": 0 list, 1 grid, 2 cover flow
@@ -45,6 +46,10 @@ struct Settings {
   int video_sound = 2;     // 0..3
   int big_cover = 1;       // large cover of the focused game on the right
   int auto_art = 1;        // 0 never, 1 SteamGridDB, 2 all sources
+  // In place of the HOME menu
+  int homebrew_memory = 1; // 1 the memory of a game, 0 of a system window
+  int lock_screen = 1;     // after sleep: 0 off, 1 over the menu, 2 over games too
+  std::string homebrew_title;  // the game homebrew runs in place of, "" = choose
   // Optional columns
   int show_photo = 1;
   int show_music = 1;

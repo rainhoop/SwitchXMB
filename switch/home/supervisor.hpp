@@ -3,6 +3,7 @@
 #include "protocol.hpp"
 
 #include <cstdint>
+#include <string>
 
 // Decides what is on the screen while SwitchXMB replaces the HOME menu: the
 // menu, a system window, a homebrew app or a game. Knows nothing about libnx,
@@ -30,8 +31,15 @@ class Host {
   virtual std::uint32_t title_start(const Request& request) = 0;  // 0 = started
   virtual bool title_running() = 0;
   virtual bool title_front() = 0;
-  virtual void title_stop() = 0;   // closes it if needed and forgets it
+  virtual void title_stop() = 0;   // closes it if needed (waits) and forgets it
+  virtual void title_ask_exit() = 0;  // these two return at once
+  virtual void title_kill() = 0;
   virtual void home_front() = 0;
+
+  // The music of the menu while the menu is not there.
+  virtual bool music_start() = 0;     // if the menu left some
+  virtual void music_hand_over() = 0;  // stop and write down where
+  virtual void music_pause(bool on) = 0;
 
   virtual void sleep() = 0;
   virtual void power(bool reboot) = 0;
@@ -61,6 +69,7 @@ class Supervisor {
   void start_menu();
   void menu_missed(const char* why);
   void give_up(const char* why);
+  void forget_title();
   Status status() const;
 
   Host& host_;
@@ -68,6 +77,13 @@ class Supervisor {
   Request pending_{};
   std::uint64_t title_ = 0;
   std::uint32_t error_ = 0;
+  std::string app_;                  // .nro that runs as a game, "" = a real game
+  int closing_ = 0;                  // 1 asked to exit, 2 killed
+  std::uint64_t closing_since_ = 0;
+  bool lock_in_games_ = false;
+  bool locked_ = false;
+  Music music_ = Music::none;
+  std::uint64_t music_at_ = 0;       // homebrew in the menu's place: start a little later
   bool first_ = true;
   bool ready_ = false;
   int misses_ = 0;

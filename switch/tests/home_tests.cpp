@@ -64,7 +64,8 @@ struct World final : Host {
     calls += applet ? "close window;" : "";
     applet = false;
   }
-  std::uint32_t title_start(const Request&) override {
+  std::uint32_t title_start(const Request& request) override {
+    started = request;
     calls += "start;";
     title = title_error == 0;
     return title_error;
@@ -78,6 +79,24 @@ struct World final : Host {
     calls += title ? "stop game;" : "forget game;";
     title = false;
   }
+  bool stubborn = false, music_left = false;
+  Request started;
+  void title_ask_exit() override {
+    calls += "ask;";
+    if (!stubborn) title = false;
+  }
+  void title_kill() override {
+    calls += "kill;";
+    title = false;
+  }
+  bool music_start() override {
+    if (!std::exchange(music_left, false)) return false;
+    calls += "music;";
+    return true;
+  }
+  void music_hand_over() override { calls += "hand over;"; }
+  void music_pause(bool on) override { muted = on; }
+  bool muted = false;
   void home_front() override { calls += "home;"; }
   void sleep() override { calls += "sleep;"; }
   void power(bool reboot) override { calls += reboot ? "reboot;" : "off;"; }
@@ -133,6 +152,106 @@ struct Run {
     steps();
   }
 };
+
+void later_tests() {
+  {
+    Run r;
+    r.up();
+    r.game();
+    r.to_menu();
+    r.world.say(Command::ready);
+    r.steps();
+    r.world.took();
+    r.world.stubborn = true;
+    r.world.say(Command::close_title);
+    r.world.say(Command::close_title);
+    r.steps(5);
+    check(r.world.took() == "ask;" && r.home.screen() == Run::Screen::menu, "a game that takes its time does not hold up the menu");
+    r.world.events.push_back(Event::home);
+    r.steps();
+    check(r.world.took().empty(), "HOME does not return to a game that is closing");
+    r.world.clock += 6'100;
+    r.steps(2);
+    check(r.world.took() == "kill;forget game;tell;" && r.world.seen.title == 0, "in the end it is closed by force");
+  }
+  {
+    Run r;
+    r.up();
+    Request app;
+    app.command = Command::homebrew_app;
+    app.title = 5;
+    std::strcpy(app.text, "sdmc:/switch/tool.nro");
+    r.world.said.push_back(app);
+    r.steps();
+    r.world.applet = false;
+    r.steps();
+    check(r.world.took() == "start;" && std::string(r.world.started.text) == app.text, "homebrew starts as a game");
+    r.world.clock += 5000;
+    r.to_menu();
+    check(r.world.seen.title == 5 && std::string(r.world.seen.app) == app.text, "and the menu knows what is suspended");
+    r.world.say(Command::ready);
+    r.steps();
+    r.world.took();
+    r.ask(Command::launch, 5);
+    check(r.world.took() == "stop game;start;", "the game it borrowed starts as itself");
+    r.world.clock += 5000;
+    r.to_menu();
+    check(std::string(r.world.seen.app).empty() && r.world.seen.title == 5, "and is a game again");
+  }
+  {
+    Run r;
+    r.up();
+    r.world.music_left = true;
+    r.game();
+    r.to_menu();
+    r.world.took();
+    check(r.world.seen.music == Music::playing, "music goes on in the game and the menu hears of it");
+    r.world.say(Command::ready);
+    r.world.say(Command::music_back);
+    r.steps();
+    check(r.world.took() == "hand over;tell;" && r.world.seen.music == Music::handed_over, "the menu takes it back");
+    r.world.music_left = true;
+    r.world.events.push_back(Event::home);
+    r.steps();
+    check(r.world.took() == "close window;music;game;", "HOME leaves the music to the service again");
+    r.world.events.push_back(Event::sleep);
+    r.steps();
+    const bool quiet = r.world.muted;
+    r.world.events.push_back(Event::awake);
+    r.steps();
+    check(quiet && !r.world.muted, "silent while the console sleeps");
+  }
+  {
+    Run r;
+    r.up();
+    r.world.music_left = true;
+    r.world.say(Command::homebrew);
+    r.steps(5);
+    check(r.world.took().empty(), "the player of the menu fades out first");
+    r.steps(60);
+    check(r.world.took() == "music;", "then the service plays during homebrew");
+    r.world.events.push_back(Event::sleep);
+    r.steps();
+    check(r.world.took() == "sleep;", "homebrew gets no messages meant for the menu");
+  }
+  {
+    Run r;
+    r.home.boot();
+    r.world.say(Command::ready, kLockInGames);
+    r.steps();
+    r.game();
+    r.world.events.push_back(Event::sleep);
+    r.world.events.push_back(Event::awake);
+    r.steps();
+    check(r.world.took() == "sleep;home;menu;" && r.world.seen.locked == 1 && r.world.seen.title == 5, "the lock screen comes before the game");
+    r.world.say(Command::ready, kLockInGames);
+    r.ask(Command::resume);
+    check(r.world.took() == "game;" && r.home.screen() == Run::Screen::title, "and then the game");
+    r.world.clock += 3000;
+    r.to_menu();
+    check(r.world.seen.locked == 0, "an ordinary visit to the menu is not locked");
+  }
+}
 
 void supervisor_tests() {
   {
@@ -201,8 +320,8 @@ void supervisor_tests() {
     r.to_menu();
     r.world.took();
     r.world.say(Command::close_title);
-    r.steps();
-    check(r.world.took() == "stop game;tell;" && r.world.seen.title == 0 && r.home.screen() == Run::Screen::menu, "closing the game keeps the menu open");
+    r.steps(2);
+    check(r.world.took() == "ask;forget game;tell;" && r.world.seen.title == 0 && r.home.screen() == Run::Screen::menu, "closing the game keeps the menu open");
     r.world.say(Command::ready);
     r.game(7);
     r.to_menu();
@@ -237,7 +356,8 @@ void supervisor_tests() {
     r.steps(200);
     r.world.clock += 100'000;
     r.steps();
-    check(r.world.took().empty() && r.home.screen() == Run::Screen::menu, "homebrew runs in the menu's place undisturbed");
+    r.world.took();
+    check(r.home.screen() == Run::Screen::menu, "homebrew runs in the menu's place undisturbed");
     r.world.events.push_back(Event::home);
     r.steps();
     check(r.world.took() == "close window;menu;", "HOME leaves homebrew");
@@ -347,6 +467,7 @@ void install_tests(const fs::path& root) {
   const std::string menu = (root / "switch/SwitchXMB.nro").string();
   write(root / "package/home.nsp", std::string(300'000, 'h') + "1");
   write(root / "package/loader.nsp", "loader 1");
+  write(root / "package/homebrew.nsp", "homebrew 1");
   write(menu, "nro");
   check(install_state(places) == InstallState::unsupported, "no Atmosphère, nothing to offer");
   check(!install(places, menu).empty() && !fs::exists(root / "atmosphere"), "and nothing is written");
@@ -364,6 +485,21 @@ void install_tests(const fs::path& root) {
   check(install_state(places) == InstallState::outdated, "another version is noticed");
   check(install(places, menu).empty() && read(home) == "home 2" && install_state(places) == InstallState::installed, "and replaced");
   check(!fs::exists(home.string() + ".before-switchxmb"), "our own old file is not kept as a stranger's");
+
+  const fs::path game = root / "atmosphere/contents/010000000000ABCD";
+  const fs::path start = root / "switch/SwitchXMB/system/start.txt";
+  check(borrow_title(places, 0x010000000000ABCD, "sdmc:/tool.nro").empty() && read(game / "exefs.nsp") == "homebrew 1" && read(start) == "sdmc:/tool.nro\n", "homebrew borrows a game");
+  return_title(places);
+  check(!fs::exists(game), "and gives it back");
+  return_title(places);
+  write(game / "romfs/mod.bin", "mod");
+  check(borrow_title(places, 0x010000000000ABCD, "sdmc:/a.nro").empty() && borrow_title(places, 0x010000000000ABC0, "sdmc:/b.nro").empty() && !fs::exists(game / "exefs.nsp") && read(game / "romfs/mod.bin") == "mod", "one game at a time, its mods stay");
+  return_title(places);
+  write(game / "exefs.nsp", "mod");
+  check(!borrow_title(places, 0x010000000000ABCD, "sdmc:/a.nro").empty() && read(game / "exefs.nsp") == "mod", "a game with a code mod is refused");
+  return_title(places);
+  check(read(game / "exefs.nsp") == "mod", "and its mod is not removed");
+  write(game / "exefs.nsp", "mod");
 
   check(uninstall(places).empty() && !fs::exists(home) && !fs::exists(loader), "uninstalls both");
   check(!fs::exists(home.parent_path()) && install_state(places) == InstallState::absent, "and the empty folder");
@@ -395,6 +531,7 @@ void install_tests(const fs::path& root) {
 
 int main(int argc, char** argv) {
   supervisor_tests();
+  later_tests();
   install_tests(argc > 1 ? argv[1] : "home-card");
   return failures == 0 ? 0 : 1;
 }
