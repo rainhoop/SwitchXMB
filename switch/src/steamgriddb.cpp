@@ -30,9 +30,9 @@ namespace openxmb::switch_port {
 namespace {
 
 constexpr const char* kApiBase = "https://www.steamgriddb.com/api/v2";
-constexpr const char* kBaseDir = "sdmc:/switch/OpenXMB";
-constexpr const char* kCacheDir = "sdmc:/switch/OpenXMB/cache";
-constexpr const char* kArtDir = "sdmc:/switch/OpenXMB/cache/steamgriddb";
+constexpr const char* kBaseDir = "sdmc:/switch/SwitchXMB";
+constexpr const char* kCacheDir = "sdmc:/switch/SwitchXMB/cache";
+constexpr const char* kArtDir = "sdmc:/switch/SwitchXMB/cache/steamgriddb";
 constexpr std::size_t kMaxJsonBytes = 4U * 1024U * 1024U;
 constexpr std::size_t kMaxImageBytes = 24U * 1024U * 1024U;
 constexpr std::size_t kAttemptedCapacity = 256;

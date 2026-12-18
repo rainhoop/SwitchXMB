@@ -1,0 +1,41 @@
+# The main path through the launcher, with a picture of every screen.
+wait 0.3
+wait 1.5
+shot boot
+press a
+settle
+expect game:0100
+shot game
+press down 3
+settle
+shot game_scrolled
+press right
+settle
+expect apps
+shot apps
+press left
+press left
+settle
+expect settings
+shot settings
+press a
+settle
+expect settings/theme:color
+shot theme
+press a
+wait 0.6
+expect panel=
+shot theme_colors
+press down 4
+wait 1.5
+shot theme_preview
+press b
+refute panel=
+press b
+wait 0.1
+shot transition
+settle
+press left
+settle
+expect users:power
+shot users

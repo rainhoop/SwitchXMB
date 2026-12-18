@@ -26,14 +26,6 @@ std::uint32_t be32(std::span<const std::uint8_t> d, std::size_t o) {
          static_cast<std::uint32_t>(d[o + 3]);
 }
 
-std::uint32_t be16(std::span<const std::uint8_t> d, std::size_t o) {
-  if (o + 2 > d.size()) {
-    throw format_error("CgBinary: read past end of data");
-  }
-  return (static_cast<std::uint32_t>(d[o]) << 8) |
-         static_cast<std::uint32_t>(d[o + 1]);
-}
-
 // Fragment program microcode words are stored with their 16-bit halves swapped.
 std::uint32_t fpword(std::span<const std::uint8_t> uc, std::size_t o) {
   const std::uint32_t v = be32(uc, o);
@@ -795,8 +787,6 @@ std::string cond_test(int code, const std::string& v) {
   }
   return v + ops[static_cast<std::size_t>(code)];
 }
-
-const char* swz_char(int i) { return &c_swz[i]; }
 
 bool contains(const std::string& s, char c) {
   return s.find(c) != std::string::npos;

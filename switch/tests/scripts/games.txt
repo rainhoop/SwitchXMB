@@ -1,0 +1,104 @@
+# Options, folders, hiding, views, information and errors.
+press a
+settle
+press x
+wait 0.6
+expect panel=Запустить
+shot options
+press down 2
+press a
+wait 0.5
+expect panel=Новая папка
+type Любимые
+press a
+settle
+# The game moved into the folder; the cursor stays in the Game column.
+press up 12
+settle
+expect game:all
+press down
+settle
+expect game:folder:Любимые
+shot folder_row
+press a
+settle
+expect game/folder:Любимые:0100
+shot grid_one
+press b
+settle
+press up
+press a
+settle
+expect game/all:0100
+press right
+press down
+settle
+shot grid
+press x
+wait 0.6
+press down
+press a
+settle
+shot grid_pinned
+press b
+settle
+# cover flow through the options of "All games"
+press x
+wait 0.4
+press a
+wait 0.4
+press down
+press a
+settle
+press a
+settle
+press right 4
+settle
+shot cover
+press b
+settle
+press down 2
+settle
+press minus
+wait 0.6
+expect dialog
+shot info
+press b
+wait 0.4
+refute dialog
+# hide
+press x
+wait 0.4
+press down 4
+expect panel=Скрыть
+press a
+wait 0.8
+shot notice
+# launching
+fail 2155-8007
+press a
+wait 1.5
+expect dialog
+shot error
+press a
+wait 0.6
+refute dialog
+fail -
+hold down 60
+settle
+shot far_down
+hold up 80
+settle
+expect game:all
+press down 3
+settle
+press y
+wait 0.4
+expect panel=По последнему запуску
+press b
+wait 0.3
+press a
+wait 1.2
+called launch 0100
+wait 5
+exit

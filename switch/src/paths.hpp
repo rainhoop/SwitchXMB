@@ -1,0 +1,19 @@
+#pragma once
+
+// Every user file of the launcher lives in one folder on the SD card.
+// `kLegacyDir` is the folder older builds used; config.txt, library.txt and
+// lines.qrc are copied from it once (see migrate_legacy_data()).
+#define XMB_DATA_DIR "sdmc:/switch/SwitchXMB"
+
+namespace xmb {
+inline constexpr const char* kDataDir = XMB_DATA_DIR;
+inline constexpr const char* kLegacyDir = "sdmc:/switch/OpenXMB";
+inline constexpr const char* kIconCacheDir = XMB_DATA_DIR "/cache/icons";
+inline constexpr const char* kNroCacheDir = XMB_DATA_DIR "/cache/nro";
+inline constexpr const char* kUserCacheDir = XMB_DATA_DIR "/cache/users";
+inline constexpr const char* kArtCacheDir = XMB_DATA_DIR "/cache/steamgriddb";
+inline constexpr const char* kTitleDir = XMB_DATA_DIR "/titles";
+inline constexpr const char* kMusicDir = XMB_DATA_DIR "/music";
+inline constexpr const char* kContentDir = XMB_DATA_DIR "/content";
+inline constexpr const char* kLinesPath = XMB_DATA_DIR "/lines.qrc";
+}  // namespace xmb

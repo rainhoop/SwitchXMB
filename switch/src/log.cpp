@@ -1,17 +1,21 @@
 #include "log.hpp"
 
+#include "paths.hpp"
+
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
 
-constexpr const char* kLogDir = "sdmc:/switch/OpenXMB";
-constexpr const char* kLogPath = "sdmc:/switch/OpenXMB/log.txt";
+constexpr const char* kLogDir = xmb::kDataDir;
+constexpr const char* kLogPath = XMB_DATA_DIR "/log.txt";
 
 FILE* g_log = nullptr;
+std::mutex g_log_mutex;  // loader threads log too
 bool g_atexit_registered = false;
 
 }  // namespace
@@ -54,6 +58,7 @@ void log_line(const char* format, ...) {
   std::vsnprintf(buffer, sizeof(buffer), format, args);
   va_end(args);
 
+  const std::lock_guard lock(g_log_mutex);
   std::fputs(buffer, stdout);
   std::fputc('\n', stdout);
   std::fflush(stdout);

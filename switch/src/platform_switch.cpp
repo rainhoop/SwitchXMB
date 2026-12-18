@@ -1,0 +1,734 @@
+// libnx implementation of xmb::Platform.
+//
+// Services are opened once and stay open; every call logs its result code, so
+// a log.txt from a console shows exactly which request was refused.
+
+#include "platform_switch.hpp"
+
+#include "log.hpp"
+#include "paths.hpp"
+#include "steamgriddb.hpp"
+
+extern "C" {
+#include "puff.h"
+}
+
+#include <SDL2/SDL_mixer.h>
+#include <switch.h>
+
+#include <dirent.h>
+#include <strings.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace xmb {
+namespace {
+
+// "2155-8007": the form Nintendo uses on its error screens.
+std::string error_code(Result result) {
+  char text[16];
+  std::snprintf(text, sizeof(text), "%04d-%04d", 2000 + static_cast<int>(R_MODULE(result)),
+                static_cast<int>(R_DESCRIPTION(result)));
+  return text;
+}
+
+std::string report(const char* what, Result result) {
+  log_line("[xmb] %s -> 0x%08x", what, result);
+  return R_SUCCEEDED(result) ? std::string{} : error_code(result);
+}
+
+template <std::size_t N>
+std::string fixed_string(const char (&text)[N]) {
+  return std::string(text, std::find(text, text + N, '\0'));
+}
+
+// Names go into one-line files and one-line labels.
+std::string one_line(std::string text) {
+  for (char& c : text) {
+    if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+  }
+  while (!text.empty() && text.back() == ' ') text.pop_back();
+  return text;
+}
+
+bool file_exists(const std::string& path) {
+  struct stat info{};
+  return stat(path.c_str(), &info) == 0 && info.st_size > 0;
+}
+
+bool write_file(const std::string& path, const void* data, std::size_t size) {
+  std::FILE* file = std::fopen(path.c_str(), "wb");
+  if (file == nullptr) return false;
+  const bool ok = std::fwrite(data, 1, size, file) == size;
+  return std::fclose(file) == 0 && ok;
+}
+
+std::string hex16(std::uint64_t value) {
+  char text[20];
+  std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(value));
+  return text;
+}
+
+std::string uid_text(const AccountUid& uid) { return hex16(uid.uid[1]) + hex16(uid.uid[0]); }
+
+AccountUid uid_value(const std::string& text) {
+  AccountUid uid{};
+  if (text.size() == 32) {
+    uid.uid[1] = std::strtoull(text.substr(0, 16).c_str(), nullptr, 16);
+    uid.uid[0] = std::strtoull(text.substr(16).c_str(), nullptr, 16);
+  }
+  return uid;
+}
+
+// Games built for firmware 21+ may store their names deflated. Older libnx
+// headers do not describe the format, so the result is checked and a title
+// that does not decode keeps its ID as the name.
+bool inflate_names(const NacpStruct& nacp, std::vector<NacpLanguageEntry>& out) {
+  const auto* raw = reinterpret_cast<const unsigned char*>(&nacp);
+  if (raw[0x3215] != 1) return false;
+  unsigned long packed = static_cast<unsigned long>(raw[0]) | static_cast<unsigned long>(raw[1]) << 8;
+  if (packed == 0 || packed > 0x2FFE) return false;
+  out.assign(32, NacpLanguageEntry{});
+  unsigned long size = out.size() * sizeof(NacpLanguageEntry);
+  return puff(reinterpret_cast<unsigned char*>(out.data()), &size, raw + 2, &packed) == 0 &&
+         size >= sizeof(NacpLanguageEntry);
+}
+
+class SwitchPlatform final : public Platform {
+ public:
+  explicit SwitchPlatform(const char* self) : self_(self != nullptr ? self : "") {
+    service("ns", nsInitialize(), ns_);
+    service("account", accountInitialize(AccountServiceType_System), account_);
+    if (!account_) service("account (app)", accountInitialize(AccountServiceType_Application), account_);
+    service("pdm:qry", pdmqryInitialize(), pdm_);
+    service("psm", psmInitialize(), psm_);
+    service("nifm", nifmInitialize(NifmServiceType_User), nifm_);
+    service("set:sys", setsysInitialize(), setsys_);
+    service("lbl", lblInitialize(), lbl_);
+    if (R_SUCCEEDED(setInitialize())) {
+      u64 code = 0;
+      if (R_SUCCEEDED(setGetSystemLanguage(&code)) &&
+          R_SUCCEEDED(setMakeLanguage(code, &language_))) {
+        russian_ = language_ == SetLanguage_RU;
+      }
+      setExit();
+    }
+    for (const char* folder :
+         {"sdmc:/switch", kDataDir, XMB_DATA_DIR "/cache", kIconCacheDir, kNroCacheDir,
+          kUserCacheDir, kArtCacheDir, kTitleDir, kMusicDir, kContentDir}) {
+      mkdir(folder, 0777);
+    }
+    open_audio();
+    const AppletType type = appletGetAppletType();
+    application_ = type == AppletType_Application || type == AppletType_SystemApplication;
+    log_line("[xmb] applet type %d, next load %s", static_cast<int>(type),
+             envHasNextLoad() ? "yes" : "no");
+  }
+
+  ~SwitchPlatform() override {
+    openxmb::switch_port::steamgriddb_shutdown();
+    music_stop();
+    for (Mix_Chunk* chunk : chunks_) {
+      if (chunk != nullptr) Mix_FreeChunk(chunk);
+    }
+    if (audio_) Mix_CloseAudio();
+    Mix_Quit();
+    if (lbl_) lblExit();
+    if (setsys_) setsysExit();
+    if (nifm_) nifmExit();
+    if (psm_) psmExit();
+    if (pdm_) pdmqryExit();
+    if (account_) accountExit();
+    if (ns_) nsExit();
+  }
+
+  // New threads start on the core of the frame loop. Decoding pictures there
+  // would cost frames, so workers move to another core the system allows.
+  void prepare_worker() override {
+    u64 allowed = 0;
+    if (R_FAILED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) return;
+    const u32 others = static_cast<u32>(allowed) & ~(1U << main_core_);
+    if (others == 0) return;
+    svcSetThreadCoreMask(CUR_THREAD_HANDLE, __builtin_ctz(others), others);
+  }
+
+  // ---------------------------------------------------------------- lists
+  std::vector<TitleInfo> load_titles(const std::string& user) override {
+    std::vector<TitleInfo> out;
+    if (!ns_) return out;
+    const u64 started = armGetSystemTick();
+    std::map<std::uint64_t, Known> known = load_title_cache();
+    const std::size_t before = known.size();
+    bool changed = false;
+
+    auto control = std::make_unique<NsApplicationControlData>();
+    std::vector<NsApplicationRecord> records(64);
+    std::vector<NsApplicationRecord> all;
+    for (s32 offset = 0;;) {
+      s32 count = 0;
+      const Result result = nsListApplicationRecord(
+          records.data(), static_cast<s32>(records.size()), offset, &count);
+      if (R_FAILED(result)) {
+        log_line("[xmb] nsListApplicationRecord(%d) -> 0x%08x", offset, result);
+        break;
+      }
+      if (count <= 0) break;
+      all.insert(all.end(), records.begin(), records.begin() + count);
+      offset += count;
+    }
+
+    const AccountUid uid = uid_value(user);
+    for (const NsApplicationRecord& record : all) {
+      if (record.application_id == 0) continue;
+      TitleInfo title;
+      title.id = record.application_id;
+      const auto found = known.find(title.id);
+      const std::string icon = std::string(kIconCacheDir) + "/" + hex16(title.id) + ".jpg";
+      if (found != known.end() && found->second.updated == record.last_updated) {
+        title.name = found->second.name;
+        title.author = found->second.author;
+        title.version = found->second.version;
+        if (file_exists(icon)) title.icon = icon;
+      } else {
+        read_control(title, icon, *control);
+        if (!title.name.empty()) {
+          known[title.id] = {record.last_updated, title.name, title.author, title.version};
+          changed = true;
+        }
+      }
+      if (title.name.empty()) title.name = "ID " + hex16(title.id);
+      if (pdm_) {
+        PdmPlayStatistics stats{};
+        const Result result =
+            accountUidIsValid(&uid)
+                ? pdmqryQueryPlayStatisticsByApplicationIdAndUserAccountId(title.id, uid, false, &stats)
+                : pdmqryQueryPlayStatisticsByApplicationId(title.id, false, &stats);
+        if (R_SUCCEEDED(result)) {
+          title.play_seconds = stats.playtime / 1000000000ULL;
+          title.last_played = stats.last_timestamp_user;
+          title.launches = stats.total_launches;
+        }
+      }
+      out.push_back(std::move(title));
+    }
+    if (changed) save_title_cache(known);
+    log_line("[xmb] %zu titles (%zu known before) in %llu ms", out.size(), before,
+             static_cast<unsigned long long>(armTicksToNs(armGetSystemTick() - started) / 1000000));
+    return out;
+  }
+
+  std::vector<UserInfo> load_users() override {
+    std::vector<UserInfo> out;
+    if (!account_) return out;
+    std::array<AccountUid, ACC_USER_LIST_SIZE> list{};
+    s32 count = 0;
+    const Result result = accountListAllUsers(list.data(), ACC_USER_LIST_SIZE, &count);
+    if (R_FAILED(result)) {
+      log_line("[xmb] accountListAllUsers -> 0x%08x", result);
+      return out;
+    }
+    for (s32 i = 0; i < count; ++i) {
+      const AccountUid uid = list[static_cast<std::size_t>(i)];
+      AccountProfile profile{};
+      if (!accountUidIsValid(&uid) || R_FAILED(accountGetProfile(&profile, uid))) continue;
+      AccountUserData data{};
+      AccountProfileBase base{};
+      UserInfo user;
+      user.id = uid_text(uid);
+      if (R_SUCCEEDED(accountProfileGet(&profile, &data, &base))) {
+        user.name = one_line(fixed_string(base.nickname));
+        // The edit time is part of the name: a new avatar gets a new file.
+        const std::string path = std::string(kUserCacheDir) + "/" + user.id + "_" +
+                                 std::to_string(base.lastEditTimestamp) + ".jpg";
+        u32 size = 0;
+        if (file_exists(path)) {
+          user.avatar = path;
+        } else if (R_SUCCEEDED(accountProfileGetImageSize(&profile, &size)) && size > 0) {
+          std::vector<u8> image(size);
+          if (R_SUCCEEDED(accountProfileLoadImage(&profile, image.data(), image.size(), &size)) &&
+              write_file(path, image.data(), std::min<std::size_t>(size, image.size()))) {
+            user.avatar = path;
+          }
+        }
+        out.push_back(std::move(user));
+      }
+      accountProfileClose(&profile);
+    }
+    return out;
+  }
+
+  std::vector<HomebrewInfo> load_homebrew() override {
+    std::vector<std::string> files;
+    if (file_exists("sdmc:/hbmenu.nro")) files.push_back("sdmc:/hbmenu.nro");
+    collect_nro("sdmc:/switch", 1, files);
+    std::vector<HomebrewInfo> out;
+    for (const std::string& path : files) {
+      if (same_file(path, self_)) continue;
+      HomebrewInfo app;
+      if (read_nro(path, app)) out.push_back(std::move(app));
+      if (out.size() >= 300) break;
+    }
+    std::sort(out.begin(), out.end(), [](const HomebrewInfo& a, const HomebrewInfo& b) {
+      return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
+    });
+    log_line("[xmb] %zu homebrew apps", out.size());
+    return out;
+  }
+
+  // -------------------------------------------------------------- actions
+  std::string launch_title(std::uint64_t id) override {
+    log_line("[xmb] launching %016llx", static_cast<unsigned long long>(id));
+    return report("appletRequestLaunchApplication", appletRequestLaunchApplication(id, nullptr));
+  }
+
+  std::string launch_homebrew(const std::string& path) override {
+    if (!envHasNextLoad()) {
+      log_line("[xmb] this loader cannot chain-load another .nro");
+      return russian_ ? "Этот загрузчик не умеет запускать другие .nro."
+                      : "This loader cannot start another .nro.";
+    }
+    return report("envSetNextLoad", envSetNextLoad(path.c_str(), ("\"" + path + "\"").c_str()));
+  }
+
+  std::string run(SystemAction action, const std::string& argument) override {
+    switch (action) {
+      case SystemAction::shutdown:
+        return power("shutdown", application_ ? appletRequestToShutdown() : appletStartShutdownSequence(), false);
+      case SystemAction::reboot:
+        return power("reboot", application_ ? appletRequestToReboot() : appletStartRebootSequence(), true);
+      case SystemAction::sleep:
+        return report("sleep", appletStartSleepSequence(true));
+      case SystemAction::album:
+        return report("album", albumLaShowAllAlbumFiles());
+      case SystemAction::controllers: {
+        HidLaControllerSupportArg options;
+        hidLaCreateControllerSupportArg(&options);
+        const Result result = hidLaShowControllerSupport(nullptr, &options);
+        // Closing the window without pairing anything is reported as an error.
+        log_line("[xmb] controllers -> 0x%08x", result);
+        return {};
+      }
+      case SystemAction::create_user:
+        return report("create user", pselShowUserCreator());
+      case SystemAction::edit_user_icon:
+        return report("edit icon", pselShowUserIconEditor(uid_value(argument)));
+      case SystemAction::edit_user_name:
+        return report("edit nickname", pselShowUserNicknameEditor(uid_value(argument)));
+      case SystemAction::browser:
+        return browse(argument);
+      case SystemAction::home_menu:
+        return report("home menu",
+                      appletGetAppletType() == AppletType_LibraryApplet
+                          ? libappletRequestHomeMenu()
+                          : appletPerformSystemButtonPressingIfInFocus(
+                                AppletSystemButtonType_HomeButtonShortPressing));
+    }
+    return {};
+  }
+
+  bool keyboard(const std::string& header, std::string& text) override {
+    SwkbdConfig config;
+    Result result = swkbdCreate(&config, 0);
+    std::array<char, 512> entered{};
+    if (R_SUCCEEDED(result)) {
+      swkbdConfigMakePresetDefault(&config);
+      swkbdConfigSetHeaderText(&config, header.c_str());
+      swkbdConfigSetInitialText(&config, text.c_str());
+      swkbdConfigSetStringLenMax(&config, 120);
+      result = swkbdShow(&config, entered.data(), entered.size());
+      swkbdClose(&config);
+    }
+    log_line("[xmb] keyboard -> 0x%08x", result);
+    if (R_FAILED(result)) return false;
+    text = entered.data();
+    return true;
+  }
+
+  // --------------------------------------------------------------- status
+  DeviceStatus status() override {
+    DeviceStatus out;
+    u32 charge = 0;
+    if (psm_ && R_SUCCEEDED(psmGetBatteryChargePercentage(&charge))) {
+      out.battery = static_cast<int>(charge);
+      PsmChargerType charger = PsmChargerType_Unconnected;
+      out.charging = R_SUCCEEDED(psmGetChargerType(&charger)) && charger != PsmChargerType_Unconnected;
+    }
+    NifmInternetConnectionType type{};
+    NifmInternetConnectionStatus state{};
+    u32 strength = 0;
+    if (nifm_ && R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &state)) &&
+        state == NifmInternetConnectionStatus_Connected) {
+      out.network = type == NifmInternetConnectionType_Ethernet ? 2 : 1;
+      out.signal = static_cast<int>(std::min<u32>(strength, 3));
+    }
+    return out;
+  }
+
+  SystemInfo system_info() override {
+    SystemInfo out;
+    if (setsys_) {
+      SetSysFirmwareVersion firmware{};
+      if (R_SUCCEEDED(setsysGetFirmwareVersion(&firmware))) {
+        out.firmware = fixed_string(firmware.display_version);
+      }
+      SetSysDeviceNickName nickname{};
+      if (R_SUCCEEDED(setsysGetDeviceNickname(&nickname))) {
+        out.nickname = one_line(fixed_string(nickname.nickname));
+      }
+    }
+    u32 address = 0;
+    if (nifm_ && R_SUCCEEDED(nifmGetCurrentIpAddress(&address)) && address != 0) {
+      char text[20];
+      std::snprintf(text, sizeof(text), "%u.%u.%u.%u", address & 0xFF, address >> 8 & 0xFF,
+                    address >> 16 & 0xFF, address >> 24);
+      out.ip = text;
+    }
+    if (ns_) {
+      const auto space = [](NcmStorageId storage, std::uint64_t& free, std::uint64_t& total) {
+        s64 value = 0;
+        if (R_SUCCEEDED(nsGetFreeSpaceSize(storage, &value))) free = static_cast<std::uint64_t>(value);
+        if (R_SUCCEEDED(nsGetTotalSpaceSize(storage, &value))) total = static_cast<std::uint64_t>(value);
+      };
+      space(NcmStorageId_SdCard, out.sd_free, out.sd_total);
+      space(NcmStorageId_BuiltInUser, out.nand_free, out.nand_total);
+    }
+    return out;
+  }
+
+  std::uint64_t title_size(std::uint64_t id) override {
+    if (!ns_) return 0;
+    // Four storage entries of {storage id, application, patch, add-on} sizes.
+    NsApplicationOccupiedSize raw{};
+    if (R_FAILED(nsCalculateApplicationOccupiedSize(id, &raw))) return 0;
+    struct Entry {
+      u8 storage;
+      u8 pad[7];
+      u64 application;
+      u64 patch;
+      u64 add_on;
+    };
+    static_assert(sizeof(Entry) * 4 == sizeof(raw));
+    std::array<Entry, 4> entries{};
+    std::memcpy(entries.data(), &raw, sizeof(raw));
+    std::uint64_t total = 0;
+    for (const Entry& entry : entries) {
+      if (entry.storage != 0) total += entry.application + entry.patch + entry.add_on;
+    }
+    return total < (1ULL << 42) ? total : 0;  // anything above 4 TB is a misread
+  }
+
+  int brightness() override {
+    float value = 0.0f;
+    if (!lbl_ || R_FAILED(lblGetCurrentBrightnessSetting(&value))) return -1;
+    return std::clamp(static_cast<int>(value * 100.0f + 0.5f), 0, 100);
+  }
+
+  void set_brightness(int percent) override {
+    if (!lbl_) return;
+    lblSetCurrentBrightnessSetting(static_cast<float>(std::clamp(percent, 5, 100)) / 100.0f);
+    lblApplyCurrentBrightnessSettingToBacklight();
+  }
+
+  std::tm local_time() override {
+    const std::time_t now = std::time(nullptr);
+    std::tm out{};
+    localtime_r(&now, &out);
+    return out;
+  }
+
+  bool russian() override { return russian_; }
+  bool application_mode() override { return application_; }
+
+  // ---------------------------------------------------------------- audio
+  void play(Sound sound) override {
+    Mix_Chunk* chunk = chunks_[static_cast<std::size_t>(sound)];
+    if (chunk != nullptr && ui_volume_ > 0) Mix_PlayChannel(-1, chunk, 0);
+  }
+
+  void set_volumes(int ui, int music) override {
+    static constexpr std::array<int, 4> kLevels{0, 34, 74, MIX_MAX_VOLUME};
+    ui_volume_ = kLevels[static_cast<std::size_t>(std::clamp(ui, 0, 3))];
+    music_volume_ = kLevels[static_cast<std::size_t>(std::clamp(music, 0, 3))];
+    for (Mix_Chunk* chunk : chunks_) {
+      if (chunk != nullptr) Mix_VolumeChunk(chunk, ui_volume_);
+    }
+    if (audio_) Mix_VolumeMusic(music_volume_);
+  }
+
+  void music_play(const std::string& path, bool loop) override {
+    if (!audio_ || (path == music_path_ && Mix_PlayingMusic() != 0)) return;
+    music_stop();
+    music_ = Mix_LoadMUS(path.c_str());
+    if (music_ == nullptr) {
+      log_line("[xmb] music %s: %s", path.c_str(), Mix_GetError());
+      return;
+    }
+    music_path_ = path;
+    Mix_FadeInMusic(music_, loop ? -1 : 1, loop ? 600 : 0);
+    Mix_VolumeMusic(music_volume_);
+  }
+
+  void music_stop() override {
+    if (music_ == nullptr) return;
+    Mix_HaltMusic();
+    Mix_FreeMusic(music_);
+    music_ = nullptr;
+    music_path_.clear();
+  }
+
+  bool music_playing() override { return music_ != nullptr && Mix_PlayingMusic() != 0; }
+
+  // -------------------------------------------------------------- artwork
+  void art_configure(const std::string& key) override {
+    if (key == art_key_) return;
+    openxmb::switch_port::steamgriddb_shutdown();
+    art_key_ = key;
+    if (!key.empty()) openxmb::switch_port::steamgriddb_initialize(key.c_str());
+  }
+
+  void art_request(std::uint64_t id, const std::string& name) override {
+    if (!art_key_.empty()) openxmb::switch_port::steamgriddb_request(id, name.c_str());
+  }
+
+  std::uint64_t art_poll() override {
+    if (art_key_.empty()) return 0;
+    std::uint64_t id = 0;
+    char path[256];
+    return openxmb::switch_port::steamgriddb_take_ready(id, path, sizeof(path)) ? id : 0;
+  }
+
+ private:
+  struct Known {
+    std::uint64_t updated = 0;
+    std::string name;
+    std::string author;
+    std::string version;
+  };
+
+  static void service(const char* name, Result result, bool& ready) {
+    ready = R_SUCCEEDED(result);
+    if (!ready) log_line("[xmb] service %s unavailable: 0x%08x", name, result);
+  }
+
+  static bool same_file(const std::string& a, const std::string& b) {
+    const auto tail = [](const std::string& path) {
+      return path.starts_with("sdmc:") ? path.substr(5) : path;
+    };
+    return strcasecmp(tail(a).c_str(), tail(b).c_str()) == 0;
+  }
+
+  // Reading control data takes tens of milliseconds per game, so names are
+  // kept between starts and only new or updated games are read again.
+  std::string cache_path() const { return std::string(XMB_DATA_DIR) + "/cache/titles.txt"; }
+  std::string cache_header() const {
+    return "switchxmb-titles-1 " + std::to_string(static_cast<int>(language_));
+  }
+
+  std::map<std::uint64_t, Known> load_title_cache() const {
+    std::map<std::uint64_t, Known> out;
+    std::ifstream file(cache_path());
+    std::string line;
+    if (!std::getline(file, line) || line != cache_header()) return out;
+    while (std::getline(file, line)) {
+      std::array<std::string, 5> part;
+      std::istringstream fields(line);
+      std::size_t count = 0;
+      while (count < part.size() && std::getline(fields, part[count], '\t')) ++count;
+      if (count < 3) continue;
+      out[std::strtoull(part[0].c_str(), nullptr, 16)] = {
+          std::strtoull(part[1].c_str(), nullptr, 16), part[2], part[3], part[4]};
+    }
+    return out;
+  }
+
+  void save_title_cache(const std::map<std::uint64_t, Known>& known) const {
+    std::ostringstream out;
+    out << cache_header() << '\n';
+    for (const auto& [id, title] : known) {
+      out << hex16(id) << '\t' << hex16(title.updated) << '\t' << title.name << '\t'
+          << title.author << '\t' << title.version << '\n';
+    }
+    const std::string text = out.str();
+    if (!write_file(cache_path(), text.data(), text.size())) {
+      log_line("[xmb] cannot write the title cache");
+    }
+  }
+
+  void read_control(TitleInfo& title, const std::string& icon_path,
+                    NsApplicationControlData& control) const {
+    std::memset(&control, 0, sizeof(control));
+    u64 size = 0;
+    const Result result = nsGetApplicationControlData(NsApplicationControlSource_Storage, title.id,
+                                                      &control, sizeof(control), &size);
+    if (R_FAILED(result)) {
+      log_line("[xmb] control data %016llx -> 0x%08x", static_cast<unsigned long long>(title.id),
+               result);
+      return;
+    }
+    std::vector<NacpLanguageEntry> names;
+    const NacpLanguageEntry* entry = nullptr;
+    if (inflate_names(control.nacp, names)) {
+      // NACP order: American English, British English, ..., Russian is 11.
+      for (const std::size_t index : {russian_ ? std::size_t{11} : std::size_t{0}, std::size_t{0},
+                                      std::size_t{1}}) {
+        if (names[index].name[0] != '\0') {
+          entry = &names[index];
+          break;
+        }
+      }
+      for (std::size_t i = 0; entry == nullptr && i < names.size(); ++i) {
+        if (names[i].name[0] != '\0') entry = &names[i];
+      }
+    } else {
+      NacpLanguageEntry* chosen = nullptr;
+      if (R_SUCCEEDED(nsGetApplicationDesiredLanguage(&control.nacp, &chosen))) entry = chosen;
+    }
+    if (entry != nullptr) {
+      title.name = one_line(fixed_string(entry->name));
+      title.author = one_line(fixed_string(entry->author));
+    }
+    title.version = one_line(fixed_string(control.nacp.display_version));
+    if (size > sizeof(NacpStruct) &&
+        write_file(icon_path, control.icon,
+                   std::min<std::size_t>(size - sizeof(NacpStruct), sizeof(control.icon)))) {
+      title.icon = icon_path;
+    }
+  }
+
+  static void collect_nro(const std::string& folder, int depth, std::vector<std::string>& out) {
+    DIR* dir = opendir(folder.c_str());
+    if (dir == nullptr) return;
+    std::vector<std::string> folders;
+    while (const dirent* entry = readdir(dir)) {
+      const std::string name = entry->d_name;
+      if (name.empty() || name.front() == '.') continue;
+      if (entry->d_type == DT_DIR) {
+        folders.push_back(folder + "/" + name);
+      } else if (name.size() > 4 && strcasecmp(name.c_str() + name.size() - 4, ".nro") == 0) {
+        out.push_back(folder + "/" + name);
+      }
+    }
+    closedir(dir);
+    if (depth <= 0) return;
+    for (const std::string& next : folders) collect_nro(next, depth - 1, out);
+  }
+
+  static bool read_nro(const std::string& path, HomebrewInfo& app) {
+    std::FILE* file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) return false;
+    const auto read_at = [&](u64 offset, void* to, std::size_t size) {
+      return std::fseek(file, static_cast<long>(offset), SEEK_SET) == 0 &&
+             std::fread(to, 1, size, file) == size;
+    };
+    NroHeader header{};
+    if (!read_at(sizeof(NroStart), &header, sizeof(header)) || header.magic != NROHEADER_MAGIC) {
+      std::fclose(file);
+      return false;
+    }
+    app.path = path;
+    const std::size_t slash = path.rfind('/');
+    app.name = path.substr(slash + 1, path.size() - slash - 5);
+    NroAssetHeader assets{};
+    if (read_at(header.size, &assets, sizeof(assets)) && assets.magic == NROASSETHEADER_MAGIC) {
+      auto nacp = std::make_unique<NacpStruct>();
+      if (assets.nacp.size >= sizeof(NacpStruct) &&
+          read_at(header.size + assets.nacp.offset, nacp.get(), sizeof(NacpStruct))) {
+        NacpLanguageEntry* entry = nullptr;
+        if (R_SUCCEEDED(nacpGetLanguageEntry(nacp.get(), &entry)) && entry != nullptr) {
+          const std::string name = one_line(fixed_string(entry->name));
+          if (!name.empty()) app.name = name;
+          app.author = one_line(fixed_string(entry->author));
+        }
+        app.version = one_line(fixed_string(nacp->display_version));
+      }
+      if (assets.icon.size > 0 && assets.icon.size < (1U << 20)) {
+        // FNV-1a of path and size names the cached copy.
+        std::uint64_t hash = 14695981039346656037ULL;
+        for (const char c : path + std::to_string(header.size) + "/" + std::to_string(assets.icon.size)) {
+          hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+        }
+        const std::string icon = std::string(kNroCacheDir) + "/" + hex16(hash) + ".jpg";
+        if (file_exists(icon)) {
+          app.icon = icon;
+        } else {
+          std::vector<u8> image(static_cast<std::size_t>(assets.icon.size));
+          if (read_at(header.size + assets.icon.offset, image.data(), image.size()) &&
+              write_file(icon, image.data(), image.size())) {
+            app.icon = icon;
+          }
+        }
+      }
+    }
+    std::fclose(file);
+    return true;
+  }
+
+  // The applet request is the polite way; spsm works where it is refused.
+  static std::string power(const char* what, Result result, bool reboot) {
+    log_line("[xmb] %s (applet) -> 0x%08x", what, result);
+    if (R_SUCCEEDED(result)) return {};
+    Result fallback = spsmInitialize();
+    if (R_SUCCEEDED(fallback)) {
+      fallback = spsmShutdown(reboot);
+      spsmExit();
+    }
+    return report("spsmShutdown", fallback);
+  }
+
+  static std::string browse(const std::string& url) {
+    auto config = std::make_unique<WebCommonConfig>();
+    Result result = webPageCreate(config.get(), url.c_str());
+    if (R_SUCCEEDED(result)) result = webConfigSetWhitelist(config.get(), "^http*");
+    if (R_SUCCEEDED(result)) result = webConfigShow(config.get(), nullptr);
+    return report("browser", result);
+  }
+
+  void open_audio() {
+    Mix_Init(MIX_INIT_OGG | MIX_INIT_MP3 | MIX_INIT_FLAC);
+    // 1024 frames keep the delay between a button and its click near 20 ms.
+    if (Mix_OpenAudio(48000, MIX_DEFAULT_FORMAT, 2, 1024) != 0) {
+      log_line("[xmb] audio unavailable: %s", Mix_GetError());
+      return;
+    }
+    audio_ = true;
+    static constexpr std::array<const char*, 6> kFiles{"down", "up", "ok", "cancel", "notice", "launch"};
+    for (std::size_t i = 0; i < kFiles.size(); ++i) {
+      chunks_[i] = Mix_LoadWAV((std::string("romfs:/sounds/") + kFiles[i] + ".ogg").c_str());
+      if (chunks_[i] == nullptr) log_line("[xmb] sound %s: %s", kFiles[i], Mix_GetError());
+    }
+  }
+
+  std::string self_;
+  const u32 main_core_ = svcGetCurrentProcessorNumber();
+  bool ns_ = false, account_ = false, pdm_ = false, psm_ = false, nifm_ = false;
+  bool setsys_ = false, lbl_ = false;
+  bool russian_ = false;
+  bool application_ = false;
+  SetLanguage language_ = SetLanguage_ENUS;
+  bool audio_ = false;
+  std::array<Mix_Chunk*, 6> chunks_{};  // same order as enum Sound
+  Mix_Music* music_ = nullptr;
+  std::string music_path_;
+  int ui_volume_ = 74;
+  int music_volume_ = 74;
+  std::string art_key_;
+};
+
+}  // namespace
+
+std::unique_ptr<Platform> make_switch_platform(const char* self) {
+  return std::make_unique<SwitchPlatform>(self);
+}
+
+}  // namespace xmb

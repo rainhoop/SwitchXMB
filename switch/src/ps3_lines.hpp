@@ -12,7 +12,7 @@
 //     its own uniform names (their samplers are renamed); its exposure tables
 //     and the BACKGROUND/HDR values it reads are provided from the archive.
 //
-// The archive is never bundled: users put lines.qrc in sdmc:/switch/OpenXMB/.
+// The archive is never bundled: users put lines.qrc in sdmc:/switch/SwitchXMB/.
 #pragma once
 
 #include <array>
@@ -79,7 +79,7 @@ struct ps3_lines_assets {
   }};
 };
 
-// `path` is the archive (sdmc:/switch/OpenXMB/lines.qrc). Never throws; a
+// `path` is the archive (sdmc:/switch/SwitchXMB/lines.qrc). Never throws; a
 // missing or unusable archive leaves `available == false` and explains why.
 [[nodiscard]] ps3_lines_assets load_ps3_lines(const std::string& path);
 

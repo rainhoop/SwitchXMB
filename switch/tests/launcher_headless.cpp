@@ -1,0 +1,352 @@
+// Runs the real launcher on Linux with a stand-in console and a small script.
+//
+//   launcher_headless --width 1280 --height 720 --out DIR --script FILE
+//
+// The working directory must contain `romfs:` and `sdmc:` (see run_tests.sh).
+// Frames come from Mesa llvmpipe: they prove layout, text and navigation, not
+// the speed or the drivers of a real Switch.
+//
+// Script commands, one per line ('#' starts a comment):
+//   press NAME [COUNT]    up down left right l r zl zr a b x y plus minus
+//   hold NAME COUNT       one press followed by held repeats
+//   tap X Y               touch, 0..1 of the screen
+//   wait SECONDS          advance the clock
+//   settle                advance until loading and animations are finished
+//   shot NAME             write NAME.png
+//   expect TEXT           describe() must contain TEXT
+//   refute TEXT           describe() must not contain TEXT
+//   called TEXT           the console must have received TEXT since last check
+//   fail CODE             console actions return CODE from now on ("-" = ok)
+//   type TEXT             answer for the next on-screen keyboard
+//   resize W H            change the output resolution
+
+#include "launcher/platform.hpp"
+#include "log.hpp"
+
+#include <GLES3/gl3.h>
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+import openxmb.switch_render;
+import xmb.launcher;
+
+namespace {
+
+constexpr std::uint64_t kFirstTitle = 0x0100000000010000ULL;
+
+class FakeConsole final : public xmb::Platform {
+ public:
+  int titles = 40;
+  int month = 11;
+  int hour = 15;
+  bool application = true;
+  std::string error;
+  std::string typed;
+  std::string calls;
+
+  std::vector<xmb::TitleInfo> load_titles(const std::string&) override {
+    static const char* names[] = {
+        "Легенда о затерянном острове", "Super Racer 8 Deluxe", "Космический рейс 2",
+        "Pixel Quest", "Хроники забытого королевства: Полное издание с дополнениями и бонусами",
+        "Cooking Party", "Тетрис навсегда", "Forest Walk", "Город машин", "Night Train"};
+    static const char* authors[] = {"Northwind Games", "Studio Aurora", "Мельница"};
+    std::vector<xmb::TitleInfo> out;
+    for (int i = 0; i < titles; ++i) {
+      xmb::TitleInfo title;
+      title.id = kFirstTitle + static_cast<std::uint64_t>(i) * 0x2000;
+      title.name = names[i % 10];
+      if (i >= 10) title.name += " " + std::to_string(i / 10 + 1);
+      title.author = authors[i % 3];
+      title.version = "1." + std::to_string(i % 7) + ".0";
+      // One game without an icon checks the placeholder.
+      if (i != 6) title.icon = "sdmc:/icons/" + std::to_string(i % 8) + ".png";
+      title.play_seconds = static_cast<std::uint64_t>((i * 7919) % 300000);
+      if (i % 5 != 4) title.last_played = 1797600000ULL - static_cast<std::uint64_t>(i) * 90000;
+      title.launches = static_cast<std::uint32_t>(i % 5 != 4 ? i * 3 + 1 : 0);
+      out.push_back(std::move(title));
+    }
+    return out;
+  }
+  std::vector<xmb::UserInfo> load_users() override {
+    return {{"00000000000000000000000000000001", "rainhoop", "sdmc:/icons/1.png"},
+            {"00000000000000000000000000000002", "Гость", ""}};
+  }
+  std::vector<xmb::HomebrewInfo> load_homebrew() override {
+    return {{"sdmc:/hbmenu.nro", "Homebrew Menu", "switchbrew", "3.6.0", "sdmc:/icons/3.png"},
+            {"sdmc:/switch/tool/tool.nro", "Example Tool", "someone", "1.2", ""}};
+  }
+
+  std::string launch_title(std::uint64_t id) override {
+    char text[40];
+    std::snprintf(text, sizeof(text), "launch %016llx;", static_cast<unsigned long long>(id));
+    calls += text;
+    return error;
+  }
+  std::string launch_homebrew(const std::string& path) override {
+    calls += "homebrew " + path + ";";
+    return error;
+  }
+  std::string run(xmb::SystemAction action, const std::string& argument) override {
+    static const char* names[] = {"shutdown", "reboot", "sleep", "album", "controllers",
+                                  "create_user", "edit_user_icon", "edit_user_name",
+                                  "browser", "home_menu"};
+    calls += std::string(names[static_cast<int>(action)]) + " " + argument + ";";
+    return error;
+  }
+  bool keyboard(const std::string&, std::string& text) override {
+    if (typed.empty()) return false;
+    text = std::exchange(typed, {});
+    return true;
+  }
+  xmb::DeviceStatus status() override { return {82, false, 1, 2}; }
+  xmb::SystemInfo system_info() override {
+    return {"21.0.1", "Switch", "192.168.0.24", 48ULL << 30, 128ULL << 30, 9ULL << 30, 26ULL << 30};
+  }
+  std::uint64_t title_size(std::uint64_t) override { return 14ULL << 30; }
+  int brightness() override { return light_; }
+  void set_brightness(int percent) override {
+    light_ = percent;
+    calls += "brightness " + std::to_string(percent) + ";";
+  }
+  std::tm local_time() override {
+    std::tm out{};
+    out.tm_year = 126;
+    out.tm_mon = month;
+    out.tm_mday = 18;
+    out.tm_hour = hour;
+    out.tm_min = 25;
+    out.tm_isdst = 0;
+    std::mktime(&out);
+    return out;
+  }
+  bool russian() override { return true; }
+  bool application_mode() override { return application; }
+  void play(xmb::Sound) override { ++sounds; }
+  void set_volumes(int ui, int music) override {
+    calls += "volume " + std::to_string(ui) + " " + std::to_string(music) + ";";
+  }
+  void music_play(const std::string& path, bool) override {
+    calls += "music " + path + ";";
+    playing_ = true;
+  }
+  void music_stop() override { playing_ = false; }
+  bool music_playing() override { return playing_; }
+  void art_configure(const std::string&) override {}
+  void art_request(std::uint64_t, const std::string&) override {}
+  std::uint64_t art_poll() override { return 0; }
+
+  int sounds = 0;
+
+ private:
+  int light_ = 70;
+  bool playing_ = false;
+};
+
+int failures = 0;
+int checks = 0;
+
+void check(bool ok, const std::string& what) {
+  ++checks;
+  if (!ok) ++failures;
+  std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str());
+}
+
+bool capture(const std::string& path, int width, int height) {
+  std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+  SDL_Surface* surface =
+      SDL_CreateRGBSurfaceWithFormat(0, width, height, 24, SDL_PIXELFORMAT_RGB24);
+  if (surface == nullptr) return false;
+  unsigned low = 255;
+  unsigned high = 0;
+  for (int y = 0; y < height; ++y) {
+    const std::uint8_t* from =
+        pixels.data() + static_cast<std::size_t>(height - 1 - y) * width * 4;
+    auto* to = static_cast<std::uint8_t*>(surface->pixels) + y * surface->pitch;
+    for (int x = 0; x < width; ++x) {
+      for (int c = 0; c < 3; ++c) to[x * 3 + c] = from[x * 4 + c];
+      low = std::min<unsigned>(low, from[x * 4 + 1]);
+      high = std::max<unsigned>(high, from[x * 4 + 1]);
+    }
+  }
+  const bool saved = IMG_SavePNG(surface, path.c_str()) == 0;
+  SDL_FreeSurface(surface);
+  return saved && high > low + 20;  // a blank frame is a failure
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  int width = 1280;
+  int height = 720;
+  std::string out = ".";
+  std::string script;
+  FakeConsole console;
+  for (int i = 1; i + 1 < argc; i += 2) {
+    const std::string key = argv[i];
+    const std::string value = argv[i + 1];
+    if (key == "--width") width = std::atoi(value.c_str());
+    if (key == "--height") height = std::atoi(value.c_str());
+    if (key == "--out") out = value;
+    if (key == "--script") script = value;
+    if (key == "--titles") console.titles = std::atoi(value.c_str());
+    if (key == "--month") console.month = std::atoi(value.c_str()) - 1;
+    if (key == "--hour") console.hour = std::atoi(value.c_str());
+    if (key == "--applet") console.application = value != "1";
+  }
+
+  open_log();
+  if (SDL_Init(SDL_INIT_VIDEO) != 0) return 2;
+  IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+  SDL_Window* window =
+      SDL_CreateWindow("SwitchXMB", 0, 0, 1920, 1080, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  if (window == nullptr) {
+    std::printf("FAIL  window: %s\n", SDL_GetError());
+    return 2;
+  }
+  SDL_GLContext context = SDL_GL_CreateContext(window);
+  if (context == nullptr) {
+    std::printf("FAIL  context: %s\n", SDL_GetError());
+    return 2;
+  }
+
+  int result = 0;
+  {
+    openxmb::render::renderer gfx;
+    if (!gfx.initialize()) {
+      std::printf("FAIL  renderer\n");
+      return 2;
+    }
+    xmb::Launcher launcher(console);
+    check(launcher.initialize(gfx, width, height), "launcher starts");
+
+    const auto step = [&](double seconds) {
+      const int frames = std::max(1, static_cast<int>(seconds * 60.0 + 0.5));
+      for (int i = 0; i < frames; ++i) {
+        launcher.update(1.0 / 60.0);
+        // Drawing requests textures, so draw now and then, not every step.
+        if (i % 20 == 0) launcher.render();
+      }
+    };
+    const auto settle = [&] {
+      for (int i = 0; i < 600; ++i) {
+        launcher.update(1.0 / 60.0);
+        if (i % 10 == 0) launcher.render();
+        if (i > 70 && launcher.settled()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      }
+      return false;
+    };
+    const std::map<std::string, xmb::Button> buttons{
+        {"up", xmb::Button::up},       {"down", xmb::Button::down}, {"left", xmb::Button::left},
+        {"right", xmb::Button::right}, {"l", xmb::Button::l},       {"r", xmb::Button::r},
+        {"zl", xmb::Button::zl},       {"zr", xmb::Button::zr},     {"a", xmb::Button::a},
+        {"b", xmb::Button::b},         {"x", xmb::Button::x},       {"y", xmb::Button::y},
+        {"plus", xmb::Button::plus},   {"minus", xmb::Button::minus}};
+
+    std::ifstream file(script);
+    check(file.good(), "script opens: " + script);
+    std::string line;
+    int number = 0;
+    while (std::getline(file, line)) {
+      ++number;
+      std::istringstream words(line);
+      std::string command;
+      if (!(words >> command) || command[0] == '#') continue;
+      std::string rest;
+      std::getline(words >> std::ws, rest);
+      std::istringstream arguments(rest);
+      const std::string where = "line " + std::to_string(number) + ": ";
+      if (command == "press" || command == "hold") {
+        std::string name;
+        int count = 1;
+        arguments >> name >> count;
+        const auto found = buttons.find(name);
+        if (found == buttons.end()) {
+          check(false, where + "unknown button " + name);
+          continue;
+        }
+        for (int i = 0; i < std::max(1, count); ++i) {
+          launcher.press(found->second, command == "hold" ? i : 0);
+          step(command == "hold" ? 0.07 : 0.05);
+        }
+      } else if (command == "tap") {
+        float x = 0.0f;
+        float y = 0.0f;
+        arguments >> x >> y;
+        launcher.touch(xmb::Touch::down, x, y);
+        step(0.05);
+        launcher.touch(xmb::Touch::up, x, y);
+        step(0.05);
+      } else if (command == "wait") {
+        step(std::atof(rest.c_str()));
+      } else if (command == "settle") {
+        check(settle(), where + "settled at " + launcher.describe());
+      } else if (command == "shot") {
+        launcher.render();
+        check(capture(out + "/" + rest + ".png", width, height), where + "shot " + rest);
+      } else if (command == "expect") {
+        const std::string now = launcher.describe();
+        check(now.find(rest) != std::string::npos, where + "\"" + now + "\" has \"" + rest + "\"");
+      } else if (command == "refute") {
+        const std::string now = launcher.describe();
+        check(now.find(rest) == std::string::npos, where + "\"" + now + "\" lacks \"" + rest + "\"");
+      } else if (command == "called") {
+        check(console.calls.find(rest) != std::string::npos,
+              where + "console got \"" + rest + "\" in \"" + console.calls + "\"");
+        console.calls.clear();
+      } else if (command == "fail") {
+        console.error = rest == "-" ? "" : rest;
+      } else if (command == "type") {
+        console.typed = rest;
+      } else if (command == "resize") {
+        arguments >> width >> height;
+        launcher.resize(width, height);
+        step(0.1);
+      } else if (command == "exit") {
+        check(launcher.exit_requested(), where + "launcher asked to exit");
+      } else {
+        check(false, where + "unknown command " + command);
+      }
+    }
+
+    // Cost of the steady state on the CPU side: draw calls per frame.
+    launcher.update(1.0 / 60.0);
+    launcher.render();
+    std::printf("INFO  draw calls %d, background %d%%\n", gfx.draw_calls(),
+                launcher.background_percent());
+    launcher.shutdown();
+    const GLenum error = glGetError();
+    check(error == GL_NO_ERROR, "no OpenGL errors");
+    gfx.shutdown();
+  }
+  std::printf("RESULT  %d checks, %d failed, renderer %s\n", checks, failures,
+              reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+  result = failures == 0 ? 0 : 1;
+  SDL_GL_DeleteContext(context);
+  SDL_DestroyWindow(window);
+  IMG_Quit();
+  SDL_Quit();
+  close_log();
+  return result;
+}

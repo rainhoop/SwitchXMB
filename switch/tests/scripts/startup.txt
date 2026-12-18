@@ -1,0 +1,8 @@
+# The full start screen.
+wait 3.5
+shot startup_logo
+wait 4.2
+shot startup_warning
+wait 3.2
+settle
+expect game:0100

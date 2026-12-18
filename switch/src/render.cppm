@@ -253,7 +253,7 @@ class renderer {
   // background before UI geometry is drawn. Offscreen texture V is flipped so
   // the result is upright.
   void draw_target(const render_target& source, const rect& destination,
-                   blend_mode blend = blend_mode::alpha);
+                   blend_mode blend = blend_mode::alpha, float alpha = 1.0f);
 
   void destroy_render_target(render_target& value);
 
@@ -351,6 +351,11 @@ class renderer {
   // returns a stable line id, or -1 when the cache is full.
   int add_text_style(int pixel_size, bool all_shared);
   int prepare_text(int style, std::string_view utf8);
+
+  // Text cache pressure. When text_cache_full() is true the owner of the line
+  // ids forgets them and calls reset_text_cache() between frames.
+  [[nodiscard]] bool text_cache_full() const noexcept;
+  void reset_text_cache();
 
   // Width of a prepared line at its shaped pixel size.
   [[nodiscard]] float text_width(int text_id) const;

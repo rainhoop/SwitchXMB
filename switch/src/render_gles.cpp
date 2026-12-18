@@ -1782,7 +1782,7 @@ struct renderer::impl {
     // LINE1.BRIGHTNESS / FRESNEL / FALLOFF from the console's presets scale the
     // material; the values below are the Switch stand-in for lines1.fp.
     const float gain =
-        std::max(0.0F, brightness) * ps3_wave_settings.brightness;
+        std::max(0.0F, brightness) * ps3_wave_settings.brightness * 0.62F;
     const float fresnel_gain = ps3_wave_settings.fresnel;
     if (glow) {
       // The sheet is a large surface; the console's shader keeps it thin, so the
@@ -1797,8 +1797,11 @@ struct renderer::impl {
     }
     glBindVertexArray(ps3_wave_vao);
     glEnable(GL_BLEND);
-    // Additive, premultiplied: the sheet only adds light.
-    glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
+    // Premultiplied light. On screen it fills only the headroom left by the
+    // background ("screen" blending), so overlapping folds keep their shape on
+    // bright months instead of burning out into a white band.
+    const GLenum source = glow ? GL_ONE : GL_ONE_MINUS_DST_COLOR;
+    glBlendFuncSeparate(source, GL_ONE, GL_ONE, GL_ONE);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ps3_wave_index_buffer);
     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(ps3_wave_index_count),
                    GL_UNSIGNED_SHORT, nullptr);
@@ -2162,7 +2165,7 @@ struct renderer::impl {
       const std::string lines_path =
           env != nullptr && env[0] != '\0'
               ? std::string(env)
-              : std::string("sdmc:/switch/OpenXMB/lines.qrc");
+              : std::string("sdmc:/switch/SwitchXMB/lines.qrc");
       ps3_lines_assets =
           openxmb::switch_port::load_ps3_lines(lines_path);
       if (!ps3_lines_assets.available) {
@@ -3070,7 +3073,7 @@ void renderer::resolve_target(const render_target& source,
 }
 
 void renderer::draw_target(const render_target& source, const rect& destination,
-                           blend_mode blend) {
+                           blend_mode blend, float alpha) {
   if (!impl_ || !impl_->ready || !source.valid() || source.texture_ == 0 ||
       destination.empty()) {
     return;
@@ -3082,7 +3085,7 @@ void renderer::draw_target(const render_target& source, const rect& destination,
   // the destination quad samples V = 1 to keep the copy upright.
   impl_->batch.add_quad(destination.x, destination.y, destination.width,
                         destination.height, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f,
-                        1.0f, 1.0f, 0.0f);
+                        1.0f, alpha, 0.0f);
 }
 
 void renderer::destroy_render_target(render_target& value) {
@@ -3448,10 +3451,6 @@ void renderer::draw_background(const background_params& params) {
             glDisable(GL_SCISSOR_TEST);
             glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
             glClear(GL_COLOR_BUFFER_BIT);
-            if (!authentic) {
-              impl_->ps3_wave_draw(wave_light, params.brightness,
-                                   /*glow=*/true);
-            }
             draw_sheet(/*glow=*/true);
             // One separable H/V pair spreads the ribbon into the soft body.
             const int glow_radius = authentic ? 3 : 6;
@@ -3731,6 +3730,14 @@ int renderer::prepare_text(int style, std::string_view utf8) {
   return impl_->text.shape_line(style, utf8);
 }
 
+bool renderer::text_cache_full() const noexcept {
+  return impl_ && impl_->text.ready() && impl_->text.nearly_full();
+}
+
+void renderer::reset_text_cache() {
+  if (impl_) impl_->text.reset();
+}
+
 float renderer::text_width(int text_id) const {
   if (!impl_ || text_id < 0) {
     return 0.0f;
@@ -3750,7 +3757,14 @@ void renderer::draw_text(int text_id, float x, float baseline, color tint,
   if (shadow_pixels > 0.0f) {
     impl_->text.draw_line(text_id, x + shadow_pixels * scale,
                           baseline + shadow_pixels * scale, scale, 0.0f, 0.0f,
-                          0.0f, tint.a * 0.32f);
+                          0.0f, tint.a * 0.42f);
+    // A second, wider pass softens the edge and keeps white labels readable
+    // where the bright wave runs behind them.
+    impl_->text.draw_line(text_id, x, baseline + shadow_pixels * 1.9f * scale,
+                          scale, 0.0f, 0.0f, 0.0f, tint.a * 0.16f);
+    impl_->text.draw_line(text_id, x - shadow_pixels * scale,
+                          baseline + shadow_pixels * 0.6f * scale, scale, 0.0f,
+                          0.0f, 0.0f, tint.a * 0.14f);
   }
   if (glow > 0.0f) {
     // PS3 labels are not outlined: they sit in a soft, roughly Gaussian bloom.
@@ -3798,6 +3812,8 @@ void renderer::push_clip(const rect& bounds) {
     clip = {x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
   }
   impl_->clip_stack[static_cast<std::size_t>(impl_->clip_depth)] = clip;
+  impl_->flush_shapes();
+  impl_->flush_batch();
   ++impl_->clip_depth;
   impl_->apply_clip();
 }
@@ -3806,6 +3822,8 @@ void renderer::pop_clip() {
   if (!impl_ || impl_->clip_depth <= 0) {
     return;
   }
+  impl_->flush_shapes();
+  impl_->flush_batch();
   --impl_->clip_depth;
   impl_->apply_clip();
 }

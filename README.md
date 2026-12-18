@@ -1,79 +1,85 @@
-# MaXMBSwitch — MaXMB, ported to the Nintendo Switch as homebrew
+# SwitchXMB
 
-C++23 + OpenGL ES 3 port of [MaXMB](https://github.com/MaxiBono/MaXMB) (MIT)
-to Nintendo Switch homebrew (.nro, devkitPro / libnx, Atmosphère).
+Лаунчер для Nintendo Switch в стиле меню PlayStation 3 (XMB). Homebrew `.nro`
+на C++23 и OpenGL ES 3, автор — rainhoop.
 
-MaXMB is a faithful recreation of the PlayStation 3 XrossMediaBar: the console's
-own wave and HDR glare, folders as sections and items (`item.json`), the
-category row, item rail, info box, clock, sounds, themes, and the built-in
-Music / Photo / Video media apps. The upstream product is a Windows Tauri app
-(Rust backend + HTML/CSS/JS in WebView2); there is no browser engine, Tauri or
-WebGL2 on the console, so this repository re-implements the product in C++ on
-top of the Switch's GLES 3.x renderer, using MaXMB's sources and behaviour as
-the specification.
+## Что умеет
 
-## Status
+- **Игры.** Все установленные игры с настоящими названиями и значками, запуск
+  кнопкой A. Закрепление, скрытие, свои папки, четыре порядка сортировки.
+  Папки показываются списком, сеткой или каруселью обложек.
+- **Сведения об игре.** Версия, размер, время в игре, число запусков.
+- **Вид PS3.** Волна, искры, цвет месяца, смена дня и ночи, панель параметров
+  справа, строка состояния в трёх вариантах, заставка с логотипом.
+- **Фон и музыка для каждой игры**, по желанию — картинки со SteamGridDB.
+- **Приложения.** Все `.nro` с карты, системный альбом, браузер.
+- **Пользователи.** Выбор профиля для счётчика времени, создание и правка.
+- **Питание.** Сон, перезапуск и выключение с подтверждением.
+- **Фото и Музыка** — отдельные разделы, по умолчанию скрыты
+  (Настройки → Настройки меню).
+- Русский и английский язык, геймпад и сенсорный экран.
 
-- **v0.1 target scope:** a HOME-menu replacement for installed games — MaXMB
-  XMB UI (base columns, installed titles from the `ns` service with NACP
-  name/author/icon, launch with A, `item.json` folders as custom sections,
-  library manager, game coverflow/grid, navigation sounds, Original wave with
-  the user's `lines.qrc`). Media apps (Music / Photo / Video) are deferred
-  behind a flag in this scope.
-- **Current step (7):** the vertical slice is finalized: the app screen is
-  `openxmb.switch_maxmb_app` (`xmb_app_screen` = `xmb_navigator` + `xmb_view`)
-  wired into `main.cpp` (base columns, Switch input, drill/grid/back
-  navigation, action dispatch to libnx applets, resize); the temporary legacy
-  OpenXMB XMB UI is no longer compiled into the app. Background, PS3
-  wave/glare, theme, boot overlay and status bar stay in the shell. The wave
-  path is now stated explicitly in the log: `wave path: authentic (...)` when
-  the user's `lines.qrc` links, or `wave path: FALLBACK ps3_wave ...` when it
-  is missing/unusable. Covered by 831 host checks (including
-  `maxmb_app_headless` at 720p/1080p, Mesa llvmpipe, software rendering only)
-  and a successful devkitA64 build (`build-switch/MaXMBSwitch.nro`,
-  12 518 276 bytes). Console hardware is not tested yet — use
-  `docs/CONSOLE_TEST.md`; installed-title (`ns`) games, game launch, library
-  manager, media apps and visual fixes are next. See `PORTING_NOTES.md` for
-  the full log.
+## Установка
 
-## Layout
+1. Скопируйте `SwitchXMB.nro` в `/switch/` на SD-карте.
+2. Откройте hbmenu, **удерживая R при запуске любой игры**, и выберите
+   SwitchXMB. Из альбома он тоже работает, но система ограничивает такой режим.
 
-| Path | What |
+Чтобы SwitchXMB открывался вместо hbmenu, переименуйте `/hbmenu.nro` в
+`/switch/hbmenu.nro`, а `SwitchXMB.nro` скопируйте как `/hbmenu.nro`. hbmenu
+останется в разделе «Приложения». Пункт «Выйти» в таком варианте снова откроет
+SwitchXMB, поэтому выходите кнопкой HOME.
+
+Настройки и ключ из старой папки `/switch/OpenXMB` копируются при первом
+запуске, старая папка не меняется.
+
+## Управление
+
+| Кнопка | Действие |
 |---|---|
-| `CMakeLists.txt` | Root project (Switch toolchain only), adds `switch/` |
-| `switch/CMakeLists.txt` | Switch target `MaXMBSwitch` → `build-switch/MaXMBSwitch.nro` |
-| `switch/src/` | Platform layer, GLES renderer, PS3 wave (rsx_cg, ps3_lines, glare), Stage 6 shell on `xmb_app_screen`; legacy XMB screen only in host tests |
-| `switch/shaders/` | GLSL ES shaders, embedded at build time |
-| `switch/romfs/` | Read-only assets (font, icons, sounds, normal maps) + licenses |
-| `switch/tests/`, `switch/tools/` | Host (Linux) headless harness and `run_tests.sh` |
-| `docs/CONSOLE_TEST.md` | On-console test checklist for v0.1 (not yet executed on hardware) |
-| `THIRD_PARTY_NOTICES.md`, `LICENSE` | Attribution and GPL-3.0 license |
+| Крестовина, стик | Перемещение |
+| A / B | Выбрать / назад |
+| X или + | Параметры выбранного пункта |
+| Y | Сортировка игр |
+| − | Информация об игре |
+| L / R | Соседний раздел, в папке — на 8 строк |
+| ZL / ZR | На 8 строк вверх / вниз |
 
-## Build and test
+Касание выбирает пункт, повторное касание открывает, долгое — параметры.
 
-All commands run in Docker containers for this project (`maxmb-dev` for the
-Switch build, `maxmb-test` for the headless suite); both mount the repository
-at `/work`.
+## Свои файлы
+
+Всё лежит в `/switch/SwitchXMB/` на SD-карте.
+
+| Путь | Зачем |
+|---|---|
+| `lines.qrc` | Настоящая волна PS3 из вашей консоли. Без файла работает встроенная |
+| `background.png` или `.jpg` | Фон «Своя картинка» |
+| `titles/<ID игры>/background.png` или `.jpg` | Фон игры |
+| `titles/<ID игры>/music.ogg`, `.mp3`, `.flac`, `.wav` | Музыка игры |
+| `content/<Раздел>/` | Свой раздел в меню, папки с `item.json` как в MaXMB |
+| `music/` (и `/music` в корне карты) | Раздел «Музыка» |
+| `log.txt` | Журнал последнего запуска |
+
+ID игры показан в её параметрах, пункт «Информация».
+
+## Ограничения
+
+- Системные настройки Switch открыть напрямую нельзя: такого запроса у консоли
+  нет. Пункт «Настройки Nintendo Switch» открывает меню HOME.
+- Видео не воспроизводится.
+
+## Сборка
 
 ```powershell
-# Switch .nro (devkitA64)
-docker exec maxmb-dev bash -lc "source /opt/devkitpro/devkita64.sh && cd /work && cmake -S . -B build-switch -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=\$DEVKITPRO/cmake/Switch.cmake && cmake --build build-switch"
-
-# Headless render tests (host GCC, Xvfb, Mesa llvmpipe; software rendering only)
-docker exec maxmb-test bash -lc "cd /work && switch/tools/run_tests.sh"
+docker exec maxmb-dev bash -lc 'source /opt/devkitpro/devkita64.sh && cd /work && cmake -S . -B build-switch -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake && cmake --build build-switch'
+docker exec maxmb-test bash -lc 'cd /work && switch/tools/run_tests.sh'
 ```
 
-The built NRO is `build-switch/MaXMBSwitch.nro`.
+Готовый файл: `build-switch/SwitchXMB.nro`. Тесты рисуют кадры программно, без
+консоли; проверка на самой приставке описана в `docs/CONSOLE_TEST.md`.
 
-## Legal
+## Лицензии
 
-- Homebrew only: no Sony code, keys, dumps or assets are redistributed here.
-- The console's `lines.qrc` (Original wave microcode and month backgrounds) is
-  **not bundled**: the user supplies their own copy in
-  `sdmc:/switch/OpenXMB/lines.qrc` (the SD data directory keeps its legacy
-  path for now; see `PORTING_NOTES.md`). Without it the wave falls back to the
-  stand-in `ps3_wave` shaders.
-- MaXMB is MIT © 2026 Maxi Bono; its third-party ports and assets keep their
-  own licenses. See `THIRD_PARTY_NOTICES.md` and `switch/romfs/licenses/`.
-- The Switch platform and renderer code carried over from the OpenXMB port is
-  GPL-3.0; this repository as a whole is GPL-3.0 (`LICENSE`).
+Код — GPL-3.0 (`LICENSE`), сторонние части перечислены в
+`THIRD_PARTY_NOTICES.md`. Файлов Sony и Nintendo в проекте нет.

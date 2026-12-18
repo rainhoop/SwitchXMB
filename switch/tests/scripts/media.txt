@@ -1,0 +1,66 @@
+# English, strip status bar, optional columns, per-game art, touch.
+settle
+wait 1.5
+called music sdmc:/switch/SwitchXMB/titles/0100000000010000/music.ogg
+shot art
+press left
+settle
+expect music:
+shot music
+press a
+wait 0.3
+called music sdmc:/music/
+press left
+settle
+expect photo:album
+press down
+settle
+shot photo
+press a
+settle
+shot photo_grid
+press a
+wait 1.0
+expect viewer=0
+shot viewer
+press b
+settle
+press b
+settle
+press right 3
+settle
+expect section:
+shot section
+press right
+settle
+expect apps:album
+press right
+settle
+expect network:status
+press a
+wait 0.6
+expect dialog
+shot network
+press b
+wait 0.4
+# touch: a category, a row, then the same row again
+tap 0.085 0.26
+settle
+refute network
+press left 8
+settle
+expect users
+press right
+settle
+tap 0.35 0.705
+settle
+expect settings:display
+tap 0.35 0.47
+settle
+expect settings/display:
+tap 0.1 0.5
+settle
+expect settings:display
+resize 1920 1080
+settle
+shot resized

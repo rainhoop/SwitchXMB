@@ -1,7 +1,7 @@
 #pragma once
 
 // Shared logging for the Switch port: nxlink stdout plus
-// sdmc:/switch/OpenXMB/log.txt.
+// sdmc:/switch/SwitchXMB/log.txt.
 //
 // Every log_line() flushes the file, so a crash cannot lose the lines that were
 // already written. open_log() also registers close_log() with atexit, so the

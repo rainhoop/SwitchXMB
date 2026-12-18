@@ -7,13 +7,13 @@ namespace openxmb::switch_port {
 
 // Stage V7: optional SteamGridDB hero artwork provider.
 //
-// The user supplies their own API key in sdmc:/switch/OpenXMB/config.txt:
+// The user supplies their own API key in sdmc:/switch/SwitchXMB/config.txt:
 //
 //   steamgriddb_key=<key>
 //
 // A background worker searches by the installed title's name, downloads the
 // first PNG/JPEG hero and caches it under
-// sdmc:/switch/OpenXMB/cache/steamgriddb/<application id>.<ext>. The render
+// sdmc:/switch/SwitchXMB/cache/steamgriddb/<application id>.<ext>. The render
 // loop never performs network I/O: it calls steamgriddb_request() when the
 // highlighted Game row changes and polls steamgriddb_take_ready() once per
 // frame. User background files stay authoritative.

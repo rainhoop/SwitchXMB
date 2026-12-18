@@ -50,6 +50,18 @@ class TextRenderer {
 
   bool ready() const { return program_ != 0 && atlas_ != 0; }
 
+  // Puts the console's shared font first (it is close to the PS3 one) instead
+  // of the bundled Play. Must be called before init().
+  static void prefer_system_font(bool value);
+
+  // The line table or the glyph atlas is nearly exhausted: the caller drops
+  // its line ids and calls reset() between frames.
+  [[nodiscard]] bool nearly_full() const {
+    return atlas_full_ || line_count_ > kMaxLines - 128;
+  }
+  // Forgets every shaped line and cached glyph. Styles stay valid.
+  void reset();
+
   // Width of a shaped line at its native pixel size (no extra scale).
   [[nodiscard]] float line_width(int line) const {
     return line >= 0 && line < line_count_ ? lines_[line].width : 0.0f;
@@ -132,4 +144,5 @@ class TextRenderer {
   int shelf_y_ = 0;
   int shelf_height_ = 0;
   bool warned_pixel_mode_ = false;
+  bool atlas_full_ = false;
 };

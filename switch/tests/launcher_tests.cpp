@@ -1,0 +1,111 @@
+// Unit tests for the launcher's data: settings file, library, name order.
+// Runs in an empty directory that has a `sdmc:` folder.
+
+#include "launcher/library.hpp"
+#include "launcher/settings.hpp"
+#include "paths.hpp"
+
+#include <sys/stat.h>
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace {
+
+int failures = 0;
+int checks = 0;
+
+void check(bool ok, const char* what) {
+  ++checks;
+  if (!ok) ++failures;
+  std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
+}
+
+void write(const std::string& path, const std::string& text) {
+  std::ofstream(path, std::ios::binary) << text;
+}
+
+std::string read(const std::string& path) {
+  std::ostringstream out;
+  out << std::ifstream(path, std::ios::binary).rdbuf();
+  return out.str();
+}
+
+xmb::TitleInfo title(std::uint64_t id, const char* name, std::uint64_t played,
+                     std::uint64_t seconds) {
+  xmb::TitleInfo out;
+  out.id = id;
+  out.name = name;
+  out.last_played = played;
+  out.play_seconds = seconds;
+  return out;
+}
+
+}  // namespace
+
+int main() {
+  using namespace xmb;
+  mkdir("sdmc:/switch", 0777);
+  mkdir(kLegacyDir, 0777);
+  const std::string config = std::string(kDataDir) + "/config.txt";
+
+  // Migration copies, never overwrites.
+  write(std::string(kLegacyDir) + "/config.txt", "steamgriddb_key=old-key\nblur=full\n");
+  migrate_legacy_data();
+  Settings settings;
+  load_settings(settings);
+  check(settings.steamgriddb_key == "old-key", "key comes over from the old folder");
+  check(!read(std::string(kLegacyDir) + "/config.txt").empty(), "the old file is kept");
+
+  settings.color = 7;
+  settings.status_style = 2;
+  settings.startup = 0;
+  settings.active_user = "00000000000000000000000000000001";
+  check(save_settings(settings), "settings are written");
+  migrate_legacy_data();
+  Settings again;
+  load_settings(again);
+  check(again.color == 7 && again.status_style == 2 && again.startup == 0, "settings survive a reload");
+  check(again.active_user == settings.active_user && again.steamgriddb_key == "old-key",
+        "text settings survive a reload");
+
+  // A damaged file must never break the start.
+  write(config, "color=999\nsort=abc\nstatus_style=-5\nnonsense\n=\nrender_scale=1\n");
+  Settings broken;
+  load_settings(broken);
+  check(broken.color >= -1 && broken.color <= 11, "colour is kept in range");
+  check(broken.sort == 0, "non-numeric value falls back");
+  check(broken.status_style >= 0 && broken.status_style <= 2, "style is kept in range");
+  check(broken.render_scale == 0 || broken.render_scale >= 50, "render scale is sane");
+
+  Library library;
+  library.load();
+  library.set_favorite(3, true);
+  library.set_hidden(4, true);
+  library.set_folder(1, "Гонки");
+  library.set_folder(2, "RPG = лучшее");
+  check(library.save(), "library is written");
+  Library loaded;
+  loaded.load();
+  check(loaded.favorite(3) && loaded.hidden(4) && !loaded.hidden(3), "pins and hidden games survive");
+  check(loaded.folder_of(1) == "Гонки" && loaded.folder_of(2) == "RPG = лучшее", "folders survive");
+  check(loaded.rename_folder("Гонки", "Racing") && loaded.folder_of(1) == "Racing", "folder is renamed");
+  check(!loaded.rename_folder("Racing", "RPG = лучшее"), "two folders cannot share a name");
+  loaded.remove_folder("Racing");
+  check(loaded.folder_of(1).empty() && loaded.folders().size() == 1, "removed folder frees its games");
+  check(Library::clean_folder_name("  a\tb\n ").find('\n') == std::string::npos, "folder names are one line");
+
+  check(compare_names("Игра 2", "игра 10") < 0, "numbers sort naturally");
+  check(compare_names("абв", "ГДЕ") < 0, "Cyrillic ignores case");
+  check(compare_names("Zelda", "Альфа") != 0, "scripts are ordered");
+  std::vector<TitleInfo> list{title(1, "Б", 10, 5), title(2, "А", 30, 1), title(3, "В", 0, 9)};
+  loaded.sort(list, 0);
+  check(list[0].id == 3 && list[1].id == 2 && list[2].id == 1, "pinned first, then the latest");
+  loaded.sort(list, 1);
+  check(list[0].id == 3 && list[1].id == 2, "pinned first, then by name");
+
+  std::printf("RESULT  %d checks, %d failed\n", checks, failures);
+  return failures == 0 ? 0 : 1;
+}

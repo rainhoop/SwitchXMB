@@ -16,6 +16,8 @@
 
 namespace {
 
+bool g_prefer_system_font = false;
+
 // Minimal UTF-8 decoder. Invalid sequences become U+FFFD and advance one byte.
 void decode_utf8(const char* text, uint32_t& codepoint, int& bytes) {
   const unsigned char* s = reinterpret_cast<const unsigned char*>(text);
@@ -65,6 +67,23 @@ void decode_utf8(const char* text, uint32_t& codepoint, int& bytes) {
 }  // namespace
 
 TextRenderer::~TextRenderer() { shutdown(); }
+
+void TextRenderer::prefer_system_font(bool value) {
+  g_prefer_system_font = value;
+}
+
+void TextRenderer::reset() {
+  for (int index = 0; index < line_count_; ++index) {
+    lines_[index].glyphs.clear();
+    lines_[index].width = 0.0f;
+  }
+  line_count_ = 0;
+  glyph_cache_.clear();
+  shelf_x_ = 0;
+  shelf_y_ = 0;
+  shelf_height_ = 0;
+  atlas_full_ = false;
+}
 
 bool TextRenderer::init(QuadBatch& batch, GLuint program,
                         GLint viewport_location, GLint atlas_location) {
@@ -197,6 +216,9 @@ bool TextRenderer::init_fonts() {
            fonts_[0].face->units_per_EM);
 
   init_shared_fonts();
+  if (g_prefer_system_font && font_count_ > 1) {
+    std::swap(fonts_[0], fonts_[1]);
+  }
   return true;
 }
 
@@ -428,7 +450,6 @@ int TextRenderer::shape_line(int style_index, std::string_view utf8) {
   }
 
   float pen_x = 0.0f;
-  int runs = 0;
   std::size_t start = 0;
   while (start < codepoints.size()) {
     std::size_t end = start + 1;
@@ -471,19 +492,12 @@ int TextRenderer::shape_line(int style_index, std::string_view utf8) {
       pen_x += advance;
     }
 
-    ++runs;
     start = end;
   }
 
   hb_buffer_destroy(buffer);
   line.width = pen_x;
 
-  const auto log_length = std::min<std::size_t>(length, 160);
-  log_line("[OpenXMB] text: line %d style=%d size=%d glyphs=%zu runs=%d "
-           "bytes=%zu width=%.1fpx \"%.*s%s\"",
-           line_count_, style_index, style.pixel_size, line.glyphs.size(),
-           runs, length, pen_x, static_cast<int>(log_length), utf8.data(),
-           length > log_length ? "..." : "");
   return line_count_++;
 }
 
@@ -538,8 +552,7 @@ bool TextRenderer::rasterize_glyph(int font_index, int pixel_size,
   int atlas_x = 0;
   int atlas_y = 0;
   if (!allocate_region(bitmap.width + 2, bitmap.rows + 2, atlas_x, atlas_y)) {
-    log_line("[OpenXMB] text: atlas full at glyph %u (%dx%d)", glyph_id,
-             bitmap.width, bitmap.rows);
+    atlas_full_ = true;
     return false;
   }
   if (!upload_bitmap(bitmap, atlas_x, atlas_y)) {

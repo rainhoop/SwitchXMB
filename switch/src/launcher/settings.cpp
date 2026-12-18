@@ -1,0 +1,160 @@
+#include "launcher/settings.hpp"
+
+#include "log.hpp"
+#include "paths.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string_view>
+#include <sys/stat.h>
+
+namespace xmb {
+namespace {
+
+constexpr const char* kConfigPath = XMB_DATA_DIR "/config.txt";
+constexpr const char* kConfigTemp = XMB_DATA_DIR "/config.tmp";
+
+struct Field {
+  const char* key;
+  int Settings::*value;
+  int min;
+  int max;
+};
+
+constexpr Field kFields[] = {
+    {"language", &Settings::language, 0, 2},
+    {"color", &Settings::color, -1, 11},
+    {"background_mode", &Settings::background, 0, 3},
+    {"day_night", &Settings::day_night, 0, 5},
+    {"wave_brightness", &Settings::wave_brightness, 40, 140},
+    {"wave_speed_pct", &Settings::wave_speed, 0, 200},
+    {"particles", &Settings::particles, 0, 1},
+    {"system_font", &Settings::system_font, 0, 1},
+    {"render_scale", &Settings::render_scale, 0, 100},
+    {"antialias", &Settings::antialias, 0, 1},
+    {"status_bar", &Settings::status_style, 0, 2},
+    {"battery_percent", &Settings::battery_percent, 0, 1},
+    {"hints", &Settings::hints, 0, 1},
+    {"startup_mode", &Settings::startup, 0, 2},
+    {"clock_24h", &Settings::clock_24h, 0, 1},
+    {"date_format", &Settings::date_format, 0, 2},
+    {"ui_volume", &Settings::ui_volume, 0, 3},
+    {"music_volume", &Settings::music_volume, 0, 3},
+    {"game_music", &Settings::game_music, 0, 1},
+    {"sort", &Settings::sort, 0, 3},
+    {"game_view", &Settings::game_view, 0, 2},
+    {"game_art", &Settings::game_art, 0, 1},
+    {"steamgriddb", &Settings::steamgriddb, 0, 1},
+    {"show_photo", &Settings::show_photo, 0, 1},
+    {"show_music", &Settings::show_music, 0, 1},
+};
+
+bool exists(const char* path) {
+  struct stat info{};
+  return stat(path, &info) == 0;
+}
+
+bool copy_file(const char* from, const char* to) {
+  std::FILE* in = std::fopen(from, "rb");
+  if (in == nullptr) return false;
+  std::FILE* out = std::fopen(to, "wb");
+  if (out == nullptr) {
+    std::fclose(in);
+    return false;
+  }
+  char buffer[16384];
+  bool ok = true;
+  std::size_t count = 0;
+  while ((count = std::fread(buffer, 1, sizeof(buffer), in)) > 0) {
+    if (std::fwrite(buffer, 1, count, out) != count) {
+      ok = false;
+      break;
+    }
+  }
+  std::fclose(in);
+  if (std::fclose(out) != 0) ok = false;
+  if (!ok) std::remove(to);
+  return ok;
+}
+
+}  // namespace
+
+void load_settings(Settings& out) {
+  std::FILE* file = std::fopen(kConfigPath, "r");
+  if (file == nullptr) return;
+  char line[512];
+  while (std::fgets(line, sizeof(line), file) != nullptr) {
+    std::string_view text(line);
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' ||
+                             text.back() == ' ')) {
+      text.remove_suffix(1);
+    }
+    const std::size_t split = text.find('=');
+    if (text.empty() || text.front() == '#' || split == std::string_view::npos) {
+      continue;
+    }
+    const std::string_view key = text.substr(0, split);
+    const std::string value(text.substr(split + 1));
+    if (key == "steamgriddb_key") {
+      out.steamgriddb_key = value;
+      continue;
+    }
+    if (key == "active_user") {
+      out.active_user = value;
+      continue;
+    }
+    for (const Field& field : kFields) {
+      if (key != field.key) continue;
+      char* end = nullptr;
+      const long number = std::strtol(value.c_str(), &end, 10);
+      if (end != value.c_str() && *end == '\0') {
+        out.*field.value =
+            static_cast<int>(std::clamp<long>(number, field.min, field.max));
+      }
+      break;
+    }
+  }
+  std::fclose(file);
+  // A tiny background from a hand-edited file would look broken.
+  if (out.render_scale != 0) out.render_scale = std::max(out.render_scale, 50);
+}
+
+bool save_settings(const Settings& settings) {
+  // Written to a temporary file first: a full card or a crash mid-write must
+  // not cost the user their settings (or the SteamGridDB key).
+  std::FILE* file = std::fopen(kConfigTemp, "w");
+  if (file == nullptr) {
+    log_line("[xmb] config: cannot write %s", kConfigTemp);
+    return false;
+  }
+  bool ok = std::fputs("# SwitchXMB settings\n", file) >= 0;
+  for (const Field& field : kFields) {
+    ok = std::fprintf(file, "%s=%d\n", field.key, settings.*field.value) > 0 && ok;
+  }
+  ok = std::fprintf(file, "steamgriddb_key=%s\n",
+                    settings.steamgriddb_key.c_str()) > 0 && ok;
+  ok = std::fprintf(file, "active_user=%s\n", settings.active_user.c_str()) > 0 && ok;
+  ok = std::fclose(file) == 0 && ok;
+  if (!ok) {
+    std::remove(kConfigTemp);
+    log_line("[xmb] config: write failed, previous settings kept");
+    return false;
+  }
+  std::remove(kConfigPath);  // FAT rename does not replace an existing file
+  return std::rename(kConfigTemp, kConfigPath) == 0;
+}
+
+void migrate_legacy_data() {
+  for (const char* name : {"config.txt", "lines.qrc"}) {
+    char from[256];
+    char to[256];
+    std::snprintf(from, sizeof(from), "%s/%s", kLegacyDir, name);
+    std::snprintf(to, sizeof(to), "%s/%s", kDataDir, name);
+    if (exists(to) || !exists(from)) continue;
+    log_line("[xmb] migrate %s: %s", name, copy_file(from, to) ? "copied" : "failed");
+  }
+}
+
+}  // namespace xmb

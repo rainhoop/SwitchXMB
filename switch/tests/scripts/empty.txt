@@ -1,0 +1,42 @@
+# A console without games, started from the album (applet mode).
+press a
+settle
+expect game:-
+shot empty
+press a
+press x
+refute panel=
+press left 2
+settle
+expect users:power
+press a
+settle
+expect users/power:exit
+press down
+expect users/power:sleep
+press a
+wait 0.3
+called sleep
+press down
+press a
+wait 0.6
+expect dialog
+shot confirm
+# "Cancel" is preselected.
+press a
+wait 0.5
+refute dialog
+fail 2128-1002
+press a
+wait 0.4
+press left
+press a
+wait 0.6
+called reboot
+expect dialog
+shot applet_error
+press b
+wait 0.5
+press up 2
+press a
+exit
