@@ -11,7 +11,7 @@ module;
 
 export module xmb.launcher;
 
-import openxmb.switch_render;
+import xmb.render;
 
 export namespace xmb {
 
@@ -31,7 +31,7 @@ class Launcher {
 
   // Needs an initialized renderer and a current GL context. Starts the loader
   // thread; games appear as soon as the console has listed them.
-  bool initialize(openxmb::render::renderer& renderer, int width, int height);
+  bool initialize(xmb::render::renderer& renderer, int width, int height);
   // Saves state, stops the threads and releases every GL object.
   void shutdown();
 

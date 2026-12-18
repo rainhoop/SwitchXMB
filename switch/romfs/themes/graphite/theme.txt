@@ -1,0 +1,11 @@
+name=Graphite
+name_ru=Графит
+author=rainhoop
+top=#050608
+bottom=#23272e
+wave=#b9c6d8
+waves=silk
+speed=80
+sparks=0
+panels=glass
+status=strip

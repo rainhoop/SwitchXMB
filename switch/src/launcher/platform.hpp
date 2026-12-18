@@ -52,6 +52,43 @@ struct SystemInfo {
 
 enum class Sound { cursor, category, ok, cancel, option, launch };
 
+// One value of the console's own settings. system_get() returns the value or
+// -1 when this console or firmware does not offer it.
+enum class SystemOption {
+  volume,            // 0..100 % of the current output
+  auto_brightness,   // 0 / 1
+  wireless,          // 0 / 1, Wi-Fi and everything else on the air
+  bluetooth,         // 0 / 1
+  nfc,               // 0 / 1
+  sleep_handheld,    // SetSysHandheldSleepPlan: 1, 3, 5, 10, 30 min, never
+  sleep_docked,      // SetSysConsoleSleepPlan: 1, 2, 3, 6, 12 h, never
+  system_theme,      // 0 light, 1 dark
+  album_storage,     // 0 console memory, 1 SD card
+  auto_clock,        // 0 / 1, set the clock from the internet
+  auto_download,     // 0 / 1, download game updates
+  auto_firmware,     // 0 / 1, download system updates
+  error_reports,     // 0 / 1
+  lock_screen,       // 0 / 1
+  usb3,              // 0 / 1
+  vibration,         // 0..100 %
+};
+
+enum class ArtKind { icon, background, video };
+
+struct ArtItem {
+  ArtKind kind = ArtKind::background;
+  std::string source;  // "Steam"
+  std::string label;   // game or trailer name
+  std::string thumb;   // local file
+  std::string url;     // what to download
+};
+
+struct ArtDownload {
+  enum class State { idle, running, done, failed };
+  State state = State::idle;
+  int percent = 0;
+};
+
 enum class SystemAction {
   shutdown,
   reboot,
@@ -63,6 +100,8 @@ enum class SystemAction {
   edit_user_name,
   browser,
   home_menu,
+  internet,   // network setup window
+  mii,
 };
 
 class Platform {
@@ -89,20 +128,33 @@ class Platform {
   // Screen brightness 0..100; -1 = not available.
   virtual int brightness() = 0;
   virtual void set_brightness(int percent) = 0;
+  virtual int system_get(SystemOption option) = 0;
+  virtual std::string system_set(SystemOption option, int value) = 0;
+  virtual std::string set_nickname(const std::string& name) = 0;
+  // Removes the game from the console. Saves stay.
+  virtual std::string delete_title(std::uint64_t id) = 0;
   virtual std::tm local_time() = 0;
   virtual bool russian() = 0;
   virtual bool application_mode() = 0;
 
   virtual void play(Sound sound) = 0;
   virtual void set_volumes(int ui, int music) = 0;
+  // Interface sounds of a theme; files it lacks come from the standard set.
+  virtual void load_sounds(const std::string& folder) = 0;
   virtual void music_play(const std::string& path, bool loop) = 0;
   virtual void music_stop() = 0;
   virtual bool music_playing() = 0;
 
-  // SteamGridDB artwork: request() queues a download, poll() reports a file
-  // that has just arrived in the cache.
-  virtual void art_configure(const std::string& key) = 0;
-  virtual void art_request(std::uint64_t id, const std::string& name) = 0;
+  // Artwork from the internet, see artwork.hpp.
+  virtual void art_key(const std::string& key) = 0;
+  virtual void art_search(ArtKind kind, const std::string& name) = 0;
+  virtual void art_cancel() = 0;
+  virtual bool art_results(std::vector<ArtItem>& out) = 0;
+  virtual void art_fetch(const ArtItem& item, const std::string& stem) = 0;
+  virtual ArtDownload art_download() = 0;
+  // `everywhere`: also ask the stores when SteamGridDB has nothing.
+  virtual void art_request(std::uint64_t id, const std::string& name, const std::string& stem,
+                           bool everywhere) = 0;
   virtual std::uint64_t art_poll() = 0;
 };
 

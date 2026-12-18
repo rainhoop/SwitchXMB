@@ -3,6 +3,9 @@
 
 #include "launcher/library.hpp"
 #include "launcher/settings.hpp"
+#include "launcher/theme.hpp"
+
+#include <cmath>
 #include "paths.hpp"
 
 #include <sys/stat.h>
@@ -75,10 +78,31 @@ int main() {
   write(config, "color=999\nsort=abc\nstatus_style=-5\nnonsense\n=\nrender_scale=1\n");
   Settings broken;
   load_settings(broken);
-  check(broken.color >= -1 && broken.color <= 11, "colour is kept in range");
+  check(broken.color >= -1 && broken.color <= 17, "colour is kept in range");
   check(broken.sort == 0, "non-numeric value falls back");
   check(broken.status_style >= 0 && broken.status_style <= 2, "style is kept in range");
   check(broken.render_scale == 0 || broken.render_scale >= 50, "render scale is sane");
+
+  Theme made;
+  made.name = "Тест";
+  made.top = {0.0f, 0.2f, 0.4f};
+  made.bottom = {1.0f, 0.6f, 0.2f};
+  made.waves = 2;
+  made.speed = 50;
+  made.brightness = 80;
+  made.sparks = 0;
+  made.panels = 1;
+  made.status = 2;
+  const std::string folder = save_theme(made);
+  const Theme read = load_theme(folder, true);
+  check(read.name == made.name && read.has_colors && !read.has_wave, "theme is written and read");
+  check(read.waves == 2 && read.speed == 50 && read.panels == 1 && read.status == 2,
+        "theme keeps its settings");
+  check(std::abs(read.bottom[1] - 0.6f) < 0.01f, "theme keeps its colours");
+  write(folder + "/theme.txt", "top=#12\nbottom=red\nwaves=lava\nspeed=9999\n=\n");
+  const Theme bad = load_theme(folder, true);
+  check(!bad.has_colors && bad.waves == -1 && bad.speed == 200, "a damaged theme is harmless");
+  check(load_theme("sdmc:/nowhere", true).path.empty(), "a missing theme is no theme");
 
   Library library;
   library.load();

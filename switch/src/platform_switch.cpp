@@ -5,9 +5,9 @@
 
 #include "platform_switch.hpp"
 
+#include "artwork.hpp"
 #include "log.hpp"
 #include "paths.hpp"
-#include "steamgriddb.hpp"
 
 extern "C" {
 #include "puff.h"
@@ -113,9 +113,12 @@ class SwitchPlatform final : public Platform {
     if (!account_) service("account (app)", accountInitialize(AccountServiceType_Application), account_);
     service("pdm:qry", pdmqryInitialize(), pdm_);
     service("psm", psmInitialize(), psm_);
-    service("nifm", nifmInitialize(NifmServiceType_User), nifm_);
+    // Only the system variant may switch the radio off; reading works with both.
+    service("nifm (system)", nifmInitialize(NifmServiceType_System), nifm_);
+    if (!nifm_) service("nifm", nifmInitialize(NifmServiceType_User), nifm_);
     service("set:sys", setsysInitialize(), setsys_);
     service("lbl", lblInitialize(), lbl_);
+    service("audctl", audctlInitialize(), audctl_);
     if (R_SUCCEEDED(setInitialize())) {
       u64 code = 0;
       if (R_SUCCEEDED(setGetSystemLanguage(&code)) &&
@@ -126,7 +129,7 @@ class SwitchPlatform final : public Platform {
     }
     for (const char* folder :
          {"sdmc:/switch", kDataDir, XMB_DATA_DIR "/cache", kIconCacheDir, kNroCacheDir,
-          kUserCacheDir, kArtCacheDir, kTitleDir, kMusicDir, kContentDir}) {
+          kUserCacheDir, kArtCacheDir, kTitleDir, kMusicDir, kContentDir, kThemeDir}) {
       mkdir(folder, 0777);
     }
     open_audio();
@@ -137,13 +140,16 @@ class SwitchPlatform final : public Platform {
   }
 
   ~SwitchPlatform() override {
-    openxmb::switch_port::steamgriddb_shutdown();
+    art_.stop();
+    if (ssl_) sslExit();
+    if (socket_) socketExit();
     music_stop();
     for (Mix_Chunk* chunk : chunks_) {
       if (chunk != nullptr) Mix_FreeChunk(chunk);
     }
     if (audio_) Mix_CloseAudio();
     Mix_Quit();
+    if (audctl_) audctlExit();
     if (lbl_) lblExit();
     if (setsys_) setsysExit();
     if (nifm_) nifmExit();
@@ -333,6 +339,10 @@ class SwitchPlatform final : public Platform {
                           ? libappletRequestHomeMenu()
                           : appletPerformSystemButtonPressingIfInFocus(
                                 AppletSystemButtonType_HomeButtonShortPressing));
+      case SystemAction::internet:
+        return internet();
+      case SystemAction::mii:
+        return report("mii", miiLaShowMiiEdit(MiiSpecialKeyCode_Normal));
     }
     return {};
   }
@@ -440,6 +450,123 @@ class SwitchPlatform final : public Platform {
     lblApplyCurrentBrightnessSettingToBacklight();
   }
 
+  // ------------------------------------------------------ console settings
+  int system_get(SystemOption option) override {
+    bool flag = false;
+    const auto yes_no = [&](Result result) { return R_SUCCEEDED(result) ? (flag ? 1 : 0) : -1; };
+    switch (option) {
+      case SystemOption::volume: {
+        AudioTarget target{};
+        s32 value = 0, low = 0, high = 0;
+        if (!volume_range(target, low, high) || R_FAILED(audctlGetTargetVolume(&value, target))) {
+          return -1;
+        }
+        return ((value - low) * 100 + (high - low) / 2) / (high - low);
+      }
+      case SystemOption::auto_brightness:
+        return lbl_ ? yes_no(lblIsAutoBrightnessControlEnabled(&flag)) : -1;
+      case SystemOption::wireless:
+        return nifm_ ? yes_no(nifmIsWirelessCommunicationEnabled(&flag)) : -1;
+      default:
+        break;
+    }
+    if (!setsys_) return -1;
+    switch (option) {
+      case SystemOption::bluetooth: return yes_no(setsysGetBluetoothEnableFlag(&flag));
+      case SystemOption::nfc: return yes_no(setsysGetNfcEnableFlag(&flag));
+      case SystemOption::auto_clock:
+        return yes_no(setsysIsUserSystemClockAutomaticCorrectionEnabled(&flag));
+      case SystemOption::auto_download:
+        return yes_no(setsysGetAutomaticApplicationDownloadFlag(&flag));
+      case SystemOption::auto_firmware: return yes_no(setsysGetAutoUpdateEnableFlag(&flag));
+      case SystemOption::error_reports:
+        return yes_no(setsysGetConsoleInformationUploadFlag(&flag));
+      case SystemOption::lock_screen: return yes_no(setsysGetLockScreenFlag(&flag));
+      case SystemOption::usb3: return yes_no(setsysGetUsb30EnableFlag(&flag));
+      case SystemOption::sleep_handheld:
+      case SystemOption::sleep_docked: {
+        SetSysSleepSettings sleep{};
+        if (R_FAILED(setsysGetSleepSettings(&sleep))) return -1;
+        return option == SystemOption::sleep_handheld ? sleep.handheld_sleep_plan
+                                                      : sleep.console_sleep_plan;
+      }
+      case SystemOption::system_theme: {
+        ColorSetId color{};
+        return R_SUCCEEDED(setsysGetColorSetId(&color)) ? static_cast<int>(color) : -1;
+      }
+      case SystemOption::album_storage: {
+        SetSysPrimaryAlbumStorage storage{};
+        return R_SUCCEEDED(setsysGetPrimaryAlbumStorage(&storage)) ? static_cast<int>(storage) : -1;
+      }
+      case SystemOption::vibration: {
+        float volume = 0.0f;
+        if (R_FAILED(setsysGetVibrationMasterVolume(&volume))) return -1;
+        return std::clamp(static_cast<int>(volume * 100.0f + 0.5f), 0, 100);
+      }
+      default: return -1;
+    }
+  }
+
+  std::string system_set(SystemOption option, int value) override {
+    const bool on = value != 0;
+    log_line("[xmb] console setting %d = %d", static_cast<int>(option), value);
+    switch (option) {
+      case SystemOption::volume: {
+        AudioTarget target{};
+        s32 low = 0, high = 0;
+        if (!volume_range(target, low, high)) return "audctl";
+        const s32 level = low + ((high - low) * std::clamp(value, 0, 100) + 50) / 100;
+        return report("volume", audctlSetTargetVolume(target, level));
+      }
+      case SystemOption::auto_brightness:
+        return report("auto brightness",
+                      on ? lblEnableAutoBrightnessControl() : lblDisableAutoBrightnessControl());
+      case SystemOption::wireless:
+        return report("wireless", nifmSetWirelessCommunicationEnabled(on));
+      case SystemOption::bluetooth: return report("bluetooth", setsysSetBluetoothEnableFlag(on));
+      case SystemOption::nfc: return report("nfc", setsysSetNfcEnableFlag(on));
+      case SystemOption::auto_clock:
+        return report("auto clock", setsysSetUserSystemClockAutomaticCorrectionEnabled(on));
+      case SystemOption::auto_download:
+        return report("auto download", setsysSetAutomaticApplicationDownloadFlag(on));
+      case SystemOption::auto_firmware:
+        return report("auto update", setsysSetAutoUpdateEnableFlag(on));
+      case SystemOption::error_reports:
+        return report("error reports", setsysSetConsoleInformationUploadFlag(on));
+      case SystemOption::lock_screen: return report("lock screen", setsysSetLockScreenFlag(on));
+      case SystemOption::usb3: return report("usb 3.0", setsysSetUsb30EnableFlag(on));
+      case SystemOption::sleep_handheld:
+      case SystemOption::sleep_docked: {
+        SetSysSleepSettings sleep{};
+        const Result result = setsysGetSleepSettings(&sleep);
+        if (R_FAILED(result)) return report("sleep settings", result);
+        (option == SystemOption::sleep_handheld ? sleep.handheld_sleep_plan
+                                                : sleep.console_sleep_plan) = value;
+        return report("sleep settings", setsysSetSleepSettings(&sleep));
+      }
+      case SystemOption::system_theme:
+        return report("colour set", setsysSetColorSetId(static_cast<ColorSetId>(value)));
+      case SystemOption::album_storage:
+        return report("album storage",
+                      setsysSetPrimaryAlbumStorage(static_cast<SetSysPrimaryAlbumStorage>(value)));
+      case SystemOption::vibration:
+        return report("vibration",
+                      setsysSetVibrationMasterVolume(static_cast<float>(value) / 100.0f));
+    }
+    return {};
+  }
+
+  std::string set_nickname(const std::string& name) override {
+    SetSysDeviceNickName nickname{};
+    std::snprintf(nickname.nickname, sizeof(nickname.nickname), "%s", name.c_str());
+    return report("console name", setsysSetDeviceNickname(&nickname));
+  }
+
+  std::string delete_title(std::uint64_t id) override {
+    log_line("[xmb] deleting %016llx", static_cast<unsigned long long>(id));
+    return report("nsDeleteApplicationCompletely", nsDeleteApplicationCompletely(id));
+  }
+
   std::tm local_time() override {
     const std::time_t now = std::time(nullptr);
     std::tm out{};
@@ -466,6 +593,30 @@ class SwitchPlatform final : public Platform {
     if (audio_) Mix_VolumeMusic(music_volume_);
   }
 
+  void load_sounds(const std::string& folder) override {
+    if (!audio_ || (folder == sound_folder_ && chunks_[0] != nullptr)) return;
+    sound_folder_ = folder;
+    static constexpr std::array<const char*, 6> kFiles{"down", "up", "ok", "cancel", "notice", "launch"};
+    for (std::size_t i = 0; i < kFiles.size(); ++i) {
+      if (chunks_[i] != nullptr) Mix_FreeChunk(chunks_[i]);  // also stops it
+      chunks_[i] = nullptr;
+      if (!folder.empty()) {
+        for (const char* ext : {".ogg", ".wav"}) {
+          const std::string own = folder + "/" + kFiles[i] + ext;
+          if (chunks_[i] == nullptr && file_exists(own)) chunks_[i] = Mix_LoadWAV(own.c_str());
+        }
+      }
+      if (chunks_[i] == nullptr) {
+        chunks_[i] = Mix_LoadWAV((std::string("romfs:/sounds/") + kFiles[i] + ".ogg").c_str());
+      }
+      if (chunks_[i] == nullptr) {
+        log_line("[xmb] sound %s: %s", kFiles[i], Mix_GetError());
+      } else {
+        Mix_VolumeChunk(chunks_[i], ui_volume_);
+      }
+    }
+  }
+
   void music_play(const std::string& path, bool loop) override {
     if (!audio_ || (path == music_path_ && Mix_PlayingMusic() != 0)) return;
     music_stop();
@@ -490,23 +641,24 @@ class SwitchPlatform final : public Platform {
   bool music_playing() override { return music_ != nullptr && Mix_PlayingMusic() != 0; }
 
   // -------------------------------------------------------------- artwork
-  void art_configure(const std::string& key) override {
-    if (key == art_key_) return;
-    openxmb::switch_port::steamgriddb_shutdown();
-    art_key_ = key;
-    if (!key.empty()) openxmb::switch_port::steamgriddb_initialize(key.c_str());
+  void art_key(const std::string& key) override { art_.set_key(key); }
+  void art_search(ArtKind kind, const std::string& name) override {
+    start_art();
+    art_.search(kind, name);
   }
-
-  void art_request(std::uint64_t id, const std::string& name) override {
-    if (!art_key_.empty()) openxmb::switch_port::steamgriddb_request(id, name.c_str());
+  void art_cancel() override { art_.cancel(); }
+  bool art_results(std::vector<ArtItem>& out) override { return art_.results(out); }
+  void art_fetch(const ArtItem& item, const std::string& stem) override {
+    start_art();
+    art_.fetch(item, stem);
   }
-
-  std::uint64_t art_poll() override {
-    if (art_key_.empty()) return 0;
-    std::uint64_t id = 0;
-    char path[256];
-    return openxmb::switch_port::steamgriddb_take_ready(id, path, sizeof(path)) ? id : 0;
+  ArtDownload art_download() override { return art_.download(); }
+  void art_request(std::uint64_t id, const std::string& name, const std::string& stem,
+                   bool everywhere) override {
+    start_art();
+    art_.request(id, name, stem, everywhere);
   }
+  std::uint64_t art_poll() override { return art_.poll(); }
 
  private:
   struct Known {
@@ -515,6 +667,32 @@ class SwitchPlatform final : public Platform {
     std::string author;
     std::string version;
   };
+
+  // The network is opened by the first request that needs it.
+  void start_art() {
+    if (!socket_) service("sockets", socketInitializeDefault(), socket_);
+    if (!ssl_) service("ssl", sslInitialize(3), ssl_);
+    art_.start([this] { prepare_worker(); });
+  }
+
+  bool volume_range(AudioTarget& target, s32& low, s32& high) const {
+    return audctl_ && R_SUCCEEDED(audctlGetActiveOutputTarget(&target)) &&
+           R_SUCCEEDED(audctlGetTargetVolumeMin(&low)) &&
+           R_SUCCEEDED(audctlGetTargetVolumeMax(&high)) && high > low;
+  }
+
+  static std::string internet() {
+    // With a working connection there is nothing to ask and no window opens.
+    NifmRequest request{};
+    Result result = nifmCreateRequest(&request, true);
+    if (R_FAILED(result)) return report("network request", result);
+    // The window only opens for a request that has been refused.
+    result = nifmRequestSubmitAndWait(&request);
+    if (R_SUCCEEDED(result)) result = nifmLaHandleNetworkRequestResult(&request);
+    log_line("[xmb] network window -> 0x%08x", result);
+    nifmRequestClose(&request);
+    return {};
+  }
 
   static void service(const char* name, Result result, bool& ready) {
     ready = R_SUCCEEDED(result);
@@ -702,17 +880,13 @@ class SwitchPlatform final : public Platform {
       return;
     }
     audio_ = true;
-    static constexpr std::array<const char*, 6> kFiles{"down", "up", "ok", "cancel", "notice", "launch"};
-    for (std::size_t i = 0; i < kFiles.size(); ++i) {
-      chunks_[i] = Mix_LoadWAV((std::string("romfs:/sounds/") + kFiles[i] + ".ogg").c_str());
-      if (chunks_[i] == nullptr) log_line("[xmb] sound %s: %s", kFiles[i], Mix_GetError());
-    }
+    load_sounds({});
   }
 
   std::string self_;
   const u32 main_core_ = svcGetCurrentProcessorNumber();
   bool ns_ = false, account_ = false, pdm_ = false, psm_ = false, nifm_ = false;
-  bool setsys_ = false, lbl_ = false;
+  bool setsys_ = false, lbl_ = false, audctl_ = false, socket_ = false, ssl_ = false;
   bool russian_ = false;
   bool application_ = false;
   SetLanguage language_ = SetLanguage_ENUS;
@@ -722,7 +896,8 @@ class SwitchPlatform final : public Platform {
   std::string music_path_;
   int ui_volume_ = 74;
   int music_volume_ = 74;
-  std::string art_key_;
+  std::string sound_folder_;
+  ArtService art_;
 };
 
 }  // namespace

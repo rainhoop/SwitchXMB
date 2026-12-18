@@ -22,6 +22,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgles2-mesa-dev \
     libegl1-mesa-dev \
     libgl1-mesa-dev \
+    libavformat-dev \
+    libavcodec-dev \
+    libavutil-dev \
+    libcurl4-openssl-dev \
+    libjansson-dev \
+    ffmpeg \
     xvfb \
     xauth \
     imagemagick \

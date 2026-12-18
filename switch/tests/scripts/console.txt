@@ -1,0 +1,86 @@
+# The console's own settings inside the launcher.
+press a
+settle
+press left
+settle
+press down 6
+settle
+expect settings:power-saving
+shot settings_console
+press a
+settle
+expect settings/power-saving:sleep-handheld
+press a
+wait 0.4
+expect panel=10
+press down
+press a
+wait 0.3
+called set 5 4
+shot sleep
+press b
+settle
+press down
+press a
+settle
+expect settings/console:nickname
+type Моя консоль
+press a
+wait 0.3
+called nickname Моя консоль
+shot console
+# a refused value is reported
+press down
+fail 2105-0001
+press a
+wait 0.3
+press up
+press a
+wait 0.6
+expect dialog
+fail -
+press a
+wait 0.4
+press b
+settle
+# volume follows the cursor, B puts it back
+press up 4
+settle
+expect settings:sound
+press a
+settle
+expect settings/sound:volume
+press a
+wait 0.3
+expect panel=60
+press down
+wait 0.2
+called set 0 70
+press b
+wait 0.2
+called set 0 60
+press b
+settle
+# network column: Bluetooth asks before it goes off
+press right 3
+settle
+expect network:status
+press down 2
+settle
+expect network:wireless
+press down
+shot network_settings
+press a
+wait 0.4
+press down
+press a
+wait 0.6
+expect dialog
+press left
+press a
+wait 0.4
+called set 3 0
+press up 2
+press a
+wait 0.3
+called internet

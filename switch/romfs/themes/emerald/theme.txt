@@ -1,0 +1,11 @@
+name=Emerald
+name_ru=Изумруд
+author=rainhoop
+top=#001413
+bottom=#00584a
+wave=#3fd9bd
+waves=silk
+speed=100
+sparks=0
+panels=glass
+status=frame

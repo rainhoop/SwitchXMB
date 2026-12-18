@@ -3,6 +3,8 @@ module;
 #include "launcher/library.hpp"
 #include "launcher/platform.hpp"
 #include "launcher/settings.hpp"
+#include "launcher/theme.hpp"
+#include "launcher/video.hpp"
 #include "log.hpp"
 #include "maxmb/content.hpp"
 #include "paths.hpp"
@@ -15,6 +17,7 @@ module;
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <dirent.h>
@@ -33,23 +36,22 @@ module;
 
 module xmb.launcher;
 
-import openxmb.switch_render;
-import openxmb.switch_theme;
+import xmb.render;
 
 #include "launcher/textures.hpp"
 
 namespace xmb {
 namespace {
 
-using openxmb::render::background_mode;
-using openxmb::render::background_params;
-using openxmb::render::blend_mode;
-using openxmb::render::color;
-using openxmb::render::rect;
-using openxmb::render::render_target;
-using openxmb::render::renderer;
-using openxmb::render::texture;
-using openxmb::render::vertex;
+using xmb::render::background_params;
+using xmb::render::blend_mode;
+using xmb::render::color;
+using xmb::render::rect;
+using xmb::render::render_target;
+using xmb::render::renderer;
+using xmb::render::texture;
+using xmb::render::vertex;
+using xmb::render::wave_look;
 
 constexpr const char* kVersion = XMB_VERSION;
 
@@ -67,6 +69,19 @@ constexpr float kPanelX = 1326.0f;
 constexpr float kPanelRow = 52.0f;
 constexpr int kPanelRows = 12;
 constexpr int kGridColumns = 5;
+constexpr float kCoverLeft = 1390.0f;  // large cover of the focused game
+constexpr const char* kWallpaperDir = XMB_DATA_DIR "/wallpapers";
+
+// Cloth shapes for shaders/silk.vert, in the order of Settings::waves.
+//   sheets, centre, spread, amplitude, width, twist, curl, frequency, hang,
+//   body, fold, edge, threads
+constexpr std::array<wave_look, 5> kWaveLooks{{
+    {3, -0.12f, 0.20f, 0.34f, 0.40f, 0.85f, 0.16f, 0.80f, 0.0f, 0.13f, 0.62f, 0.34f, 0.0f},
+    {2, -0.10f, 0.06f, 0.26f, 0.17f, 1.25f, 0.22f, 1.00f, 0.0f, 0.20f, 0.75f, 0.45f, 0.0f},
+    {2, -0.08f, 0.16f, 0.30f, 0.36f, 1.05f, 0.20f, 0.90f, 0.0f, 0.02f, 0.30f, 0.30f, 15.0f},
+    {4, -0.25f, -0.22f, 0.26f, 0.00f, 0.00f, 0.00f, 1.15f, 0.55f, 0.24f, 0.34f, 0.42f, 0.0f},
+    {},
+}};
 
 enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kStyleCount };
 constexpr std::array<int, kStyleCount> kStyleSize{34, 25, 25, 29, 46, 21};
@@ -84,7 +99,7 @@ struct Option {
   std::function<void()> act = nullptr;
   std::function<std::vector<Option>()> more = nullptr;  // opens a nested list
   std::function<void()> preview = nullptr;              // runs while focused
-  int swatch = -2;                            // -2 none, else theme colour
+  std::optional<Rgb> tint = std::nullopt;     // colour sample before the label
   bool checked = false;
 };
 using Options = std::vector<Option>;
@@ -112,6 +127,7 @@ struct Level {
   std::vector<Item> items;
   std::function<std::vector<Item>()> rebuild;
   std::string empty;
+  std::string status;  // a line above a grid
   Mode mode = Mode::list;
   float cell_aspect = 1.0f;
   int selected = 0;
@@ -167,6 +183,7 @@ struct Inbox {
   std::optional<std::vector<Photo>> photos;
   std::optional<std::vector<Track>> tracks;
   std::optional<std::vector<Section>> sections;
+  std::optional<std::unordered_map<std::uint64_t, std::string>> icons;
 };
 
 // ---------------------------------------------------------------- helpers
@@ -294,12 +311,65 @@ std::string find_media(std::uint64_t id, std::initializer_list<const char*> name
   return {};
 }
 
-std::string cached_art(std::uint64_t id) {
+std::string title_folder_of(std::uint64_t id) {
+  char folder[96];
+  std::snprintf(folder, sizeof(folder), "%s/%016llx", kTitleDir, static_cast<unsigned long long>(id));
+  return folder;
+}
+
+// What the picker chose comes first, then the user's own files.
+std::string find_icon(std::uint64_t id) {
+  return find_media(id, {"picked_icon.png", "picked_icon.jpg", "icon.png", "icon.jpg"});
+}
+std::string find_background(std::uint64_t id) {
+  return find_media(id, {"picked_background.png", "picked_background.jpg", "background.png",
+                         "background.jpg", "background.jpeg"});
+}
+std::string find_video(std::uint64_t id) {
+  return find_media(id, {"picked_video.mp4", "video.mp4", "video.webm", "video.mkv"});
+}
+
+std::unordered_map<std::uint64_t, std::string> scan_icons() {
+  std::unordered_map<std::uint64_t, std::string> out;
+  for (const DirEntry& entry : list_directory(kTitleDir)) {
+    if (!entry.directory || entry.name.size() != 16) continue;
+    const std::uint64_t id = std::strtoull(entry.name.c_str(), nullptr, 16);
+    std::string icon = find_icon(id);
+    if (!icon.empty()) out[id] = std::move(icon);
+  }
+  return out;
+}
+
+bool copy_file(const std::string& from, const std::string& to) {
+  std::FILE* in = std::fopen(from.c_str(), "rb");
+  std::FILE* out = in != nullptr ? std::fopen(to.c_str(), "wb") : nullptr;
+  bool ok = out != nullptr;
+  std::vector<char> buffer(64 * 1024);
+  for (std::size_t count = 0; ok && (count = std::fread(buffer.data(), 1, buffer.size(), in)) > 0;) {
+    ok = std::fwrite(buffer.data(), 1, count, out) == count;
+  }
+  if (in != nullptr) std::fclose(in);
+  if (out != nullptr) {
+    ok = std::fclose(out) == 0 && ok;
+    if (!ok) std::remove(to.c_str());
+  }
+  return ok;
+}
+
+const char* kind_name(ArtKind kind) {
+  return kind == ArtKind::icon ? "icon" : kind == ArtKind::video ? "video" : "background";
+}
+
+std::string art_stem(std::uint64_t id) {
   char stem[96];
-  std::snprintf(stem, sizeof(stem), "%s/%016llx", kArtCacheDir,
-                static_cast<unsigned long long>(id));
+  std::snprintf(stem, sizeof(stem), "%s/%016llx", kArtCacheDir, static_cast<unsigned long long>(id));
+  return stem;
+}
+
+std::string cached_art(std::uint64_t id) {
+  const std::string stem = art_stem(id);
   for (const char* ext : {".png", ".jpg", ".jpeg"}) {
-    if (file_exists(std::string(stem) + ext)) return std::string(stem) + ext;
+    if (file_exists(stem + ext)) return stem + ext;
   }
   return {};
 }
@@ -327,6 +397,7 @@ struct Launcher::Impl {
   std::vector<Photo> photos;
   std::vector<Track> tracks;
   std::vector<Section> sections;
+  std::unordered_map<std::uint64_t, std::string> own_icons;
   bool titles_ready = false;
   bool homebrew_ready = false;
   Inbox inbox;
@@ -380,15 +451,43 @@ struct Launcher::Impl {
   float launched_time = 0.0f;
 
   // -------------------------------------------------------------- theme
-  std::array<float, 3> top{};
-  std::array<float, 3> bottom{};
-  float night = 0.0f;
+  Theme theme;
+  std::unordered_map<std::string, std::string> themed_icons;
+  Rgb top{};         // as drawn now
+  Rgb bottom{};
+  Rgb wave{};
+  Rgb day_top{};     // the chosen colour without the time of day
+  Rgb day_bottom{};
   bool theme_ready = false;
   double wave_clock = 20.0;
   std::string art_path;       // wanted picture
   std::string art_shown;      // picture being drawn
   float art_t = 0.0f;
-  float wallpaper_t = 0.0f;
+  std::string wallpaper_now;
+  double wallpaper_check = 0.0;
+  std::string big_path;       // large cover on the right
+  float big_t = 0.0f;
+
+  VideoPlayer video;
+  VideoPlayer::Frame video_frame;
+  std::string video_path;     // wanted film, "" = none
+  bool video_ready = false;   // a picture of it has been uploaded
+  float video_t = 0.0f;
+
+  // Choosing artwork for one game
+  struct Picker {
+    std::uint64_t id = 0;
+    ArtKind kind = ArtKind::icon;
+    std::string query;
+    std::vector<ArtItem> found;
+    bool searching = false;
+  };
+  std::optional<Picker> picker;
+  struct Fetch {
+    std::uint64_t id = 0;
+    ArtKind kind = ArtKind::icon;
+  };
+  std::optional<Fetch> fetch;
 
   std::tm clock{};
   DeviceStatus device;
@@ -535,6 +634,7 @@ struct Launcher::Impl {
       platform.prepare_worker();
       auto users_found = platform.load_users();
       post(inbox.users, std::move(users_found));
+      post(inbox.icons, scan_icons());
       post(inbox.titles, platform.load_titles(user));
       post(inbox.homebrew, platform.load_homebrew());
       post(inbox.sections, scan_sections());
@@ -572,6 +672,7 @@ struct Launcher::Impl {
         return true;
       };
       take(inbox.users, users);
+      take(inbox.icons, own_icons);
       if (take(inbox.titles, titles)) titles_ready = true;
       if (take(inbox.homebrew, homebrew)) homebrew_ready = true;
       take(inbox.photos, photos);
@@ -770,7 +871,7 @@ struct Launcher::Impl {
       show_notice(S("Не удалось записать на SD-карту", "Could not write to the SD card"));
     }
     apply_settings();
-    configure_art();
+    platform.art_key(settings.steamgriddb_key);
     refresh();
   }
 
@@ -778,10 +879,22 @@ struct Launcher::Impl {
     const bool before = russian;
     apply_language();
     if (before != russian && !columns.empty()) refresh();
+    if (theme.path != settings.theme) load_current_theme();
     platform.set_volumes(settings.ui_volume, settings.music_volume);
     focus_done = false;  // artwork or game music may have been switched
     if (settings.game_art == 0) art_path.clear();
+    if (settings.game_video == 0) video_path.clear();
     if (settings.game_music == 0 && playing.empty()) platform.music_stop();
+  }
+
+  void load_current_theme() {
+    theme = load_theme(settings.theme, russian);
+    if (theme.path.empty()) {  // deleted from the card: back to the standard look
+      settings.theme.clear();
+      if (settings.color == kColorOfTheme) settings.color = kColorByMonth;
+    }
+    themed_icons.clear();
+    platform.load_sounds(theme.sounds ? theme.path + "/sounds" : std::string{});
   }
 
   std::string ask_folder_name(const std::string& initial) {
@@ -832,7 +945,9 @@ struct Launcher::Impl {
       option.label = label;
       option.checked = value == before;
       if (option.checked) panel.selected = static_cast<int>(i);
-      if (swatches && value >= 0) option.swatch = value;
+      if (swatches && value >= 0) {
+        option.tint = value == kColorOfTheme ? theme.bottom : swatch(value).bottom;
+      }
       option.preview = [this, field, value = value] {
         settings.*field = value;
         apply_settings();
@@ -872,6 +987,71 @@ struct Launcher::Impl {
               int Settings::*field) {
     return choice(key, std::move(title), std::move(description), std::move(icon), field,
                   {{1, S("Вкл.", "On")}, {0, S("Выкл.", "Off")}});
+  }
+
+  // One of the console's own settings. Rows the console does not offer are
+  // left out. `live` applies the value while the cursor moves.
+  void add_system(std::vector<Item>& out, const char* key, std::string title,
+                  std::string description, SystemOption option,
+                  std::vector<std::pair<int, std::string>> values, bool live = false) {
+    const int now = platform.system_get(option);
+    if (now < 0) return;
+    Item item = action(key, title, std::move(description), sys("ps3/menu_drivers"), {});
+    const bool percent = option == SystemOption::volume || option == SystemOption::vibration;
+    if (percent) item.value = std::to_string(now) + "%";
+    for (const auto& [value, label] : values) {
+      if (value == now) item.value = label;
+    }
+    item.act = [this, title = std::move(title), option, values = std::move(values), live] {
+      const int before = platform.system_get(option);
+      const auto set = [this, option](int value) {
+        const std::string error = platform.system_set(option, value);
+        if (!error.empty()) {
+          message(S("Консоль не приняла настройку", "The console refused the setting"),
+                  S("Код ошибки: ", "Error code: ") + error);
+        }
+        refresh();
+      };
+      Panel panel;
+      panel.title = title;
+      int nearest = 1000;
+      for (const auto& [value, label] : values) {
+        Option row;
+        row.label = label;
+        row.checked = value == before;
+        if (std::abs(value - before) < nearest) {
+          nearest = std::abs(value - before);
+          panel.selected = static_cast<int>(panel.options.size());
+        }
+        if (live) row.preview = [this, option, value = value] { platform.system_set(option, value); };
+        if (option == SystemOption::bluetooth && value == 0) {
+          row.act = [this, set] {
+            confirm(S("Беспроводные контроллеры перестанут работать, пока Bluetooth выключен. "
+                      "Включить его можно сенсорным экраном или присоединёнными Joy-Con.",
+                      "Wireless controllers stop working while Bluetooth is off. Use the touch "
+                      "screen or attached Joy-Con to turn it back on."),
+                    S("Выключить", "Turn off"), [set] { set(0); });
+          };
+        } else {
+          row.act = [set, value = value] { set(value); };
+        }
+        panel.options.push_back(std::move(row));
+      }
+      if (live) {
+        panel.cancel = [this, option, before] { platform.system_set(option, before); };
+      }
+      open_panel(std::move(panel));
+    };
+    out.push_back(std::move(item));
+  }
+
+  std::vector<std::pair<int, std::string>> on_off() const {
+    return {{1, S("Вкл.", "On")}, {0, S("Выкл.", "Off")}};
+  }
+  static std::vector<std::pair<int, std::string>> percents() {
+    std::vector<std::pair<int, std::string>> out;
+    for (int value = 0; value <= 100; value += 10) out.push_back({value, std::to_string(value) + "%"});
+    return out;
   }
 
   Item action(const char* key, std::string title, std::string description, Icon icon,
@@ -1014,7 +1194,8 @@ struct Launcher::Impl {
   std::vector<Item> settings_items() {
     std::vector<Item> out;
     out.push_back(folder("theme", S("Настройки темы", "Theme Settings"),
-                         S("Цвет, фон и волны.", "Colour, background and waves."),
+                         S("Темы, цвет, волны, картинка и вид панелей.",
+                           "Themes, colour, waves, picture and panels."),
                          badge("xmb/palette"), &Impl::theme_items));
     out.push_back(folder("library", S("Настройки игр", "Game Settings"),
                          S("Порядок, вид списка, обложки и скрытые игры.",
@@ -1036,16 +1217,23 @@ struct Launcher::Impl {
                          S("Язык, шрифт, заставка и дополнительные разделы.",
                            "Language, font, startup screen and extra categories."),
                          badge("categories/icon_category_settings"), &Impl::menu_items));
+    out.push_back(folder("power-saving", S("Настройки энергосбережения", "Power Save Settings"),
+                         S("Когда консоль засыпает сама.", "When the console goes to sleep."),
+                         badge("xmb/moon"), &Impl::sleep_items));
+    out.push_back(folder("console", S("Настройки консоли", "Console Settings"),
+                         S("Имя консоли, обновления, хранение снимков и другое.",
+                           "Console name, updates, screenshots and more."),
+                         badge("items/icon_switch_settings"), &Impl::console_items));
     out.push_back(action("controllers", S("Настройки контроллеров", "Controller Settings"),
                          S("Открывает системное окно подключения контроллеров.",
                            "Opens the console's controller window."),
                          badge("xmb/controller"),
                          [this] { run_action(SystemAction::controllers); }));
-    out.push_back(action("switch", S("Настройки Nintendo Switch", "Nintendo Switch Settings"),
-                         S("Открывает меню HOME: системные настройки находятся в нём, "
-                           "и консоль не даёт приложениям открыть их напрямую.",
-                           "Opens the HOME Menu: the console keeps its settings there and "
-                           "does not let apps open them directly."),
+    out.push_back(action("switch", S("Меню HOME", "HOME Menu"),
+                         S("Остальное — обновление прошивки, родительский контроль, перенос "
+                           "данных, экран телевизора — есть только в системных настройках.",
+                           "The rest (system update, parental controls, data transfer, TV output) "
+                           "exists only in the system settings."),
                          sys("items/icon_switch_settings"),
                          [this] { run_action(SystemAction::home_menu); }));
     out.push_back(action("system", S("Сведения о системе", "System Information"),
@@ -1069,29 +1257,153 @@ struct Launcher::Impl {
     return out;
   }
 
+  // The settings a theme brings; whatever it leaves out stays as it is.
+  static Settings with_theme(Settings out, const Theme& t) {
+    out.theme = t.path;
+    if (t.has_colors) out.color = kColorOfTheme;
+    if (t.waves >= 0) out.waves = t.waves;
+    if (t.speed >= 0) out.wave_speed = t.speed;
+    if (t.brightness >= 0) out.wave_brightness = t.brightness;
+    if (t.sparks >= 0) out.particles = t.sparks;
+    if (t.panels >= 0) out.panels = t.panels;
+    if (t.status >= 0) out.status_style = t.status;
+    out.picture = t.picture.empty() ? 0 : 1;
+    out.wallpaper = t.picture;
+    return out;
+  }
+  static Settings without_theme(Settings out) {
+    const Settings fresh;
+    out.theme.clear();
+    out.wallpaper.clear();
+    for (const auto field : {&Settings::color, &Settings::waves, &Settings::wave_speed,
+                             &Settings::wave_brightness, &Settings::particles, &Settings::panels,
+                             &Settings::status_style, &Settings::picture}) {
+      out.*field = fresh.*field;
+    }
+    return out;
+  }
+
+  void choose_theme() {
+    const Settings before = settings;
+    Panel panel;
+    panel.title = S("Тема", "Theme");
+    const auto add = [&](std::string label, std::optional<Rgb> tint, const Settings& look) {
+      Option option;
+      option.label = std::move(label);
+      option.tint = tint;
+      option.checked = before.theme == look.theme;
+      if (option.checked) panel.selected = static_cast<int>(panel.options.size());
+      option.preview = [this, look] {
+        settings = look;
+        apply_settings();
+      };
+      option.act = [this, look] {
+        settings = look;
+        settings_changed();
+      };
+      panel.options.push_back(std::move(option));
+    };
+    add(S("Стандартная", "Standard"), swatch(clock.tm_mon).bottom, without_theme(before));
+    for (const Theme& entry : list_themes(russian)) {
+      add(entry.name, entry.has_colors ? std::optional<Rgb>(entry.bottom) : std::nullopt,
+          with_theme(before, entry));
+    }
+    panel.cancel = [this, before] {
+      settings = before;
+      apply_settings();
+    };
+    open_panel(std::move(panel));
+  }
+
+  void save_current_theme() {
+    std::string name;
+    if (!platform.keyboard(S("Название темы", "Theme name"), name)) return;
+    name = Library::clean_folder_name(name);
+    if (name.empty()) return;
+    for (const Theme& entry : list_themes(russian)) {
+      if (entry.path == std::string(kThemeDir) + "/" + name) {
+        show_notice(S("Тема с таким названием уже есть", "A theme with this name already exists"));
+        return;
+      }
+    }
+    Theme made;
+    made.name = name;
+    made.top = day_top;
+    made.bottom = day_bottom;
+    made.has_wave = settings.color == kColorOfTheme && theme.has_wave;
+    made.wave = theme.wave;
+    made.ink = theme.ink;
+    made.waves = settings.waves;
+    made.speed = settings.wave_speed;
+    made.brightness = settings.wave_brightness;
+    made.sparks = settings.particles;
+    made.panels = settings.panels;
+    made.status = settings.status_style;
+    const std::string folder = save_theme(made);
+    const std::string picture = wallpaper();
+    if (folder.empty() ||
+        (!picture.empty() && !copy_file(picture, folder + "/background" + lower_extension(picture)))) {
+      show_notice(S("Не удалось записать на SD-карту", "Could not write to the SD card"));
+      return;
+    }
+    settings = with_theme(settings, load_theme(folder, russian));
+    settings_changed();
+    show_notice(S("Тема сохранена", "Theme saved"));
+  }
+
   std::vector<Item> theme_items() {
     std::vector<Item> out;
     const Icon dot = sys("ps3/menu_drivers");
-    std::vector<std::pair<int, std::string>> colors{{-1, S("Исходный", "Original")}};
-    const std::array<const char*, 12> ru{"Январь", "Февраль", "Март", "Апрель", "Май",
-                                         "Июнь", "Июль", "Август", "Сентябрь", "Октябрь",
-                                         "Ноябрь", "Декабрь"};
-    for (int i = 0; i < 12; ++i) {
-      colors.push_back({i, russian ? std::string(ru[static_cast<std::size_t>(i)])
-                                   : std::string(openxmb::switch_port::month_name(i))});
-    }
+    Item themes = action("themes", S("Тема", "Theme"),
+                         S("Свои темы: папки в /switch/SwitchXMB/themes с файлом theme.txt.",
+                           "Own themes: folders with theme.txt in /switch/SwitchXMB/themes."),
+                         dot, [this] { choose_theme(); });
+    themes.value = theme.name.empty() ? S("Стандартная", "Standard") : theme.name;
+    out.push_back(std::move(themes));
+    std::vector<std::pair<int, std::string>> colors{{kColorByMonth, S("Исходный", "Original")}};
+    if (theme.has_colors) colors.push_back({kColorOfTheme, S("Из темы", "From the theme")});
+    for (int i = 0; i < swatch_count(); ++i) colors.push_back({i, S(swatch(i).ru, swatch(i).en)});
     out.push_back(choice("color", S("Цвет", "Color"),
                          S("Цвет фона. Исходный меняется каждый месяц, как на PS3.",
                            "Background colour. Original changes every month, like on PS3."),
                          dot, &Settings::color, std::move(colors), true));
-    out.push_back(choice("background", S("Фон", "Background"),
-                         S("Своя картинка: /switch/SwitchXMB/background.png или .jpg",
-                           "Own picture: /switch/SwitchXMB/background.png or .jpg"),
-                         dot, &Settings::background,
-                         {{0, S("Оригинал", "Original")},
-                          {1, S("Простые волны", "Simple waves")},
-                          {2, S("Без волн", "No waves")},
-                          {3, S("Своя картинка", "Own picture")}}));
+    out.push_back(choice("waves", S("Волны", "Waves"), {}, dot, &Settings::waves,
+                         {{0, S("Шёлк", "Silk")},
+                          {1, S("Лента", "Ribbon")},
+                          {2, S("Нити", "Threads")},
+                          {3, S("Холмы", "Hills")},
+                          {4, S("Без волн", "None")}}));
+    // Only the rows that change the chosen background are offered.
+    if (settings.waves != 4) {
+      out.push_back(choice("speed", S("Скорость волн", "Wave speed"), {}, dot,
+                           &Settings::wave_speed,
+                           {{0, S("Стоят на месте", "Still")},
+                            {50, S("Медленно", "Slow")},
+                            {100, S("Обычно", "Normal")},
+                            {160, S("Быстро", "Fast")}}));
+      out.push_back(choice("bright", S("Яркость волн", "Wave brightness"), {}, dot,
+                           &Settings::wave_brightness,
+                           {{60, "60%"}, {80, "80%"}, {100, "100%"}, {120, "120%"}}));
+      out.push_back(toggle("particles", S("Искры", "Sparkles"),
+                           S("Мерцающие частицы вдоль волн.", "Glittering dust along the waves."),
+                           dot, &Settings::particles));
+      out.push_back(toggle("waves-over", S("Волны поверх картинок", "Waves over pictures"),
+                           S("Волны остаются видны на фоне игр и вашей картинке.",
+                             "Waves stay visible over game backgrounds and your picture."),
+                           dot, &Settings::waves_over));
+    }
+    Item picture = folder("picture", S("Картинка на фоне", "Background picture"),
+                          S("Снимок из альбома или файл из /switch/SwitchXMB/wallpapers.",
+                            "A screenshot or a file from /switch/SwitchXMB/wallpapers."),
+                          dot, &Impl::picture_items);
+    picture.open = [this, open = picture.open] {
+      Level level = open();
+      level.mode = Mode::grid;
+      level.cell_aspect = 16.0f / 9.0f;
+      return level;
+    };
+    picture.value = wallpaper().empty() ? S("Нет", "None") : S("Есть", "Set");
+    out.push_back(std::move(picture));
     out.push_back(choice("daynight", S("Время суток", "Time of day"),
                          S("Вечером и ночью фон темнеет.",
                            "The background gets darker in the evening and at night."),
@@ -1102,25 +1414,127 @@ struct Launcher::Impl {
                           {3, S("Сумерки", "Dusk")},
                           {4, S("Вечер", "Evening")},
                           {5, S("Ночь", "Night")}}));
-    // Only the rows that change the chosen background are offered.
-    if (settings.background <= 1) {
-      out.push_back(choice("speed", S("Скорость волн", "Wave speed"), {}, dot,
-                           &Settings::wave_speed,
-                           {{0, S("Стоят на месте", "Still")},
-                            {50, S("Медленно", "Slow")},
-                            {100, S("Обычно", "Normal")},
-                            {160, S("Быстро", "Fast")}}));
+    out.push_back(choice("panels", S("Панели", "Panels"),
+                         S("Матовое стекло размывает фон под меню и окнами.",
+                           "Frosted glass blurs the background under menus and windows."),
+                         dot, &Settings::panels,
+                         {{0, S("Стекло", "Glass")}, {1, S("Как на PS3", "PS3 style")}}));
+    out.push_back(action("save-theme", S("Сохранить как тему…", "Save as a theme…"),
+                         S("Записывает нынешний вид в новую папку темы.",
+                           "Writes the current look to a new theme folder."),
+                         dot, [this] { save_current_theme(); }));
+    return out;
+  }
+
+  void use_wallpaper(const std::string& path) {
+    settings.wallpaper = path;
+    settings.picture = 1;
+    settings_changed();
+    show_notice(S("Картинка стоит на фоне меню", "The picture is now the menu background"));
+  }
+
+  std::vector<Item> picture_items() {
+    std::vector<Item> out;
+    out.push_back(action("none", S("Без картинки", "No picture"), {}, sys("xmb/restart"), [this] {
+      settings.picture = 0;
+      settings.wallpaper.clear();
+      settings_changed();
+      show_notice(S("Картинка убрана", "The picture is removed"));
+    }));
+    const auto add = [&](const std::string& path, std::string title, std::string from) {
+      Item item = action(path.c_str(), std::move(title), std::move(from),
+                         Icon{path, false, true, 16.0f / 9.0f},
+                         [this, path] { use_wallpaper(path); });
+      item.star = settings.picture != 0 && settings.wallpaper == path;
+      out.push_back(std::move(item));
+    };
+    for (const char* name : {"background.png", "background.jpg", "background.jpeg"}) {
+      const std::string path = std::string(kDataDir) + "/" + name;
+      if (file_exists(path)) add(path, name, "/switch/SwitchXMB");
     }
-    if (settings.background != 3) {
-      out.push_back(choice("bright", S("Яркость фона", "Background brightness"), {}, dot,
-                           &Settings::wave_brightness,
-                           {{60, "60%"}, {80, "80%"}, {100, "100%"}, {120, "120%"}}));
+    for (const DirEntry& entry : list_directory(kWallpaperDir)) {
+      const std::string ext = lower_extension(entry.name);
+      if (entry.directory || (ext != ".png" && ext != ".jpg" && ext != ".jpeg")) continue;
+      add(std::string(kWallpaperDir) + "/" + entry.name, entry.name, "/switch/SwitchXMB/wallpapers");
     }
-    if (settings.background == 0) {
-      out.push_back(toggle("particles", S("Искры", "Sparkles"),
-                           S("Мерцающие частицы вдоль волны.", "Glittering dust along the wave."),
-                           dot, &Settings::particles));
+    for (std::size_t i = 0; i < std::min<std::size_t>(photos.size(), 60); ++i) {
+      add(photos[i].path, photo_title(photos[i].path), S("Альбом", "Album"));
     }
+    return out;
+  }
+
+  // ------------------------------------------------------ console settings
+  std::vector<Item> sleep_items() {
+    std::vector<Item> out;
+    const std::string minutes = S(" мин", " min");
+    const std::string hours = S(" ч", " h");
+    add_system(out, "sleep-handheld", S("Сон в портативном режиме", "Sleep in handheld mode"),
+               S("Если никто не нажимает кнопки.", "When nobody presses a button."),
+               SystemOption::sleep_handheld,
+               {{0, "1" + minutes}, {1, "3" + minutes}, {2, "5" + minutes}, {3, "10" + minutes},
+                {4, "30" + minutes}, {5, S("Никогда", "Never")}});
+    add_system(out, "sleep-docked", S("Сон на телевизоре", "Sleep on TV"),
+               S("Если консоль стоит в док-станции.", "While the console is docked."),
+               SystemOption::sleep_docked,
+               {{0, "1" + hours}, {1, "2" + hours}, {2, "3" + hours}, {3, "6" + hours},
+                {4, "12" + hours}, {5, S("Никогда", "Never")}});
+    add_system(out, "lock", S("Экран блокировки", "Lock screen"),
+               S("После сна консоль ждёт трёх нажатий.", "Asks for three presses after sleep."),
+               SystemOption::lock_screen, on_off());
+    if (out.empty()) out.push_back(unavailable());
+    return out;
+  }
+
+  Item unavailable() {
+    return action("unavailable", S("Недоступно", "Unavailable"),
+                  S("Консоль не даёт этой программе читать свои настройки.",
+                    "The console does not let this program read its settings."),
+                  sys("xmb/info"), {});
+  }
+
+  std::vector<Item> console_items() {
+    std::vector<Item> out;
+    const std::string restart = S("Может понадобиться перезапуск консоли.",
+                                  "The console may need a restart.");
+    Item name = action("nickname", S("Имя консоли", "Console name"),
+                       S("Его видят телефоны и другие консоли рядом.",
+                         "Phones and other consoles nearby see it."),
+                       sys("ps3/menu_drivers"), [this] {
+      std::string text = platform.system_info().nickname;
+      if (!platform.keyboard(S("Имя консоли", "Console name"), text) || text.empty()) return;
+      const std::string error = platform.set_nickname(text);
+      if (!error.empty()) {
+        message(S("Консоль не приняла имя", "The console refused the name"),
+                S("Код ошибки: ", "Error code: ") + error);
+      }
+      refresh();
+    });
+    name.value = platform.system_info().nickname;
+    if (!name.value.empty()) out.push_back(std::move(name));
+    add_system(out, "system-theme", S("Тема системных окон", "System windows theme"),
+               S("Клавиатура, альбом и меню HOME. ", "Keyboard, album and HOME Menu. ") + restart,
+               SystemOption::system_theme, {{0, S("Светлая", "Light")}, {1, S("Тёмная", "Dark")}});
+    add_system(out, "album-storage", S("Куда сохранять снимки", "Save screenshots to"), {},
+               SystemOption::album_storage,
+               {{1, S("SD-карта", "SD card")}, {0, S("Память консоли", "Console memory")}});
+    add_system(out, "vibration", S("Сила вибрации", "Vibration strength"), {},
+               SystemOption::vibration, percents());
+    add_system(out, "auto-download", S("Автообновление игр", "Update games automatically"),
+               S("Консоль скачивает обновления игр сама.", "The console downloads game updates."),
+               SystemOption::auto_download, on_off());
+    add_system(out, "auto-firmware", S("Автозагрузка прошивки", "Download system updates"),
+               S("Если на консоли кастомная прошивка, проверьте её совместимость до обновления.",
+                 "With custom firmware, check that it supports a new version before updating."),
+               SystemOption::auto_firmware, on_off());
+    add_system(out, "error-reports", S("Отправка отчётов", "Send error reports"),
+               S("Сведения об ошибках уходят в Nintendo.", "Error information goes to Nintendo."),
+               SystemOption::error_reports, on_off());
+    add_system(out, "usb3", S("USB 3.0 в док-станции", "USB 3.0 in the dock"),
+               S("Быстрее, но может мешать беспроводным контроллерам. ",
+                 "Faster, but can disturb wireless controllers. ") + restart,
+               SystemOption::usb3, on_off());
+    out.push_back(action("mii", S("Редактор Mii", "Mii editor"), {}, sys("ps3/menu_user"),
+                         [this] { run_action(SystemAction::mii); }));
     return out;
   }
 
@@ -1164,12 +1578,23 @@ struct Launcher::Impl {
                            "или из SteamGridDB.",
                            "Shows /switch/SwitchXMB/titles/<ID>/background.png or SteamGridDB art."),
                          dot, &Settings::game_art));
-    out.push_back(toggle("sgdb", "SteamGridDB",
-                         S("Скачивает фоны по названию игры. Нужен ваш ключ API; названия игр "
-                           "отправляются на steamgriddb.com.",
-                           "Downloads backgrounds by game name. Needs your API key; game names "
-                           "are sent to steamgriddb.com."),
-                         dot, &Settings::steamgriddb));
+    out.push_back(toggle("video", S("Видео выбранной игры", "Game video"),
+                         S("Ролик без звука вместо картинки. Выбирается в параметрах игры.",
+                           "A silent film instead of the picture. Choose it in the game options."),
+                         dot, &Settings::game_video));
+    out.push_back(toggle("big-cover", S("Большая обложка", "Large cover"),
+                         S("Обложка выбранной игры справа от списка.",
+                           "Cover of the focused game to the right of the list."),
+                         dot, &Settings::big_cover));
+    out.push_back(choice("auto-art", S("Автозагрузка фонов", "Download backgrounds"),
+                         S("Ищет фон по названию игры. Название отправляется на выбранные сайты: "
+                           "steamgriddb.com (нужен ключ), Steam и Nintendo.",
+                           "Looks for a background by game name. The name is sent to the chosen "
+                           "sites: steamgriddb.com (needs a key), Steam and Nintendo."),
+                         dot, &Settings::auto_art,
+                         {{0, S("Выкл.", "Off")},
+                          {1, S("SteamGridDB", "SteamGridDB")},
+                          {2, S("Все источники", "All sources")}}));
     Item key = action("sgdb-key", S("Ключ SteamGridDB", "SteamGridDB key"),
                       S("Бесплатный ключ: steamgriddb.com → Preferences → API.",
                         "Free key: steamgriddb.com → Preferences → API."),
@@ -1179,7 +1604,6 @@ struct Launcher::Impl {
       std::erase_if(text, [](char c) { return static_cast<unsigned char>(c) <= ' '; });
       settings.steamgriddb_key = text;
       settings_changed();
-      configure_art();
       show_notice(S("Ключ сохранён", "Key saved"));
     });
     key.value = settings.steamgriddb_key.empty() ? S("Не указан", "Not set") : S("Указан", "Set");
@@ -1217,6 +1641,9 @@ struct Launcher::Impl {
       item.value = std::to_string(brightness) + "%";
       out.push_back(std::move(item));
     }
+    add_system(out, "auto-brightness", S("Автояркость", "Auto-brightness"),
+               S("Экран подстраивается под освещение.", "The screen adapts to the room."),
+               SystemOption::auto_brightness, on_off());
     out.push_back(choice("status", S("Строка состояния", "Status bar"), {}, dot,
                          &Settings::status_style,
                          {{0, S("Рамка, как на PS3", "PS3 frame")},
@@ -1268,6 +1695,10 @@ struct Launcher::Impl {
                                                            {2, S("Обычно", "Normal")},
                                                            {3, S("Громко", "High")}};
     std::vector<Item> out;
+    add_system(out, "volume", S("Громкость консоли", "Console volume"),
+               S("Для динамиков, наушников или телевизора — что подключено сейчас.",
+                 "For the speakers, headphones or TV in use now."),
+               SystemOption::volume, percents(), true);
     out.push_back(choice("ui-volume", S("Звуки интерфейса", "Interface sounds"), {}, dot,
                          &Settings::ui_volume, volumes));
     out.push_back(choice("music-volume", S("Громкость музыки", "Music volume"), {}, dot,
@@ -1292,6 +1723,8 @@ struct Launcher::Impl {
                          {{0, S("День/месяц", "Day/month")},
                           {1, S("Месяц/день", "Month/day")},
                           {2, S("Не показывать", "Hidden")}}));
+    add_system(out, "auto-clock", S("Время из интернета", "Set clock from the internet"), {},
+               SystemOption::auto_clock, on_off());
     return out;
   }
 
@@ -1341,10 +1774,6 @@ struct Launcher::Impl {
     row("Режим запуска", "Run mode",
         platform.application_mode() ? S("Приложение (полный доступ)", "Application (full access)")
                                     : S("Апплет (часть функций ограничена)", "Applet (limited)"));
-    row("Волна PS3", "PS3 wave",
-        file_exists(kLinesPath) ? S("Ваш lines.qrc", "Your lines.qrc")
-                                : S("Встроенная замена (нет lines.qrc)",
-                                    "Built-in stand-in (no lines.qrc)"));
     open_dialog(std::move(box));
   }
 
@@ -1361,7 +1790,8 @@ struct Launcher::Impl {
       if (!item.sub.empty()) item.sub += "  ·  ";
       item.sub += played;
     }
-    item.icon = {title.icon, false, true};
+    const auto own = own_icons.find(title.id);
+    item.icon = {own != own_icons.end() ? own->second : title.icon, false, true};
     item.title_id = title.id;
     item.star = library.favorite(title.id);
     item.act = [this, id = title.id] { launch_title(id); };
@@ -1385,6 +1815,16 @@ struct Launcher::Impl {
     sort.label = S("Упорядочить", "Sort by");
     sort.more = [this] { return sort_options(); };
     out.push_back(std::move(sort));
+    Option look;
+    look.label = S("Оформление", "Artwork");
+    look.more = [this, id] {
+      Options kinds;
+      kinds.push_back({S("Обложка", "Cover"), [this, id] { open_picker(id, ArtKind::icon); }});
+      kinds.push_back({S("Фон", "Background"), [this, id] { open_picker(id, ArtKind::background); }});
+      kinds.push_back({S("Видео", "Video"), [this, id] { open_picker(id, ArtKind::video); }});
+      return kinds;
+    };
+    out.push_back(std::move(look));
     out.push_back({library.hidden(id) ? S("Вернуть в список", "Show") : S("Скрыть", "Hide"),
                    [this, id] {
       const bool hide = !library.hidden(id);
@@ -1396,7 +1836,192 @@ struct Launcher::Impl {
       }
     }});
     out.push_back({S("Информация", "Information"), [this, id] { show_title_info(id); }});
+    out.push_back({S("Удалить с консоли", "Delete from console"), [this, id] { delete_title(id); }});
     return out;
+  }
+
+  void delete_title(std::uint64_t id) {
+    const TitleInfo* title = find_title(id);
+    if (title == nullptr) return;
+    confirm(S("Удалить «", "Delete \"") + title->name +
+                S("» с консоли вместе с обновлениями и дополнениями? Сохранения останутся. "
+                  "Чтобы вернуть игру, её придётся установить заново.",
+                  "\" from the console with its updates and add-ons? Save data stays. To play "
+                  "again you will have to install the game again."),
+            S("Удалить", "Delete"), [this, id] {
+      const std::string error = platform.delete_title(id);
+      if (!error.empty()) {
+        message(S("Не удалось удалить игру", "The game could not be deleted"),
+                S("Код ошибки: ", "Error code: ") + error);
+        return;
+      }
+      std::erase_if(titles, [id](const TitleInfo& entry) { return entry.id == id; });
+      refresh();
+      show_notice(S("Игра удалена", "The game is deleted"));
+    });
+  }
+
+  // ------------------------------------------------------------- artwork
+  static constexpr std::array<const char*, 4> kPickedTypes{".png", ".jpg", ".mp4", ".jpeg"};
+
+  void open_picker(std::uint64_t id, ArtKind kind) {
+    const TitleInfo* title = find_title(id);
+    if (title == nullptr) return;
+    picker = Picker{id, kind, title->name, {}, true};
+    Level level;
+    level.id = std::string("art-") + kind_name(kind);
+    level.mode = Mode::grid;
+    level.cell_aspect = kind == ArtKind::icon ? 1.0f : 16.0f / 9.0f;
+    level.items = picker_items();
+    level.rebuild = [this] { return picker_items(); };
+    open_level(std::move(level));
+    platform.art_search(kind, picker->query);
+  }
+
+  std::vector<Item> picker_items() {
+    std::vector<Item> out;
+    if (!picker) return out;
+    const std::uint64_t id = picker->id;
+    const ArtKind kind = picker->kind;
+    const float aspect = kind == ArtKind::icon ? 1.0f : 16.0f / 9.0f;
+    const auto options = [this] {
+      Options rows;
+      rows.push_back({S("Искать по другому названию…", "Search for another name…"), [this] {
+        if (!picker) return;
+        std::string text = picker->query;
+        if (!platform.keyboard(S("Название игры", "Game name"), text) || text.empty()) return;
+        picker->query = text;
+        picker->found.clear();
+        picker->searching = true;
+        platform.art_search(picker->kind, text);
+        refresh();
+      }});
+      return rows;
+    };
+    out.push_back(action("standard", kind == ArtKind::video ? S("Без видео", "No video")
+                                                            : S("Стандартное", "Standard"),
+                         S("Убирает выбранное раньше. Ваши собственные файлы остаются.",
+                           "Removes an earlier choice. Your own files stay."),
+                         sys("xmb/restart"), [this, id, kind] {
+      remove_picked(id, kind);
+      artwork_changed(id, S("Возвращён обычный вид", "Back to the standard look"));
+    }));
+    const auto local = [&](const std::string& path, std::string label, std::string from) {
+      if (path.empty()) return;
+      out.push_back(action(path.c_str(), std::move(label), std::move(from),
+                           Icon{path, false, true, aspect}, [this, id, kind, path] {
+        const std::string folder = title_folder_of(id);
+        mkdir(folder.c_str(), 0777);
+        remove_picked(id, kind);
+        const bool ok = copy_file(path, folder + "/picked_" + kind_name(kind) + lower_extension(path));
+        artwork_changed(id, ok ? S("Готово", "Done")
+                               : S("Не удалось записать на SD-карту", "Could not write to the SD card"));
+      }));
+    };
+    if (kind == ArtKind::icon) {
+      const TitleInfo* title = find_title(id);
+      if (title != nullptr) local(title->icon, S("Значок игры", "Game icon"), S("Консоль", "Console"));
+    }
+    for (const ArtItem& found : picker->found) {
+      Item item = action(found.url.c_str(), found.label, found.source,
+                         Icon{found.thumb, false, true, aspect}, [this, id, found] {
+        if (fetch) {
+          show_notice(S("Дождитесь конца загрузки", "Wait for the download to finish"));
+          return;
+        }
+        const std::string folder = title_folder_of(id);
+        mkdir(folder.c_str(), 0777);
+        fetch = Fetch{id, found.kind};
+        platform.art_fetch(found, folder + "/new_" + kind_name(found.kind));
+      });
+      out.push_back(std::move(item));
+    }
+    if (kind == ArtKind::background) {
+      for (std::size_t i = 0; i < std::min<std::size_t>(photos.size(), 15); ++i) {
+        local(photos[i].path, photo_title(photos[i].path), S("Альбом", "Album"));
+      }
+    }
+    for (Item& item : out) item.options = options;
+    return out;
+  }
+
+  void remove_picked(std::uint64_t id, ArtKind kind) {
+    if (kind == ArtKind::video) stop_video();
+    for (const char* type : kPickedTypes) {
+      const std::string path = title_folder_of(id) + "/picked_" + kind_name(kind) + type;
+      if (!file_exists(path)) continue;
+      std::remove(path.c_str());
+      textures.forget(path);
+    }
+  }
+
+  // Shows the new choice and returns to the game.
+  void artwork_changed(std::uint64_t id, std::string text) {
+    std::string icon = find_icon(id);
+    if (icon.empty()) {
+      own_icons.erase(id);
+    } else {
+      own_icons[id] = std::move(icon);
+    }
+    if (art_shown.starts_with(title_folder_of(id))) art_shown.clear();
+    if (picker && !stack.empty() && stack.back().id.starts_with("art-")) go_back();
+    focus_done = false;
+    refresh();
+    show_notice(std::move(text));
+  }
+
+  void update_artwork() {
+    Level* level = !stack.empty() && stack.back().id.starts_with("art-") ? &stack.back() : nullptr;
+    if (picker && level == nullptr) {
+      platform.art_cancel();
+      picker.reset();
+    }
+    if (picker) {
+      const std::size_t before = picker->found.size();
+      const bool searching = platform.art_results(picker->found);
+      if (before != picker->found.size() || searching != picker->searching) {
+        picker->searching = searching;
+        refresh();
+        level = &stack.back();
+      }
+    }
+    const ArtDownload download = fetch ? platform.art_download() : ArtDownload{};
+    if (level != nullptr) {
+      if (fetch) {
+        level->status = S("Скачивание", "Downloading") +
+                        (download.percent > 0 ? " " + std::to_string(download.percent) + "%" : "…");
+      } else if (picker->searching) {
+        level->status = S("Поиск в интернете…", "Searching the internet…");
+      } else if (picker->found.empty()) {
+        level->status = S("В интернете ничего не нашлось. X: искать по другому названию",
+                          "Nothing found online. X: search for another name");
+      } else {
+        level->status.clear();
+      }
+    }
+    if (!fetch || download.state == ArtDownload::State::running) return;
+    const Fetch done = *std::exchange(fetch, std::nullopt);
+    const std::string stem = title_folder_of(done.id) + "/new_" + kind_name(done.kind);
+    for (const char* type : kPickedTypes) {
+      if (!file_exists(stem + type)) continue;
+      if (download.state != ArtDownload::State::done) {
+        std::remove((stem + type).c_str());
+        continue;
+      }
+      remove_picked(done.id, done.kind);
+      const std::string to = title_folder_of(done.id) + "/picked_" + kind_name(done.kind) + type;
+      if (std::rename((stem + type).c_str(), to.c_str()) != 0) continue;
+      artwork_changed(done.id, S("Готово", "Done"));
+      return;
+    }
+    show_notice(S("Не удалось скачать", "The download failed"));
+  }
+
+  void stop_video() {
+    video.stop();
+    video_path.clear();
+    video_ready = false;
+    video_t = 0.0f;
   }
 
   Options sort_options() {
@@ -1609,6 +2234,21 @@ struct Launcher::Impl {
                   {S("IP-адрес", "IP address"), info.ip.empty() ? "—" : info.ip}};
       open_dialog(std::move(box));
     }));
+    out.push_back(action("setup", S("Настроить подключение", "Set up the connection"),
+                         S("Если сети нет, откроется системное окно выбора Wi-Fi.",
+                           "Without a connection the console's Wi-Fi window opens."),
+                         badge("categories/icon_category_network"), [this] {
+      run_action(SystemAction::internet);
+    }));
+    add_system(out, "wireless", S("Беспроводная связь", "Wireless communication"),
+               S("«Выкл.» — режим полёта: Wi-Fi не работает.", "Off is airplane mode: no Wi-Fi."),
+               SystemOption::wireless, on_off());
+    add_system(out, "bluetooth", "Bluetooth",
+               S("Нужен беспроводным контроллерам и наушникам.",
+                 "Wireless controllers and headphones need it."),
+               SystemOption::bluetooth, on_off());
+    add_system(out, "nfc", "NFC", S("Нужен для amiibo.", "Needed for amiibo."), SystemOption::nfc,
+               on_off());
     const auto site = [&](const char* key, std::string title, std::string sub, Icon icon,
                           std::string url) {
       out.push_back(action(key, std::move(title), std::move(sub), std::move(icon),
@@ -1623,24 +2263,33 @@ struct Launcher::Impl {
   }
 
   // --------------------------------------------------------------- media
+  static std::string photo_title(const std::string& path) {
+    std::string name = path.substr(path.rfind('/') + 1);
+    // Album names start with YYYYMMDDhhmmss.
+    if (name.size() >= 14 && std::all_of(name.begin(), name.begin() + 14,
+                                         [](char c) { return c >= '0' && c <= '9'; })) {
+      name = name.substr(6, 2) + "." + name.substr(4, 2) + "." + name.substr(0, 4) + "  " +
+             name.substr(8, 2) + ":" + name.substr(10, 2);
+    }
+    return name;
+  }
+
   Item photo_item(const std::vector<Photo>& list, int index) {
     Item item;
     const Photo& photo = list[static_cast<std::size_t>(index)];
     item.key = photo.path;
-    item.title = photo.path.substr(photo.path.rfind('/') + 1);
-    // Album names start with YYYYMMDDhhmmss.
-    if (item.title.size() >= 14 &&
-        std::all_of(item.title.begin(), item.title.begin() + 14,
-                    [](char c) { return c >= '0' && c <= '9'; })) {
-      item.title = item.title.substr(6, 2) + "." + item.title.substr(4, 2) + "." +
-                   item.title.substr(0, 4) + "  " + item.title.substr(8, 2) + ":" +
-                   item.title.substr(10, 2);
-    }
+    item.title = photo_title(photo.path);
     item.icon = {photo.path, false, true, 16.0f / 9.0f};
     item.act = [this, list, index] {
       viewer = list;
       viewer_index = index;
       viewer_open = true;
+    };
+    item.options = [this, path = photo.path] {
+      Options rows;
+      rows.push_back({S("Поставить на фон меню", "Use as menu background"),
+                      [this, path] { use_wallpaper(path); }});
+      return rows;
     };
     return item;
   }
@@ -2172,7 +2821,11 @@ struct Launcher::Impl {
     if (!dialog_open && dialog_t < 0.01f) dialog.reset();
     approach(viewer_t, viewer_open ? 1.0f : 0.0f, dt, 12.0f);
     if (!viewer_open && viewer_t < 0.01f) viewer.clear();
-    approach(blur_t, panel_open || dialog_open || !stack.empty() ? 1.0f : 0.0f, dt, 8.0f);
+    // While the look of the background is being chosen it stays sharp.
+    const bool choosing = !stack.empty() && (stack.front().id == "theme" ||
+                                             stack.back().id == "art-background");
+    const bool blurred = dialog_open || (!choosing && (panel_open || !stack.empty()));
+    approach(blur_t, blurred ? 1.0f : 0.0f, dt, 8.0f);
     const bool cover = !stack.empty() && stack.back().mode == Mode::cover;
     approach(cover_t, cover ? 1.0f : 0.0f, dt, 11.0f);
     notice_time = std::max(0.0f, notice_time - dt);
@@ -2180,6 +2833,7 @@ struct Launcher::Impl {
     if (pending_launch) {
       approach(launch_t, 1.0f, dt, 9.0f);
       if (launch_t > 0.985f) {
+        stop_video();
         const std::function<void()> act = std::move(pending_launch);
         pending_launch = nullptr;
         act();
@@ -2191,7 +2845,9 @@ struct Launcher::Impl {
       approach(launch_t, 0.0f, dt, 8.0f);
     }
 
+    update_artwork();
     update_focus(dt);
+    update_cover(dt);
   }
 
   void update_theme(float dt) {
@@ -2200,24 +2856,25 @@ struct Launcher::Impl {
     const float hour = fixed >= 0.0f ? fixed
                                      : static_cast<float>(clock.tm_hour) +
                                            static_cast<float>(clock.tm_min) / 60.0f;
-    const int month = settings.color >= 0 ? settings.color : clock.tm_mon;
-    const auto target = openxmb::switch_port::month_gradient(month, hour);
-    if (!theme_ready) {
-      top = target.top;
-      bottom = target.bottom;
-      night = target.night_day_blend;
-      theme_ready = true;
-      return;
-    }
+    const float night = night_amount(hour);
+    const bool own = settings.color == kColorOfTheme && theme.has_colors;
+    const Swatch& chosen = swatch(settings.color >= 0 && !own ? settings.color : clock.tm_mon);
+    day_top = own ? theme.top : chosen.top;
+    day_bottom = own ? theme.bottom : chosen.bottom;
+    const Rgb light = own && theme.has_wave ? theme.wave : wave_light(day_bottom);
     for (std::size_t i = 0; i < 3; ++i) {
-      approach(top[i], target.top[i], dt, 4.0f);
-      approach(bottom[i], target.bottom[i], dt, 4.0f);
+      const float to_top = day_top[i] * mix(1.0f, 0.30f, night);
+      const float to_bottom = day_bottom[i] * mix(1.0f, 0.46f, night);
+      if (!theme_ready) {
+        top[i] = to_top;
+        bottom[i] = to_bottom;
+        wave[i] = light[i];
+      }
+      approach(top[i], to_top, dt, 4.0f);
+      approach(bottom[i], to_bottom, dt, 4.0f);
+      approach(wave[i], light[i], dt, 4.0f);
     }
-    approach(night, target.night_day_blend, dt, 4.0f);
-  }
-
-  void configure_art() {
-    platform.art_configure(settings.steamgriddb != 0 ? settings.steamgriddb_key : std::string{});
+    theme_ready = true;
   }
 
   // Game artwork and music follow the cursor, but only after it rests.
@@ -2230,18 +2887,23 @@ struct Launcher::Impl {
       focus_id = id;
       focus_done = false;
       art_path.clear();
+      video_path.clear();
+    }
+    if (picker && picker->kind == ArtKind::background && item != nullptr && focus_time > 0.35f) {
+      art_path = item->icon.art ? item->icon.path : std::string{};
     }
     if (calm && id != 0 && focus_time > 0.55f && !focus_done) {
       focus_done = true;
       if (settings.game_art != 0) {
-        art_path = find_media(id, {"background.png", "background.jpg", "background.jpeg"});
-        if (art_path.empty() && settings.steamgriddb != 0) {
-          art_path = cached_art(id);
-          if (art_path.empty() && !settings.steamgriddb_key.empty()) {
-            platform.art_request(id, item->title);
-          }
+        art_path = find_background(id);
+        if (art_path.empty()) art_path = cached_art(id);
+        const bool can_ask = settings.auto_art == 2 ||
+                             (settings.auto_art == 1 && !settings.steamgriddb_key.empty());
+        if (art_path.empty() && can_ask) {
+          platform.art_request(id, item->title, art_stem(id), settings.auto_art == 2);
         }
       }
+      if (settings.game_video != 0) video_path = find_video(id);
       if (playing.empty() && settings.game_music != 0) {
         const std::string music =
             find_media(id, {"music.ogg", "music.mp3", "music.flac", "music.wav"});
@@ -2254,6 +2916,8 @@ struct Launcher::Impl {
     }
     const std::uint64_t arrived = platform.art_poll();
     if (arrived != 0 && arrived == focus_id && settings.game_art != 0) art_path = cached_art(arrived);
+
+    update_video(dt, calm);
 
     // Cross-fade through the wave: the old picture leaves before the new one.
     const bool ready = !art_path.empty() && textures.get(art_path, 1920) != nullptr;
@@ -2268,6 +2932,36 @@ struct Launcher::Impl {
     }
 
     if (!playing.empty() && !platform.music_playing()) next_track();
+  }
+
+  // The film starts after the still picture has settled.
+  void update_video(float dt, bool calm) {
+    const bool wanted = !video_path.empty() && calm && focus_time > 1.2f;
+    if (wanted && video.path().empty()) {
+      video_ready = false;
+      video.play(video_path, [this] { platform.prepare_worker(); });
+    }
+    const bool same = video.path() == video_path;
+    approach(video_t, video_ready && same ? 1.0f : 0.0f, dt, same ? 3.5f : 9.0f);
+    if (!same && video_t < 0.02f && !video.path().empty()) {
+      video.stop();
+      video_ready = false;
+      video_t = 0.0f;
+    }
+  }
+
+  void update_cover(float dt) {
+    const Item* item = focused();
+    const bool wanted = settings.big_cover != 0 && item != nullptr && item->title_id != 0 &&
+                        active().mode == Mode::list && panels.empty();
+    const std::string path = wanted ? item->icon.path : std::string{};
+    if (path != big_path) {
+      approach(big_t, 0.0f, dt, 16.0f);
+      if (big_t < 0.03f) big_path = path;
+      return;
+    }
+    const bool ready = !path.empty() && focus_time > 0.22f && textures.get(path, 512) != nullptr;
+    approach(big_t, ready ? 1.0f : 0.0f, dt, 8.0f);
   }
 
   void next_track() {
@@ -2397,6 +3091,8 @@ struct Launcher::Impl {
 
   enum class Align { left, center, right };
 
+  color ink(float alpha) const { return {theme.ink[0], theme.ink[1], theme.ink[2], alpha}; }
+
   void draw_text(Style style, const std::string& text, float x, float baseline, float alpha,
                  Align align = Align::left, float glow = 0.0f) {
     if (alpha <= 0.004f || text.empty()) return;
@@ -2407,7 +3103,7 @@ struct Launcher::Impl {
     if (align == Align::center) px -= w * 0.5f;
     if (align == Align::right) px -= w;
     gfx->draw_text(id, std::round(px), std::round(baseline * s),
-                   color{1.0f, 1.0f, 1.0f, std::min(1.0f, alpha)}, 1.0f, 1.6f * s,
+                   ink(std::min(1.0f, alpha)), 1.0f, 1.6f * s,
                    glow * 1.5f * s);
   }
 
@@ -2450,9 +3146,20 @@ struct Launcher::Impl {
     gfx->draw_mesh(quad);
   }
 
+  // A theme may replace any bundled icon with a file of the same name.
+  const std::string& themed(const std::string& path) {
+    constexpr std::string_view kBundled = "romfs:/icons/";
+    if (!theme.icons || !path.starts_with(kBundled)) return path;
+    const auto found = themed_icons.find(path);
+    if (found != themed_icons.end()) return found->second;
+    std::string own = theme.path + "/icons/" + path.substr(kBundled.size());
+    if (!file_exists(own)) own = path;
+    return themed_icons.emplace(path, std::move(own)).first->second;
+  }
+
   void draw_glyph(const std::string& path, float cx, float cy, float size, float alpha) {
     if (alpha <= 0.004f) return;
-    const TextureStore::Entry* entry = textures.get(path, 512);
+    const TextureStore::Entry* entry = textures.get(themed(path), 512);
     if (entry == nullptr) return;
     draw_shaded(entry->texture, cx, cy, size, alpha * entry->fade);
   }
@@ -2468,7 +3175,7 @@ struct Launcher::Impl {
     const float x1 = x0 + w * s;
     const float y1 = y0 + h * s;
     const float drop = std::clamp(size * 0.022f, 1.2f, 3.0f) * s;
-    const auto low = [&](std::size_t i) { return mix(1.0f, std::min(1.0f, bottom[i]), 0.26f); };
+    const auto low = [&](std::size_t i) { return mix(theme.ink[i], std::min(1.0f, bottom[i]), 0.26f); };
     std::array<vertex, 18> mesh{};
     std::size_t at = 0;
     const auto quad = [&](float dx, float dy, float r, float g, float b, float a, bool shade) {
@@ -2482,15 +3189,16 @@ struct Launcher::Impl {
     };
     quad(drop, drop, 0.0f, 0.0f, 0.0f, alpha * 0.22f, false);
     quad(0.0f, drop * 1.6f, 0.0f, 0.0f, 0.0f, alpha * 0.14f, false);
-    quad(0.0f, 0.0f, 1.0f, 1.0f, 1.0f, alpha, true);
-    openxmb::render::triangle_draw draw;
+    quad(0.0f, 0.0f, theme.ink[0], theme.ink[1], theme.ink[2], alpha, true);
+    xmb::render::triangle_draw draw;
     draw.vertices = mesh;
     draw.image = &image;
     draw.depth = false;
     gfx->draw_textured_triangles({&draw, 1});
   }
 
-  void draw_icon(const Icon& icon, float cx, float cy, float size, float alpha) {
+  // `light` darkens pictures: covers never become see-through.
+  void draw_icon(const Icon& icon, float cx, float cy, float size, float alpha, float light = 1.0f) {
     if (alpha <= 0.004f) return;
     if (icon.art) {
       const float w = icon.aspect > 1.0f ? size * 1.25f : size;
@@ -2498,7 +3206,7 @@ struct Launcher::Impl {
       const TextureStore::Entry* entry = textures.get(icon.path, 512);
       const float shown = entry != nullptr ? entry->fade : 0.0f;
       if (shown < 1.0f) {
-        openxmb::render::rounded_rect_style style;
+        xmb::render::rounded_rect_style style;
         style.corner_radius = 7.0f * s;
         gfx->draw_rounded_rect(box(cx - w * 0.5f, cy - h * 0.5f, w, h),
                                color{1.0f, 1.0f, 1.0f, 0.15f * alpha * (1.0f - shown)}, style);
@@ -2508,10 +3216,11 @@ struct Launcher::Impl {
       }
       if (entry != nullptr) {
         gfx->draw_rounded_image(entry->texture, box(cx - w * 0.5f, cy - h * 0.5f, w, h),
-                                color{1.0f, 1.0f, 1.0f, alpha * shown}, 7.0f * s);
+                                color{light, light, light, alpha * shown}, 7.0f * s);
       }
       return;
     }
+    alpha *= light;
     if (icon.badge) {
       draw_glyph(icon.path, cx + size * 0.10f, cy + size * 0.10f, size * 0.86f, alpha);
       draw_glyph(icon_path("ps3/menu_drivers"), cx - size * 0.29f, cy - size * 0.27f,
@@ -2523,7 +3232,7 @@ struct Launcher::Impl {
 
   // A face button as the Switch prints it: a letter in a ring.
   float draw_button(const char* letter, float cx, float cy, float alpha) {
-    openxmb::render::rounded_rect_style style;
+    xmb::render::rounded_rect_style style;
     style.corner_radius = 16.0f * s;
     style.border_width = 2.0f * s;
     style.border_color = color{1.0f, 1.0f, 1.0f, 0.9f * alpha};
@@ -2563,13 +3272,30 @@ struct Launcher::Impl {
     gfx->destroy_render_target(blur_b);
   }
 
-  std::string wallpaper() {
+  // The picture of the menu background, "" = none.
+  std::string wallpaper() const {
+    if (settings.picture == 0) return {};
+    if (!settings.wallpaper.empty()) {
+      return file_exists(settings.wallpaper) ? settings.wallpaper : std::string{};
+    }
     for (const char* name : {"/background.png", "/background.jpg", "/background.jpeg"}) {
-      std::string path = std::string(kDataDir) + name;
-      const TextureStore::Entry* entry = textures.get(path, 1920);
-      if (entry != nullptr || !textures.failed(path)) return path;
+      const std::string path = std::string(kDataDir) + name;
+      if (file_exists(path)) return path;
     }
     return {};
+  }
+
+  // ---------------------------------------------------------------- glass
+  bool glass() const { return settings.panels == 0 && blur_a.valid() && blur_b.valid(); }
+
+  void pane(float x, float y, float w, float h, float radius, float alpha, float tint = 0.34f) {
+    if (alpha <= 0.004f) return;
+    xmb::render::glass_style style;
+    style.corner_radius = std::min(radius, std::min(w, h) * 0.5f) * s;
+    style.bevel = std::min(22.0f, h * 0.32f) * s;
+    style.tint = tint;
+    style.light = 0.75f;
+    gfx->draw_glass(box(x, y, w, h), color{top[0] * 0.7f, top[1] * 0.7f, top[2] * 0.7f, alpha}, style);
   }
 
   void draw_scene() {
@@ -2577,40 +3303,74 @@ struct Launcher::Impl {
     params.time_seconds = static_cast<float>(wave_clock);
     params.top = {top[0], top[1], top[2], 1.0f};
     params.bottom = {bottom[0], bottom[1], bottom[2], 1.0f};
-    params.night = night;
-    const auto light = openxmb::switch_port::effect_colour(bottom);
-    params.theme = {light[0], light[1], light[2], 1.0f};
+    params.wave = {wave[0], wave[1], wave[2], 1.0f};
     params.brightness = static_cast<float>(settings.wave_brightness) / 100.0f *
                         smooth(static_cast<float>(time) / 1.2f);
-    params.mode = settings.background == 0   ? background_mode::original
-                  : settings.background == 1 ? background_mode::wave
-                                             : background_mode::monthly;
-    params.particles_enabled = settings.particles != 0;
+    params.look = kWaveLooks[static_cast<std::size_t>(settings.waves)];
+    params.sparks = settings.particles != 0 ? 1.0f : 0.0f;
+    if (time >= wallpaper_check) {  // a look at the card now and then, not every frame
+      wallpaper_check = time + 1.0;
+      wallpaper_now = wallpaper();
+    }
     const bool msaa = scene_msaa.valid();
     render_target& target = msaa ? scene_msaa : scene;
     gfx->set_target(&target);
     gfx->begin_frame(target.width(), target.height(), true, color{0.0f, 0.0f, 0.0f, 1.0f});
-    gfx->draw_background(params);
-    const auto cover = [&](const std::string& path, float alpha) {
-      const TextureStore::Entry* entry = textures.get(path, 1920);
-      if (entry == nullptr || alpha <= 0.004f) return;
+    const auto fill_screen = [&](float iw, float ih) {
       const float tw = static_cast<float>(target.width());
       const float th = static_cast<float>(target.height());
-      const float iw = static_cast<float>(entry->texture.width());
-      const float ih = static_cast<float>(entry->texture.height());
       const float k = std::max(tw / iw, th / ih);
-      gfx->draw_image(entry->texture,
-                      rect{(tw - iw * k) * 0.5f, (th - ih * k) * 0.5f, iw * k, ih * k},
-                      color{1.0f, 1.0f, 1.0f, alpha});
-      // Keep white labels readable over bright pictures.
-      gfx->draw_rect(rect{0.0f, 0.0f, tw, th}, color{0.0f, 0.0f, 0.0f, 0.38f * alpha});
+      return rect{(tw - iw * k) * 0.5f, (th - ih * k) * 0.5f, iw * k, ih * k};
     };
-    if (settings.background == 3) cover(wallpaper(), 1.0f);
-    if (!art_shown.empty()) cover(art_shown, art_t * ui_t);
+    const rect whole{0.0f, 0.0f, static_cast<float>(target.width()),
+                     static_cast<float>(target.height())};
+    // Keeps white labels readable over bright pictures.
+    const auto veil = [&](float alpha) {
+      gfx->draw_rect(whole, color{0.0f, 0.0f, 0.0f, 0.36f * alpha});
+    };
+    const auto cover = [&](const std::string& path, float alpha) {
+      if (path.empty() || alpha <= 0.004f) return;
+      const TextureStore::Entry* entry = textures.get(path, 1920);
+      if (entry == nullptr) return;
+      gfx->draw_image(entry->texture,
+                      fill_screen(static_cast<float>(entry->texture.width()),
+                                  static_cast<float>(entry->texture.height())),
+                      color{1.0f, 1.0f, 1.0f, alpha});
+      veil(alpha);
+    };
+    if (video.take(video_frame) && video.path() == video_path) {
+      const xmb::render::video_frame planes{
+          video_frame.width, video_frame.height,
+          {video_frame.planes[0].data(), video_frame.planes[1].data(), video_frame.planes[2].data()}};
+      video_ready = gfx->upload_video(planes);
+    }
+    const bool film = video_t > 0.004f && video_frame.width > 0;
+    if (wallpaper_now.empty() && art_shown.empty() && !film) {
+      gfx->draw_background(params);
+    } else {
+      const wave_look look = params.look;
+      const float art = art_t * ui_t;
+      const float shown = std::max({textures.get(wallpaper_now, 1920) != nullptr ? 1.0f : 0.0f, art,
+                                    video_t * ui_t});
+      params.look = {};
+      gfx->draw_background(params);
+      cover(wallpaper_now, 1.0f);
+      cover(art_shown, art);
+      if (film) {
+        gfx->draw_video(fill_screen(static_cast<float>(video_frame.width),
+                                    static_cast<float>(video_frame.height)),
+                        color{1.0f, 1.0f, 1.0f, video_t * ui_t});
+        veil(video_t * ui_t);
+      }
+      params.look = look;
+      params.backdrop = false;
+      params.brightness *= settings.waves_over != 0 ? mix(1.0f, 0.55f, shown) : 1.0f - shown;
+      gfx->draw_background(params);
+    }
     gfx->end_frame();
     if (msaa) gfx->resolve_target(scene_msaa, scene);
 
-    if (blur_t > 0.01f && blur_a.valid() && blur_b.valid()) {
+    if ((blur_t > 0.01f || glass()) && blur_a.valid() && blur_b.valid()) {
       gfx->set_target(&blur_a);
       gfx->begin_frame(blur_a.width(), blur_a.height(), false);
       gfx->draw_target(scene, rect{0.0f, 0.0f, static_cast<float>(blur_a.width()),
@@ -2679,8 +3439,8 @@ struct Launcher::Impl {
         if (root && d < 0.0f && d > -1.0f) shown *= 1.0f - 0.9f * smooth(1.0f - std::abs(d + 0.5f) * 2.4f);
         const float ghost = mix(0.22f, 0.85f, focus);
         const float far = clamp01(relative + 2.0f);  // grandparents disappear
-        const float icon_alpha =
-            shown * mix(mix(0.62f, 1.0f, focus), ghost, back) * far * clamp01(1.0f - std::max(0.0f, relative));
+        const float icon_alpha = shown * far * mix(1.0f, ghost, back) * clamp01(1.0f - std::max(0.0f, relative));
+        const float icon_light = mix(mix(0.66f, 1.0f, focus), 1.0f, back);
         float size = 0.0f;
         if (item.icon.art) {
           size = mix(82.0f, mix(176.0f, 216.0f, panel_t), focus);
@@ -2691,9 +3451,9 @@ struct Launcher::Impl {
         }
         size *= mix(1.0f, mix(0.72f, item.icon.art ? 0.62f : 1.0f, focus), back);
         const float x = spine + 140.0f * back * (1.0f - focus);
-        draw_icon(item.icon, x, y, size, icon_alpha * mix(dim, 1.0f, focus));
+        draw_icon(item.icon, x, y, size, icon_alpha, icon_light * mix(1.0f - 0.3f * panel_t, 1.0f, focus));
 
-        const float label = shown * text_live * mix(0.6f, 1.0f, focus) * dim;
+        const float label = shown * text_live * mix(0.74f, 1.0f, focus) * dim;
         if (label <= 0.004f) continue;
         const float text_x = spine + (small && !item.icon.art ? 66.0f : kTextX);
         const bool has_value = !item.value.empty();
@@ -2701,6 +3461,7 @@ struct Launcher::Impl {
         const float right = panel_t > 0.5f ? kPanelX - 30.0f
                             : has_value    ? kValueX - 30.0f
                             : beside_status ? 1316.0f
+                            : item.title_id != 0 && settings.big_cover != 0 ? kCoverLeft - 40.0f
                                             : 1830.0f;
         const float room = std::max(80.0f, right - text_x - (item.star ? 44.0f : 0.0f));
         const std::vector<std::string>* lines = nullptr;
@@ -2760,14 +3521,15 @@ struct Launcher::Impl {
           const float w = (wide ? size * 1.25f : size) + 12.0f;
           const float h = w / level.cell_aspect + (wide ? 6.0f : 0.0f);
           const float pulse = 0.5f - 0.5f * std::cos(static_cast<float>(time) * 1.85f);
-          openxmb::render::rounded_rect_style style;
+          if (glass()) pane(x + shift - w * 0.5f, y - h * 0.5f, w, h, 14.0f, shown, 0.0f);
+          xmb::render::rounded_rect_style style;
           style.corner_radius = 12.0f * s;
           style.border_width = 3.0f * s;
           style.border_color = color{1.0f, 1.0f, 1.0f, shown * mix(0.65f, 1.0f, pulse)};
           gfx->draw_rounded_rect(box(x + shift - w * 0.5f, y - h * 0.5f, w, h),
                                  color{1.0f, 1.0f, 1.0f, shown * 0.18f}, style);
         }
-        draw_icon(item.icon, x + shift, y, size, shown * (selected ? 1.0f : 0.82f * dim));
+        draw_icon(item.icon, x + shift, y, size, shown, selected ? 1.0f : 0.82f * dim);
         if (item.star) {
           draw_glyph(icon_path("xmb/star"), x + shift + size * 0.5f - 20.0f, y - size * 0.5f + 20.0f,
                      40.0f, shown);
@@ -2776,7 +3538,7 @@ struct Launcher::Impl {
     }
     if (level.items.empty()) return;
     const Item& item = level.items[static_cast<std::size_t>(level.selected)];
-    fill(0.0f, 0.0f, 0.0f, 0.0f, {});
+    draw_text(kPanel, level.status, 1186.0f + shift, 222.0f, live * dim, Align::center);
     draw_text(kTitle, fit(kTitle, item.title, 1160.0f), 1186.0f + shift, 1006.0f, live * dim,
               Align::center, 1.0f - panel_t);
     draw_text(kSub, fit(kSub, item.sub, 1160.0f), 1186.0f + shift, 1042.0f, live * dim * 0.85f,
@@ -2816,7 +3578,7 @@ struct Launcher::Impl {
       put(u0, 1.01f, 1.0f, r); put(u0, 1.41f, 0.6f, 0.0f); put(u1, 1.01f, 1.0f, r);
       put(u1, 1.01f, 1.0f, r); put(u0, 1.41f, 0.6f, 0.0f); put(u1, 1.41f, 0.6f, 0.0f);
     }
-    openxmb::render::triangle_draw draw;
+    xmb::render::triangle_draw draw;
     draw.vertices = mesh;
     draw.image = image;
     draw.depth = false;
@@ -2900,13 +3662,42 @@ struct Launcher::Impl {
     }
   }
 
+  // The large cover of the focused game.
+  void draw_big_cover(float alpha) {
+    const float a = alpha * big_t * (1.0f - panel_t) * (1.0f - cover_t);
+    if (a <= 0.004f || big_path.empty()) return;
+    const TextureStore::Entry* entry = textures.get(big_path, 512);
+    if (entry == nullptr) return;
+    const float iw = static_cast<float>(entry->texture.width());
+    const float ih = static_cast<float>(entry->texture.height());
+    const float k = 420.0f / std::max(iw, ih) * mix(0.94f, 1.0f, big_t);
+    const float w = iw * k;
+    const float h = ih * k;
+    const float cx = kCoverLeft + 210.0f;
+    const float cy = 620.0f;
+    xmb::render::rounded_rect_style style;
+    style.corner_radius = 26.0f * s;
+    if (glass()) {
+      pane(cx - w * 0.5f - 14.0f, cy - h * 0.5f - 14.0f, w + 28.0f, h + 28.0f, 28.0f, a, 0.10f);
+    } else {
+      gfx->draw_rounded_rect(box(cx - w * 0.5f - 6.0f, cy - h * 0.5f + 4.0f, w + 12.0f, h + 12.0f),
+                             color{0.0f, 0.0f, 0.0f, 0.28f * a}, style);
+    }
+    gfx->draw_rounded_image(entry->texture, box(cx - w * 0.5f, cy - h * 0.5f, w, h),
+                            color{1.0f, 1.0f, 1.0f, a}, 16.0f * s);
+  }
+
   // ========================================================== status bar
   void draw_status(float alpha) {
     if (alpha <= 0.004f) return;
     const int style = settings.status_style;
     const float y = 111.0f;
-    if (style == 0) {
-      openxmb::render::rounded_rect_style frame;
+    if (style == 0 && glass()) {
+      pane(1336.0f, 79.0f, 660.0f, 64.0f, 18.0f, alpha, 0.22f);
+    } else if (style == 2 && glass()) {
+      pane(-40.0f, 79.0f, 2000.0f, 64.0f, 4.0f, alpha, 0.22f);
+    } else if (style == 0) {
+      xmb::render::rounded_rect_style frame;
       frame.corner_radius = 4.0f * s;
       frame.border_width = 2.0f * s;
       frame.border_color = color{1.0f, 1.0f, 1.0f, 0.42f * alpha};
@@ -2916,6 +3707,8 @@ struct Launcher::Impl {
       fill(0.0f, 83.0f, 1920.0f, 56.0f, color{1.0f, 1.0f, 1.0f, 0.07f * alpha});
       fill(0.0f, 83.0f, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.22f * alpha});
       fill(0.0f, 137.0f, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.22f * alpha});
+    }
+    if (style == 2) {
       if (!columns.empty()) {
         const Column& column = columns[static_cast<std::size_t>(category)];
         draw_icon(column.icon, 150.0f, y, 50.0f, alpha);
@@ -2924,17 +3717,17 @@ struct Launcher::Impl {
     }
     // Analogue clock face, then date and time to its left.
     const float cx = 1797.0f;
-    openxmb::render::rounded_rect_style ring;
+    xmb::render::rounded_rect_style ring;
     ring.corner_radius = 16.0f * s;
     ring.border_width = 3.0f * s;
-    ring.border_color = color{1.0f, 1.0f, 1.0f, alpha};
+    ring.border_color = ink(alpha);
     gfx->draw_rounded_rect(box(cx - 16.0f, y - 16.0f, 32.0f, 32.0f), color{0, 0, 0, 0}, ring);
     const auto hand = [&](float turn, float length) {
       const float a = turn * 6.2831853f;
       const float dx = std::sin(a);
       const float dy = -std::cos(a);
       const float w = 1.5f;
-      const color white{1.0f, 1.0f, 1.0f, alpha};
+      const color white = ink(alpha);
       const std::array<vertex, 6> quad{
           corner((cx - dy * w) * s, (y + dx * w) * s, white),
           corner((cx + dy * w) * s, (y - dx * w) * s, white),
@@ -2971,16 +3764,16 @@ struct Launcher::Impl {
         draw_text(kSub, percent, x, y + 9.0f, alpha, Align::right);
         x -= text_width(kSub, percent) + 12.0f;
       }
-      openxmb::render::rounded_rect_style shell;
+      xmb::render::rounded_rect_style shell;
       shell.corner_radius = 4.0f * s;
       shell.border_width = 2.0f * s;
-      shell.border_color = color{1.0f, 1.0f, 1.0f, alpha};
+      shell.border_color = ink(alpha);
       gfx->draw_rounded_rect(box(x - 40.0f, y - 10.0f, 36.0f, 20.0f), color{0, 0, 0, 0}, shell);
-      fill(x - 4.0f, y - 4.0f, 3.0f, 8.0f, color{1.0f, 1.0f, 1.0f, alpha});
+      fill(x - 4.0f, y - 4.0f, 3.0f, 8.0f, ink(alpha));
       const float level = clamp01(static_cast<float>(device.battery) / 100.0f);
       const color charge = device.charging        ? color{0.55f, 1.0f, 0.6f, alpha}
                            : device.battery <= 15 ? color{1.0f, 0.42f, 0.36f, alpha}
-                                                  : color{1.0f, 1.0f, 1.0f, alpha};
+                                                  : ink(alpha);
       fill(x - 36.5f, y - 6.5f, 29.0f * level, 13.0f, charge);
       x -= 62.0f;
     }
@@ -2988,7 +3781,7 @@ struct Launcher::Impl {
       for (int i = 0; i < 3; ++i) {
         const float h = 8.0f + 6.0f * static_cast<float>(i);
         fill(x - 22.0f + 9.0f * static_cast<float>(i), y + 10.0f - h, 6.0f, h,
-             color{1.0f, 1.0f, 1.0f, alpha * (i < device.signal ? 1.0f : 0.3f)});
+             ink(alpha * (i < device.signal ? 1.0f : 0.3f)));
       }
     }
   }
@@ -3010,10 +3803,14 @@ struct Launcher::Impl {
                      std::min(1.0f, bottom[2] * 0.5f + 0.5f), 1.0f};
     const auto veil = [&](float a) { return color{tint.r, tint.g, tint.b, a * t}; };
     const auto shade = [&](float a) { return color{0.0f, 0.0f, 0.0f, a * t}; };
+    if (glass()) {
+      pane(x - 14.0f, 30.0f, 1906.0f - kPanelX - 2.0f, 1020.0f, 34.0f, t, 0.42f);
+    } else {
     horizontal_gradient(x, 1920.0f, 0.0f, 1080.0f, shade(0.20f), shade(0.34f));
     horizontal_gradient(x, x + 250.0f, 0.0f, 1080.0f, veil(0.26f), veil(0.20f));
     horizontal_gradient(x + 250.0f, x + 420.0f, 0.0f, 1080.0f, veil(0.20f), veil(0.0f));
     fill(x - 2.0f, 0.0f, 2.0f, 1080.0f, color{1.0f, 1.0f, 1.0f, 0.5f * t});
+    }
 
     const float slide = panel_slide * 130.0f;
     const float content = t * (1.0f - std::abs(panel_slide));
@@ -3032,9 +3829,15 @@ struct Launcher::Impl {
       const Option& option = panel->options[static_cast<std::size_t>(i)];
       const bool selected = i == panel->selected;
       float text_x = x + 20.0f + slide;
-      if (option.swatch >= 0) {
-        const auto c = openxmb::switch_port::month_gradient(option.swatch, 13.0f).top;
-        openxmb::render::rounded_rect_style style;
+      if (selected && glass()) {
+        xmb::render::rounded_rect_style plate;
+        plate.corner_radius = 12.0f * s;
+        gfx->draw_rounded_rect(box(x + 4.0f + slide, y - 25.0f, 552.0f, 50.0f),
+                               color{1.0f, 1.0f, 1.0f, 0.13f * shown}, plate);
+      }
+      if (option.tint) {
+        const Rgb& c = *option.tint;
+        xmb::render::rounded_rect_style style;
         style.corner_radius = 3.0f * s;
         const float grow = selected ? 4.0f : 0.0f;
         if (selected) {
@@ -3054,7 +3857,7 @@ struct Launcher::Impl {
         draw_glyph(icon_path("buttons/icon_button_default_right"), 1872.0f, y, 26.0f, shown * 0.9f);
       }
       if (option.checked) {
-        openxmb::render::rounded_rect_style dot;
+        xmb::render::rounded_rect_style dot;
         dot.corner_radius = 6.0f * s;
         gfx->draw_rounded_rect(box(1866.0f, y - 6.0f, 12.0f, 12.0f), color{1, 1, 1, shown}, dot);
       }
@@ -3073,8 +3876,12 @@ struct Launcher::Impl {
     if (!dialog || dialog_t <= 0.004f) return;
     const float t = smooth(dialog_t);
     fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, 0.22f * t});
-    for (const float y : {198.0f, 879.0f}) {
-      fill(0.0f, y, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.35f * t});
+    if (glass()) {
+      pane(250.0f, 170.0f, 1420.0f, 712.0f, 40.0f, t, 0.36f);
+    } else {
+      for (const float y : {198.0f, 879.0f}) {
+        fill(0.0f, y, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.35f * t});
+      }
     }
     const Dialog& d = *dialog;
     if (!d.rows.empty()) {
@@ -3087,14 +3894,14 @@ struct Launcher::Impl {
       y += head + 62.0f;
       for (const auto& [name, value] : d.rows) {
         draw_text(kPanel, name, 850.0f, y, t * 0.85f, Align::right);
-        draw_text(kPanel, fit(kPanel, value, 950.0f), 886.0f, y, t);
+        draw_text(kPanel, fit(kPanel, value, glass() ? 740.0f : 950.0f), 886.0f, y, t);
         y += row;
       }
     } else {
       const std::vector<std::string>& lines = wrap(kTitle, d.text, 1240.0f);
       float y = 552.0f - static_cast<float>(lines.size()) * 25.0f + (d.title.empty() ? 0.0f : 36.0f);
       if (!d.title.empty()) {
-        draw_text(kBig, fit(kBig, d.title, 1500.0f), 960.0f, y - 56.0f, t, Align::center);
+        draw_text(kBig, fit(kBig, d.title, glass() ? 1300.0f : 1500.0f), 960.0f, y - 56.0f, t, Align::center);
       }
       for (const std::string& line : lines) {
         draw_text(kTitle, line, 960.0f, y, t * 0.95f, Align::center);
@@ -3150,9 +3957,13 @@ struct Launcher::Impl {
     const bool low = !stack.empty() && stack.back().mode != Mode::list;
     const float x = 1830.0f - w;
     const float y = low ? 1010.0f : 975.0f;
-    openxmb::render::rounded_rect_style style;
+    xmb::render::rounded_rect_style style;
     style.corner_radius = 6.0f * s;
-    gfx->draw_rounded_rect(box(x, y - 24.0f, w, 48.0f), color{0.0f, 0.0f, 0.0f, 0.30f * a}, style);
+    if (glass()) {
+      pane(x, y - 26.0f, w, 52.0f, 26.0f, a, 0.22f);
+    } else {
+      gfx->draw_rounded_rect(box(x, y - 24.0f, w, 48.0f), color{0.0f, 0.0f, 0.0f, 0.30f * a}, style);
+    }
     draw_button("X", x + 30.0f, y, a);
     draw_text(kSub, label, x + 58.0f, y + 9.0f, a);
   }
@@ -3208,6 +4019,7 @@ struct Launcher::Impl {
     gfx->begin_frame(width, height, true, color{0.0f, 0.0f, 0.0f, 1.0f});
     const rect screen{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
     if (targets) {
+      gfx->set_glass_source(blur_a);
       gfx->draw_target(scene, screen);
       if (blur_t > 0.01f && blur_a.valid()) {
         gfx->draw_target(blur_a, screen, blend_mode::alpha, blur_t);
@@ -3216,6 +4028,7 @@ struct Launcher::Impl {
     }
     const float under = ui_t * (1.0f - smooth(dialog_t));
     draw_cross(under);
+    draw_big_cover(under);
     draw_status(under * (1.0f - panel_t));
     draw_panel();
     draw_hint(under);
@@ -3224,10 +4037,14 @@ struct Launcher::Impl {
     if (notice_time > 0.0f) {
       const float a = ui_t * smooth(notice_time / 0.4f) * smooth((2.6f - notice_time) / 0.25f);
       const float w = text_width(kPanel, notice) + 80.0f;
-      openxmb::render::rounded_rect_style style;
+      xmb::render::rounded_rect_style style;
       style.corner_radius = 8.0f * s;
-      gfx->draw_rounded_rect(box(960.0f - w * 0.5f, 40.0f, w, 66.0f),
-                             color{0.0f, 0.0f, 0.0f, 0.62f * a}, style);
+      if (glass()) {
+        pane(960.0f - w * 0.5f, 40.0f, w, 66.0f, 33.0f, a, 0.45f);
+      } else {
+        gfx->draw_rounded_rect(box(960.0f - w * 0.5f, 40.0f, w, 66.0f),
+                               color{0.0f, 0.0f, 0.0f, 0.62f * a}, style);
+      }
       draw_text(kPanel, notice, 960.0f, 83.0f, a, Align::center);
     }
     draw_boot();
@@ -3256,6 +4073,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   load_settings(d.settings);
   d.library.load();
   d.apply_language();
+  d.load_current_theme();
   d.clock = d.platform.local_time();
   d.device = d.platform.status();
   d.set_size(width, height);
@@ -3265,7 +4083,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   }
   d.textures.start(gfx, d.platform);
   d.platform.set_volumes(d.settings.ui_volume, d.settings.music_volume);
-  d.configure_art();
+  d.platform.art_key(d.settings.steamgriddb_key);
   d.columns = d.build_columns();
   for (std::size_t i = 0; i < d.columns.size(); ++i) {
     if (d.columns[i].id == "game") d.category = static_cast<int>(i);
@@ -3280,6 +4098,7 @@ void Launcher::shutdown() {
   if (!impl_ || impl_->gfx == nullptr) return;
   Impl& d = *impl_;
   if (d.loader.joinable()) d.loader.join();
+  d.stop_video();
   d.textures.stop();
   d.release_targets();
   d.gfx = nullptr;

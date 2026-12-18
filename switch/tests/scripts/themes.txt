@@ -1,0 +1,61 @@
+# Themes preview while the cursor moves, B restores, A keeps, and the current
+# look can be saved as a new theme.
+press a
+settle
+press left
+settle
+press a
+settle
+expect settings/theme:themes
+press a
+wait 0.4
+expect panel=Стандартная
+press down 2
+wait 1.2
+expect panel=Изумруд
+shot theme_emerald
+press down 2
+wait 1.2
+shot theme_neon
+press b
+wait 1.2
+shot theme_back
+press a
+wait 0.3
+press down 5
+press a
+wait 1.2
+shot theme_ocean
+press down
+press a
+wait 0.4
+expect panel=Из темы
+press b
+wait 0.2
+# save
+press up 2
+settle
+hold down 20
+settle
+expect theme:save-theme
+type Моя тема
+press a
+wait 1
+shot theme_saved
+hold up 20
+settle
+press a
+wait 0.4
+expect panel=Моя тема
+press b
+wait 0.2
+# picture
+press down 7
+settle
+expect theme:picture
+press a
+settle
+expect picture:none
+press b
+settle
+refute picture:

@@ -28,7 +28,7 @@ bool QuadBatch::init(int max_quads) {
   glGenVertexArrays(1, &vao_);
   glGenBuffers(1, &vbo_);
   if (vao_ == 0 || vbo_ == 0) {
-    log_line("[OpenXMB] quad batch: glGenVertexArrays/glGenBuffers failed");
+    log_line("[gfx] quad batch: glGenVertexArrays/glGenBuffers failed");
     shutdown();
     return false;
   }
@@ -58,12 +58,12 @@ bool QuadBatch::init(int max_quads) {
 
   const GLenum error = glGetError();
   if (error != GL_NO_ERROR) {
-    log_line("[OpenXMB] quad batch: glGetError after init: 0x%04x", error);
+    log_line("[gfx] quad batch: glGetError after init: 0x%04x", error);
     shutdown();
     return false;
   }
 
-  log_line("[OpenXMB] quad batch: %d quads / %d vertices / %zu bytes, one "
+  log_line("[gfx] quad batch: %d quads / %d vertices / %zu bytes, one "
            "dynamic VBO",
            max_quads, capacity_vertices_,
            vertices_.size() * sizeof(OverlayVertex));
@@ -94,7 +94,7 @@ bool QuadBatch::add_quad(float x, float y, float width, float height, float u0,
                          float b, float a, float rotation_radians) {
   if (vertex_count_ + kVerticesPerQuad > capacity_vertices_) {
     if (!overflow_logged_) {
-      log_line("[OpenXMB] quad batch overflow: capacity %d vertices, dropping "
+      log_line("[gfx] quad batch overflow: capacity %d vertices, dropping "
                "quad",
                capacity_vertices_);
       overflow_logged_ = true;

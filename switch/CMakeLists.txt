@@ -19,14 +19,15 @@ pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(JANSSON REQUIRED IMPORTED_TARGET jansson)
+# --static: FFmpeg lists the libraries it needs as private ones.
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/launcher.cmake")
 
 add_executable(SwitchXMB
   src/main.cpp
   src/platform_switch.cpp
-  src/steamgriddb.cpp
-  src/title_media.cpp
+  src/artwork.cpp
   src/gpu_timer.cpp
   src/memory_stats.cpp
   ${XMB_SOURCES}
@@ -35,7 +36,8 @@ target_sources(SwitchXMB PRIVATE FILE_SET CXX_MODULES FILES ${XMB_MODULES})
 xmb_target_options(SwitchXMB)
 target_link_libraries(SwitchXMB PRIVATE
   PkgConfig::SDL2MIXER PkgConfig::SDL2IMAGE PkgConfig::SDL2 PkgConfig::GLES2
-  PkgConfig::HARFBUZZ PkgConfig::FREETYPE PkgConfig::CURL PkgConfig::JANSSON)
+  PkgConfig::HARFBUZZ PkgConfig::FREETYPE PkgConfig::CURL PkgConfig::JANSSON
+  PkgConfig::FFMPEG)
 set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 nx_generate_nacp(

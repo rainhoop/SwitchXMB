@@ -1,5 +1,5 @@
 #pragma once
-// Included by launcher.cpp after `import openxmb.switch_render`.
+// Included by launcher.cpp after `import xmb.render`.
 //
 // Textures by path. Bundled icons load on first use; everything from the SD
 // card is decoded on a worker thread and uploaded a few per frame, so scrolling
@@ -23,14 +23,14 @@ namespace xmb {
 class TextureStore {
  public:
   struct Entry {
-    openxmb::render::texture texture;
+    xmb::render::texture texture;
     bool loading = false;
     bool failed = false;
     std::uint64_t used = 0;
     float fade = 0.0f;
   };
 
-  void start(openxmb::render::renderer& renderer, Platform& platform) {
+  void start(xmb::render::renderer& renderer, Platform& platform) {
     renderer_ = &renderer;
     stop_ = false;
     worker_ = std::thread([this, &platform] {
@@ -196,7 +196,7 @@ class TextureStore {
     }
   }
 
-  openxmb::render::renderer* renderer_ = nullptr;
+  xmb::render::renderer* renderer_ = nullptr;
   std::unordered_map<std::string, Entry> entries_;
   std::uint64_t frame_ = 0;
   std::thread worker_;

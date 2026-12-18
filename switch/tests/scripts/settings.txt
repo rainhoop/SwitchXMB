@@ -1,33 +1,39 @@
 # Every settings folder opens; previews are undone by B and kept by A.
 press a
 settle
-shot builtin_wave
 press left
 settle
 press a
 settle
-press down
+expect settings/theme:themes
+press down 2
 press a
 wait 0.4
-expect panel=Оригинал
+expect panel=Шёлк
 press down
-wait 0.5
-shot waves_simple
+wait 0.8
+shot wave_ribbon
 press down
-wait 0.5
-shot waves_none
+wait 0.8
+shot wave_threads
+press down
+wait 0.8
+shot wave_hills
+press down
+wait 0.8
+shot wave_none
 press a
 settle
-expect settings/theme:background
+expect settings/theme:waves
 # "Wave speed" belongs to the waves only.
-press down 2
-expect theme:bright
-press up 2
+press down
+expect theme:picture
+press up
 press a
-press up 2
+press up 4
 press a
 settle
-press down 2
+press down
 expect theme:speed
 press b
 settle
@@ -59,7 +65,8 @@ settle
 press down
 press a
 settle
-expect settings/sound:ui-volume
+expect settings/sound:volume
+press down
 press a
 press up
 press a
@@ -84,7 +91,7 @@ settle
 shot english
 press b
 settle
-press down 3
+press down 5
 settle
 expect settings:system
 press a

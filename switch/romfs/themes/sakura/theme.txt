@@ -1,0 +1,11 @@
+name=Sakura
+name_ru=Сакура
+author=rainhoop
+top=#3a1830
+bottom=#e08aa8
+wave=#ffe3ec
+waves=silk
+speed=70
+sparks=1
+panels=glass
+status=plain

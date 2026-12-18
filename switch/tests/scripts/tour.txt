@@ -20,8 +20,9 @@ expect settings
 shot settings
 press a
 settle
-expect settings/theme:color
 shot theme
+press down
+expect settings/theme:color
 press a
 wait 0.6
 expect panel=

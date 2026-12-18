@@ -13,7 +13,7 @@ bool load_image_pixels(const char* path, ImagePixels& out) {
 
   SDL_Surface* loaded = IMG_Load(path);
   if (loaded == nullptr) {
-    log_line("[OpenXMB] image: IMG_Load(%s) failed: %s", path, IMG_GetError());
+    log_line("[gfx] image: IMG_Load(%s) failed: %s", path, IMG_GetError());
     return false;
   }
 
@@ -23,7 +23,7 @@ bool load_image_pixels(const char* path, ImagePixels& out) {
       SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_ABGR8888, 0);
   SDL_FreeSurface(loaded);
   if (rgba == nullptr) {
-    log_line("[OpenXMB] image: SDL_ConvertSurfaceFormat(%s) failed: %s", path,
+    log_line("[gfx] image: SDL_ConvertSurfaceFormat(%s) failed: %s", path,
              SDL_GetError());
     return false;
   }

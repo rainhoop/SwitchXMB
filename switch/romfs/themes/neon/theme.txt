@@ -1,0 +1,11 @@
+name=Neon
+name_ru=Неон
+author=rainhoop
+top=#05030f
+bottom=#1d0d4a
+wave=#ff5fd2
+waves=threads
+speed=120
+sparks=0
+panels=glass
+status=frame

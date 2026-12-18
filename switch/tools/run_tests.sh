@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # All Linux checks: shaders, unit tests and the scripted launcher runs.
 #
-#   docker exec maxmb-test bash -lc "cd /work && switch/tools/run_tests.sh"
+#   docker exec switchxmb-test bash -lc "cd /work && switch/tools/run_tests.sh"
 #
 # Pictures land in docs/screenshots/<height>/ (not in git). They are drawn by
 # Mesa llvmpipe, so they say nothing about speed on a real console.
@@ -53,6 +53,11 @@ rm -rf "$BUILD/content-fixture"
 "$BUILD/maxmb_content_tests" "$BUILD/content-fixture" >"$BUILD/logs/content.log" 2>&1
 count "$BUILD/logs/content.log" $? "maxmb_content_tests"
 
+ffmpeg -y -v error -f lavfi -i testsrc2=size=854x480:rate=30:duration=1 -pix_fmt yuv420p \
+  -c:v libx264 -movflags frag_keyframe+empty_moov "$BUILD/loop.mp4"
+"$BUILD/video_tests" "$BUILD/loop.mp4" >"$BUILD/logs/video.log" 2>&1
+count "$BUILD/logs/video.log" $? "video_tests"
+
 # run NAME SCRIPT WIDTH HEIGHT [harness arguments]
 run() {
   local name=$1 script=$2 width=$3 height=$4
@@ -71,8 +76,10 @@ run tour-1080 tour 1920 1080
 run games-720 games 1280 720
 XMB_WITH_MEDIA=1 run media-720 media 1280 720
 CONFIG='startup_mode=2\n' run startup-720 startup 1280 720
-# Without the user's lines.qrc the bundled wave must take over.
-XMB_WITH_LINES=0 run no-lines-720 settings 1280 720
+run settings-720 settings 1280 720
+run themes-720 themes 1280 720
+run console-720 console 1280 720
+XMB_WITH_MEDIA=1 run artwork-720 artwork 1280 720
 run empty-720 empty 1280 720 --titles 0 --applet 1
 
 printf '\nRESULT: %s (%d checks, %d failed)\n' \

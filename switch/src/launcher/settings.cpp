@@ -25,8 +25,11 @@ struct Field {
 
 constexpr Field kFields[] = {
     {"language", &Settings::language, 0, 2},
-    {"color", &Settings::color, -1, 11},
-    {"background_mode", &Settings::background, 0, 3},
+    {"color", &Settings::color, -1, 100},
+    {"waves", &Settings::waves, 0, 4},
+    {"waves_over", &Settings::waves_over, 0, 1},
+    {"picture", &Settings::picture, 0, 1},
+    {"panels", &Settings::panels, 0, 1},
     {"day_night", &Settings::day_night, 0, 5},
     {"wave_brightness", &Settings::wave_brightness, 40, 140},
     {"wave_speed_pct", &Settings::wave_speed, 0, 200},
@@ -46,9 +49,23 @@ constexpr Field kFields[] = {
     {"sort", &Settings::sort, 0, 3},
     {"game_view", &Settings::game_view, 0, 2},
     {"game_art", &Settings::game_art, 0, 1},
-    {"steamgriddb", &Settings::steamgriddb, 0, 1},
+    {"game_video", &Settings::game_video, 0, 1},
+    {"big_cover", &Settings::big_cover, 0, 1},
+    {"auto_art", &Settings::auto_art, 0, 2},
     {"show_photo", &Settings::show_photo, 0, 1},
     {"show_music", &Settings::show_music, 0, 1},
+};
+
+struct TextField {
+  const char* key;
+  std::string Settings::*value;
+};
+
+constexpr TextField kTextFields[] = {
+    {"steamgriddb_key", &Settings::steamgriddb_key},
+    {"active_user", &Settings::active_user},
+    {"theme", &Settings::theme},
+    {"wallpaper", &Settings::wallpaper},
 };
 
 bool exists(const char* path) {
@@ -97,13 +114,8 @@ void load_settings(Settings& out) {
     }
     const std::string_view key = text.substr(0, split);
     const std::string value(text.substr(split + 1));
-    if (key == "steamgriddb_key") {
-      out.steamgriddb_key = value;
-      continue;
-    }
-    if (key == "active_user") {
-      out.active_user = value;
-      continue;
+    for (const TextField& field : kTextFields) {
+      if (key == field.key) out.*field.value = value;
     }
     for (const Field& field : kFields) {
       if (key != field.key) continue;
@@ -117,6 +129,7 @@ void load_settings(Settings& out) {
     }
   }
   std::fclose(file);
+  if (out.color > 17 && (out.color != 100 || out.theme.empty())) out.color = -1;
   // A tiny background from a hand-edited file would look broken.
   if (out.render_scale != 0) out.render_scale = std::max(out.render_scale, 50);
 }
@@ -133,9 +146,9 @@ bool save_settings(const Settings& settings) {
   for (const Field& field : kFields) {
     ok = std::fprintf(file, "%s=%d\n", field.key, settings.*field.value) > 0 && ok;
   }
-  ok = std::fprintf(file, "steamgriddb_key=%s\n",
-                    settings.steamgriddb_key.c_str()) > 0 && ok;
-  ok = std::fprintf(file, "active_user=%s\n", settings.active_user.c_str()) > 0 && ok;
+  for (const TextField& field : kTextFields) {
+    ok = std::fprintf(file, "%s=%s\n", field.key, (settings.*field.value).c_str()) > 0 && ok;
+  }
   ok = std::fclose(file) == 0 && ok;
   if (!ok) {
     std::remove(kConfigTemp);
@@ -147,7 +160,7 @@ bool save_settings(const Settings& settings) {
 }
 
 void migrate_legacy_data() {
-  for (const char* name : {"config.txt", "lines.qrc"}) {
+  for (const char* name : {"config.txt"}) {
     char from[256];
     char to[256];
     std::snprintf(from, sizeof(from), "%s/%s", kLegacyDir, name);

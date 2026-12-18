@@ -41,7 +41,7 @@
 #include <utility>
 #include <vector>
 
-import openxmb.switch_render;
+import xmb.render;
 import xmb.launcher;
 
 namespace {
@@ -103,7 +103,7 @@ class FakeConsole final : public xmb::Platform {
   std::string run(xmb::SystemAction action, const std::string& argument) override {
     static const char* names[] = {"shutdown", "reboot", "sleep", "album", "controllers",
                                   "create_user", "edit_user_icon", "edit_user_name",
-                                  "browser", "home_menu"};
+                                  "browser", "home_menu", "internet", "mii"};
     calls += std::string(names[static_cast<int>(action)]) + " " + argument + ";";
     return error;
   }
@@ -122,6 +122,32 @@ class FakeConsole final : public xmb::Platform {
     light_ = percent;
     calls += "brightness " + std::to_string(percent) + ";";
   }
+  int system_get(xmb::SystemOption option) override {
+    const auto found = console_.find(option);
+    if (found != console_.end()) return found->second;
+    switch (option) {
+      case xmb::SystemOption::volume: return 60;
+      case xmb::SystemOption::vibration: return 100;
+      case xmb::SystemOption::sleep_handheld: return 3;
+      case xmb::SystemOption::nfc: return -1;  // a console without this setting
+      default: return 1;
+    }
+  }
+  std::string system_set(xmb::SystemOption option, int value) override {
+    calls += "set " + std::to_string(static_cast<int>(option)) + " " + std::to_string(value) + ";";
+    if (error.empty()) console_[option] = value;
+    return error;
+  }
+  std::string set_nickname(const std::string& name) override {
+    calls += "nickname " + name + ";";
+    return error;
+  }
+  std::string delete_title(std::uint64_t id) override {
+    char text[40];
+    std::snprintf(text, sizeof(text), "delete %016llx;", static_cast<unsigned long long>(id));
+    calls += text;
+    return error;
+  }
   std::tm local_time() override {
     std::tm out{};
     out.tm_year = 126;
@@ -139,14 +165,54 @@ class FakeConsole final : public xmb::Platform {
   void set_volumes(int ui, int music) override {
     calls += "volume " + std::to_string(ui) + " " + std::to_string(music) + ";";
   }
+  void load_sounds(const std::string& folder) override { calls += "sounds " + folder + ";"; }
   void music_play(const std::string& path, bool) override {
     calls += "music " + path + ";";
     playing_ = true;
   }
   void music_stop() override { playing_ = false; }
   bool music_playing() override { return playing_; }
-  void art_configure(const std::string&) override {}
-  void art_request(std::uint64_t, const std::string&) override {}
+  void art_key(const std::string&) override {}
+  void art_search(xmb::ArtKind kind, const std::string& name) override {
+    calls += "search " + std::to_string(static_cast<int>(kind)) + " " + name + ";";
+    pending_.clear();
+    if (name == "nothing") return;
+    static const char* sources[] = {"SteamGridDB", "Steam", "Nintendo"};
+    for (int i = 0; i < 9; ++i) {
+      xmb::ArtItem item;
+      item.kind = kind;
+      item.source = sources[i % 3];
+      item.label = name;
+      item.thumb = kind == xmb::ArtKind::icon
+                       ? "sdmc:/icons/" + std::to_string(7 - i % 8) + ".png"
+                       : "sdmc:/art/" + std::to_string(i % 4) + ".jpg";
+      item.url = "https://example.test/" + std::to_string(i);
+      pending_.push_back(std::move(item));
+    }
+  }
+  void art_cancel() override { pending_.clear(); }
+  bool art_results(std::vector<xmb::ArtItem>& out) override {
+    if (pending_.empty()) return false;
+    out.push_back(std::move(pending_.front()));
+    pending_.erase(pending_.begin());
+    return true;
+  }
+  void art_fetch(const xmb::ArtItem& item, const std::string& stem) override {
+    calls += "fetch " + item.url + ";";
+    progress_ = 0;
+    const std::string from = item.kind == xmb::ArtKind::video ? "sdmc:/art/film.mp4" : item.thumb;
+    std::ifstream in(from, std::ios::binary);
+    std::ofstream(stem + from.substr(from.rfind('.')), std::ios::binary) << in.rdbuf();
+  }
+  xmb::ArtDownload art_download() override {
+    using State = xmb::ArtDownload::State;
+    if (!error.empty()) return {State::failed, 0};
+    progress_ = std::min(progress_ + 2, 100);
+    return {progress_ < 100 ? State::running : State::done, progress_};
+  }
+  void art_request(std::uint64_t, const std::string& name, const std::string&, bool all) override {
+    calls += "request " + name + (all ? " everywhere;" : ";");
+  }
   std::uint64_t art_poll() override { return 0; }
 
   int sounds = 0;
@@ -154,6 +220,9 @@ class FakeConsole final : public xmb::Platform {
  private:
   int light_ = 70;
   bool playing_ = false;
+  int progress_ = 0;
+  std::map<xmb::SystemOption, int> console_;
+  std::vector<xmb::ArtItem> pending_;
 };
 
 int failures = 0;
@@ -232,7 +301,7 @@ int main(int argc, char** argv) {
 
   int result = 0;
   {
-    openxmb::render::renderer gfx;
+    xmb::render::renderer gfx;
     if (!gfx.initialize()) {
       std::printf("FAIL  renderer\n");
       return 2;

@@ -24,6 +24,9 @@ pkg_check_modules(SDL2IMAGE REQUIRED IMPORTED_TARGET SDL2_image)
 pkg_check_modules(GLES2 REQUIRED IMPORTED_TARGET glesv2)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
+pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+pkg_check_modules(JANSSON REQUIRED IMPORTED_TARGET jansson)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/../launcher.cmake")
 
@@ -34,10 +37,18 @@ target_compile_definitions(launcher_headless PRIVATE XMB_HEADLESS=1)
 xmb_target_options(launcher_headless)
 target_link_libraries(launcher_headless PRIVATE
   PkgConfig::SDL2 PkgConfig::SDL2IMAGE PkgConfig::GLES2
-  PkgConfig::FREETYPE PkgConfig::HARFBUZZ Threads::Threads)
+  PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG Threads::Threads)
+
+# Asks the real sites; run by hand, not part of run_tests.sh.
+add_executable(artwork_probe artwork_probe.cpp "${XMB_SRC}/artwork.cpp" "${XMB_SRC}/log.cpp")
+target_compile_options(artwork_probe PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(artwork_probe PRIVATE XMB_HEADLESS=1 XMB_VERSION="${XMB_VERSION}")
+target_include_directories(artwork_probe PRIVATE "${XMB_SRC}")
+target_link_libraries(artwork_probe PRIVATE PkgConfig::CURL PkgConfig::JANSSON Threads::Threads)
 
 add_executable(launcher_tests launcher_tests.cpp
-  "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp" "${XMB_SRC}/log.cpp")
+  "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp"
+  "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/log.cpp")
 target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(launcher_tests PRIVATE XMB_HEADLESS=1)
 target_include_directories(launcher_tests PRIVATE "${XMB_SRC}")
@@ -45,3 +56,9 @@ target_include_directories(launcher_tests PRIVATE "${XMB_SRC}")
 add_executable(maxmb_content_tests maxmb_content_tests.cpp "${XMB_SRC}/maxmb/content.cpp")
 target_compile_options(maxmb_content_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(maxmb_content_tests PRIVATE "${XMB_SRC}")
+
+add_executable(video_tests video_tests.cpp "${XMB_SRC}/launcher/video.cpp" "${XMB_SRC}/log.cpp")
+target_compile_options(video_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(video_tests PRIVATE XMB_HEADLESS=1)
+target_include_directories(video_tests PRIVATE "${XMB_SRC}")
+target_link_libraries(video_tests PRIVATE PkgConfig::FFMPEG Threads::Threads)

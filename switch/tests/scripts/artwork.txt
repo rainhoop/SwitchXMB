@@ -1,0 +1,112 @@
+# Choosing a cover, a background and a film for a game.
+settle
+wait 1
+expect game:0100
+shot big_cover
+press x
+wait 0.4
+press down 4
+expect panel=Artwork
+press a
+wait 0.4
+expect panel=Cover
+press a
+settle
+called search 0 
+expect art-icon:standard
+shot pick_cover
+press right 3
+settle
+press a
+wait 1.5
+called fetch https://example.test/1
+settle
+refute art-icon
+shot picked_cover
+# background: the menu shows the candidate at once
+press x
+wait 0.4
+press down 4
+press a
+wait 0.4
+press down
+press a
+settle
+press right 2
+settle
+wait 1
+shot pick_background
+press a
+wait 1.5
+settle
+wait 1.0
+refute art-background
+shot picked_background
+# film
+press x
+wait 0.4
+press down 4
+press a
+wait 0.4
+press down 2
+press a
+settle
+press right
+press a
+wait 1.5
+called fetch
+settle
+shot film
+# another name, nothing found, then a failing download
+press x
+wait 0.4
+press down 4
+press a
+wait 0.4
+press a
+settle
+press x
+wait 0.4
+expect panel=Search
+type nothing
+press a
+settle
+called search 0 nothing
+shot pick_nothing
+press x
+wait 0.4
+type again
+press a
+settle
+press right 3
+fail 2
+press a
+wait 1
+settle
+expect art-icon
+fail -
+# back to the standard look
+press left 3
+press a
+settle
+refute art-icon
+# deleting asks first
+press x
+wait 0.4
+press up
+expect panel=Delete
+press a
+wait 0.6
+expect dialog
+shot delete
+press b
+wait 0.4
+press x
+wait 0.4
+press up
+press a
+wait 0.4
+press left
+press a
+wait 0.5
+called delete 0100000000010000

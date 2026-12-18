@@ -90,11 +90,11 @@ bool TextRenderer::init(QuadBatch& batch, GLuint program,
   shutdown();
 
   if (!batch.valid()) {
-    log_line("[OpenXMB] text: quad batch is not initialized");
+    log_line("[gfx] text: quad batch is not initialized");
     return false;
   }
   if (program == 0 || viewport_location < 0 || atlas_location < 0) {
-    log_line("[OpenXMB] text: text program is not ready");
+    log_line("[gfx] text: text program is not ready");
     return false;
   }
 
@@ -114,7 +114,7 @@ bool TextRenderer::init(QuadBatch& batch, GLuint program,
   upload_buffer_.resize(static_cast<std::size_t>(kMaxGlyphSize + 2) *
                         static_cast<std::size_t>(kMaxGlyphSize + 2));
 
-  log_line("[OpenXMB] text renderer ready: atlas %dx%d R8, %d font(s)",
+  log_line("[gfx] text renderer ready: atlas %dx%d R8, %d font(s)",
            kAtlasSize, kAtlasSize, font_count_);
   return true;
 }
@@ -178,7 +178,7 @@ void TextRenderer::shutdown() {
 
 bool TextRenderer::init_fonts() {
   if (FT_Init_FreeType(&library_) != 0) {
-    log_line("[OpenXMB] text: FT_Init_FreeType failed");
+    log_line("[gfx] text: FT_Init_FreeType failed");
     library_ = nullptr;
     return false;
   }
@@ -187,15 +187,15 @@ bool TextRenderer::init_fonts() {
   FT_Int minor = 0;
   FT_Int patch = 0;
   FT_Library_Version(library_, &major, &minor, &patch);
-  log_line("[OpenXMB] FreeType: %d.%d.%d", major, minor, patch);
-  log_line("[OpenXMB] HarfBuzz: %s", hb_version_string());
+  log_line("[gfx] FreeType: %d.%d.%d", major, minor, patch);
+  log_line("[gfx] HarfBuzz: %s", hb_version_string());
 
   fonts_[0].label = "Play-Regular.ttf (romfs)";
   const FT_Error play_error =
       FT_New_Face(library_, "romfs:/fonts/Play-Regular.ttf", 0,
                   &fonts_[0].face);
   if (play_error != 0) {
-    log_line("[OpenXMB] text: FT_New_Face(romfs:/fonts/Play-Regular.ttf) "
+    log_line("[gfx] text: FT_New_Face(romfs:/fonts/Play-Regular.ttf) "
              "failed: %d",
              play_error);
     fonts_[0].label = nullptr;
@@ -205,7 +205,7 @@ bool TextRenderer::init_fonts() {
   }
 
   font_count_ = 1;
-  log_line("[OpenXMB] text: font '%s' family='%s' style='%s' glyphs=%ld "
+  log_line("[gfx] text: font '%s' family='%s' style='%s' glyphs=%ld "
            "upem=%d",
            fonts_[0].label,
            fonts_[0].face->family_name != nullptr ? fonts_[0].face->family_name
@@ -233,19 +233,19 @@ bool TextRenderer::init_shared_fonts() {
   FT_Face face = nullptr;
   const FT_Error error = FT_New_Face(library_, path, 0, &face);
   if (error != 0) {
-    log_line("[OpenXMB] text: test fallback '%s' unavailable: %d", path,
+    log_line("[gfx] text: test fallback '%s' unavailable: %d", path,
              error);
     return false;
   }
   fonts_[font_count_].label = "test Noto CJK";
   fonts_[font_count_].face = face;
   ++font_count_;
-  log_line("[OpenXMB] text: test fallback '%s' loaded: glyphs=%ld upem=%d",
+  log_line("[gfx] text: test fallback '%s' loaded: glyphs=%ld upem=%d",
            path, static_cast<long>(face->num_glyphs), face->units_per_EM);
   return true;
 #else
   const Result init_result = plInitialize(PlServiceType_User);
-  log_line("[OpenXMB] text: plInitialize(PlServiceType_User): 0x%08x",
+  log_line("[gfx] text: plInitialize(PlServiceType_User): 0x%08x",
            init_result);
   if (R_FAILED(init_result)) {
     return false;
@@ -269,7 +269,7 @@ bool TextRenderer::init_shared_fonts() {
     PlFontData data{};
     const Result result = plGetSharedFontByType(&data, types[index]);
     if (R_FAILED(result) || data.address == nullptr || data.size == 0) {
-      log_line("[OpenXMB] text: %s unavailable: rc=0x%08x addr=%p size=%u",
+      log_line("[gfx] text: %s unavailable: rc=0x%08x addr=%p size=%u",
                labels[index], result, data.address, data.size);
       continue;
     }
@@ -279,7 +279,7 @@ bool TextRenderer::init_shared_fonts() {
         library_, static_cast<const FT_Byte*>(data.address),
         static_cast<FT_Long>(data.size), 0, &face);
     if (error != 0) {
-      log_line("[OpenXMB] text: FT_New_Memory_Face(%s) failed: %d",
+      log_line("[gfx] text: FT_New_Memory_Face(%s) failed: %d",
                labels[index], error);
       continue;
     }
@@ -287,12 +287,12 @@ bool TextRenderer::init_shared_fonts() {
     fonts_[font_count_].label = labels[index];
     fonts_[font_count_].face = face;
     ++font_count_;
-    log_line("[OpenXMB] text: %s loaded: %u bytes, glyphs=%ld upem=%d",
+    log_line("[gfx] text: %s loaded: %u bytes, glyphs=%ld upem=%d",
              labels[index], data.size, static_cast<long>(face->num_glyphs),
              face->units_per_EM);
   }
 
-  log_line("[OpenXMB] text: %d font(s) in fallback chain", font_count_);
+  log_line("[gfx] text: %d font(s) in fallback chain", font_count_);
   return font_count_ > 1;
 #endif
 }
@@ -300,7 +300,7 @@ bool TextRenderer::init_shared_fonts() {
 bool TextRenderer::init_atlas() {
   glGenTextures(1, &atlas_);
   if (atlas_ == 0) {
-    log_line("[OpenXMB] text: glGenTextures failed");
+    log_line("[gfx] text: glGenTextures failed");
     return false;
   }
 
@@ -320,13 +320,13 @@ bool TextRenderer::init_atlas() {
 
   const GLenum error = glGetError();
   if (error != GL_NO_ERROR) {
-    log_line("[OpenXMB] text: GL error after atlas creation: 0x%04x", error);
+    log_line("[gfx] text: GL error after atlas creation: 0x%04x", error);
     glDeleteTextures(1, &atlas_);
     atlas_ = 0;
     return false;
   }
 
-  log_line("[OpenXMB] text: atlas %dx%d R8 allocated (%d bytes)", kAtlasSize,
+  log_line("[gfx] text: atlas %dx%d R8 allocated (%d bytes)", kAtlasSize,
            kAtlasSize, kAtlasSize * kAtlasSize);
   return true;
 }
@@ -337,7 +337,7 @@ int TextRenderer::add_style(int pixel_size, bool all_shared) {
 
 int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
   if (pixel_size <= 0 || style_count_ >= kMaxStyles) {
-    log_line("[OpenXMB] text: cannot add style size=%d (styles=%d)",
+    log_line("[gfx] text: cannot add style size=%d (styles=%d)",
              pixel_size, style_count_);
     return -1;
   }
@@ -350,14 +350,14 @@ int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
   for (int index = 0; index < last_font; ++index) {
     FT_Face face = fonts_[index].face;
     if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
-      log_line("[OpenXMB] text: FT_Set_Pixel_Sizes(%s, %d) failed",
+      log_line("[gfx] text: FT_Set_Pixel_Sizes(%s, %d) failed",
                fonts_[index].label, pixel_size);
       continue;
     }
 
     hb_font_t* hb_font = hb_ft_font_create_referenced(face);
     if (hb_font == nullptr) {
-      log_line("[OpenXMB] text: hb_ft_font_create_referenced(%s) failed",
+      log_line("[gfx] text: hb_ft_font_create_referenced(%s) failed",
                fonts_[index].label);
       continue;
     }
@@ -369,7 +369,7 @@ int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
   }
 
   if (style.font_count == 0) {
-    log_line("[OpenXMB] text: style size=%d has no usable font", pixel_size);
+    log_line("[gfx] text: style size=%d has no usable font", pixel_size);
     return -1;
   }
 
@@ -386,7 +386,7 @@ int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
     used += static_cast<std::size_t>(written);
   }
 
-  log_line("[OpenXMB] text: style %d size=%d chain=[%s]", style_count_,
+  log_line("[gfx] text: style %d size=%d chain=[%s]", style_count_,
            pixel_size, chain);
   return style_count_++;
 }
@@ -404,7 +404,7 @@ int TextRenderer::select_font(const Style& style, uint32_t codepoint) const {
 int TextRenderer::shape_line(int style_index, std::string_view utf8) {
   if (style_index < 0 || style_index >= style_count_ || utf8.empty() ||
       line_count_ >= kMaxLines) {
-    log_line("[OpenXMB] text: shape_line rejected (style=%d, lines=%d)",
+    log_line("[gfx] text: shape_line rejected (style=%d, lines=%d)",
              style_index, line_count_);
     return -1;
   }
@@ -445,7 +445,7 @@ int TextRenderer::shape_line(int style_index, std::string_view utf8) {
 
   hb_buffer_t* buffer = hb_buffer_create();
   if (buffer == nullptr) {
-    log_line("[OpenXMB] text: hb_buffer_create failed");
+    log_line("[gfx] text: hb_buffer_create failed");
     return -1;
   }
 
@@ -530,7 +530,7 @@ bool TextRenderer::rasterize_glyph(int font_index, int pixel_size,
   }
   if (FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) !=
       0) {
-    log_line("[OpenXMB] text: FT_Load_Glyph(font=%s, gid=%u) failed",
+    log_line("[gfx] text: FT_Load_Glyph(font=%s, gid=%u) failed",
              fonts_[font_index].label, glyph_id);
     return false;
   }
@@ -544,7 +544,7 @@ bool TextRenderer::rasterize_glyph(int font_index, int pixel_size,
     return true;
   }
   if (bitmap.width > kMaxGlyphSize || bitmap.rows > kMaxGlyphSize) {
-    log_line("[OpenXMB] text: glyph %u too large (%dx%d)", glyph_id,
+    log_line("[gfx] text: glyph %u too large (%dx%d)", glyph_id,
              bitmap.width, bitmap.rows);
     return false;
   }
@@ -598,7 +598,7 @@ bool TextRenderer::upload_bitmap(const FT_Bitmap& bitmap, int atlas_x,
   const int width = bitmap.width;
   const int height = bitmap.rows;
   if (bitmap.pitch < 0) {
-    log_line("[OpenXMB] text: negative FT_Bitmap pitch is not supported");
+    log_line("[gfx] text: negative FT_Bitmap pitch is not supported");
     return false;
   }
 
@@ -631,7 +631,7 @@ bool TextRenderer::upload_bitmap(const FT_Bitmap& bitmap, int atlas_x,
       }
     } else {
       if (!warned_pixel_mode_) {
-        log_line("[OpenXMB] text: unsupported FT bitmap pixel mode %d",
+        log_line("[gfx] text: unsupported FT bitmap pixel mode %d",
                  bitmap.pixel_mode);
         warned_pixel_mode_ = true;
       }

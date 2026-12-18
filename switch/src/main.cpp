@@ -20,7 +20,7 @@
 #include <array>
 #include <memory>
 
-import openxmb.switch_render;
+import xmb.render;
 import xmb.launcher;
 
 namespace {
@@ -156,7 +156,7 @@ void resize_window(SDL_Window* window, SDL_GLContext context, Size& size) {
 
 // The frame loop. Returns when the user leaves or the system closes the app.
 void run(SDL_Window* window, SDL_GLContext context, Size size,
-         openxmb::render::renderer& renderer, xmb::Launcher& launcher) {
+         xmb::render::renderer& renderer, xmb::Launcher& launcher) {
   Pad pad;
   GpuTimer gpu;
   gpu.init();
@@ -258,7 +258,7 @@ int start(const char* self) {
     glClear(GL_COLOR_BUFFER_BIT);
     SDL_GL_SwapWindow(window);
 
-    openxmb::render::renderer renderer;
+    xmb::render::renderer renderer;
     if (renderer.initialize()) {
       const std::unique_ptr<xmb::Platform> platform = xmb::make_switch_platform(self);
       xmb::Launcher launcher(*platform);

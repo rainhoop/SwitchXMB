@@ -15,12 +15,15 @@ for c in '#c0392b #f5b041' '#1f618d #5dade2' '#196f3d #82e0aa' '#6c3483 #d2b4de'
     -pointsize 64 -annotate +0-10 "$((i + 1))" "$DIR/sdmc:/icons/$i.png"
   i=$((i + 1))
 done
-# The user's own PS3 wave file is optional and never part of the repository.
-if [ "${XMB_WITH_LINES:-1}" = 1 ]; then
-  for lines in "$ROOT"/sdmc-fake/switch/*/lines.qrc; do
-    [ -f "$lines" ] && cp "$lines" "$DIR/sdmc:/switch/SwitchXMB/lines.qrc" && break
-  done
-fi
+mkdir -p "$DIR/sdmc:/art"
+i=0
+for c in '#123a5c #e8a24a' '#2b1140 #d4577a' '#0c3b2c #c9d86a' '#101820 #5c8fb8'; do
+  set -- $c
+  convert -size 1280x720 "plasma:$1-$2" -blur 0x6 "$DIR/sdmc:/art/$i.jpg"
+  i=$((i + 1))
+done
+ffmpeg -v error -f lavfi -i "testsrc2=size=854x480:rate=30:duration=3" -pix_fmt yuv420p \
+  -c:v libx264 "$DIR/sdmc:/art/film.mp4"
 if [ "${XMB_WITH_MEDIA:-0}" = 1 ]; then
   album="$DIR/sdmc:/Nintendo/Album/2026/12"
   mkdir -p "$album/17" "$album/18" "$DIR/sdmc:/music"

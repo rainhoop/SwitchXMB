@@ -1,0 +1,624 @@
+#include "artwork.hpp"
+
+#include "log.hpp"
+#include "paths.hpp"
+
+#include <curl/curl.h>
+#include <jansson.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <set>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+
+namespace xmb {
+namespace {
+
+constexpr std::size_t kMaxText = 6U << 20;
+constexpr std::size_t kMaxImage = 24U << 20;
+constexpr std::size_t kMaxVideo = 90U << 20;
+constexpr int kTrailerSeconds = 75;
+
+struct Json {
+  json_t* root = nullptr;
+  explicit Json(const std::string& text) : root(json_loadb(text.data(), text.size(), 0, nullptr)) {}
+  Json(const Json&) = delete;
+  Json& operator=(const Json&) = delete;
+  ~Json() { json_decref(root); }
+};
+
+std::string text_of(const json_t* object, const char* key) {
+  const char* value = json_string_value(json_object_get(object, key));
+  return value != nullptr ? value : "";
+}
+
+std::string encode(std::string_view text) {
+  static constexpr char kHex[] = "0123456789ABCDEF";
+  std::string out;
+  for (const char c : text) {
+    const auto u = static_cast<unsigned char>(c);
+    if ((u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') || u == '-' ||
+        u == '_' || u == '.' || u == '~') {
+      out += c;
+    } else {
+      out += {'%', kHex[u >> 4], kHex[u & 15]};
+    }
+  }
+  return out;
+}
+
+// Store searches trip over trademark signs.
+std::string clean_name(std::string name) {
+  for (const char* mark : {"™", "®", "©"}) {
+    for (std::size_t at = 0; (at = name.find(mark)) != std::string::npos;) {
+      name.erase(at, std::strlen(mark));
+    }
+  }
+  return name;
+}
+
+// Letters and digits only, lower case; other scripts stay as they are.
+std::string plain(std::string_view name) {
+  std::string out;
+  for (const char c : name) {
+    if (c >= 'A' && c <= 'Z') {
+      out += static_cast<char>(c + 32);
+    } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c & 0x80) != 0) {
+      out += c;
+    }
+  }
+  return out;
+}
+
+// 0 = same game, 1 = one name contains the other, 2 = something else.
+int distance(const std::string& wanted, const std::string& found) {
+  const std::string a = plain(wanted);
+  const std::string b = plain(clean_name(found));
+  if (a.empty() || b.empty()) return 2;
+  if (a == b) return 0;
+  return a.find(b) != std::string::npos || b.find(a) != std::string::npos ? 1 : 2;
+}
+
+std::string extension_of(const std::string& url) {
+  const std::string path = url.substr(0, url.find('?'));
+  const std::size_t dot = path.rfind('.');
+  std::string ext = dot == std::string::npos ? "" : path.substr(dot);
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+  if (ext == ".jpeg") ext = ".jpg";
+  return ext == ".png" || ext == ".jpg" ? ext : std::string{};
+}
+
+bool looks_like_image(const std::string& bytes) {
+  return bytes.starts_with("\x89PNG") || bytes.starts_with("\xFF\xD8\xFF");
+}
+
+bool exists(const std::string& path) {
+  struct stat info{};
+  return stat(path.c_str(), &info) == 0 && info.st_size > 0;
+}
+
+bool write_whole(const std::string& path, const std::string& bytes) {
+  const std::string temp = path + ".part";
+  std::FILE* file = std::fopen(temp.c_str(), "wb");
+  if (file == nullptr) return false;
+  const bool ok = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+  if (std::fclose(file) != 0 || !ok) {
+    std::remove(temp.c_str());
+    return false;
+  }
+  std::remove(path.c_str());
+  return std::rename(temp.c_str(), path.c_str()) == 0;
+}
+
+std::string thumb_path(const std::string& url) {
+  std::uint64_t hash = 14695981039346656037ULL;
+  for (const char c : url.substr(0, url.find('?'))) {
+    hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+  }
+  char name[40];
+  std::snprintf(name, sizeof(name), "/%016llx", static_cast<unsigned long long>(hash));
+  return std::string(kThumbDir) + name + extension_of(url);
+}
+
+// Directory part of a URL, for the relative names inside a playlist.
+std::string base_of(const std::string& url) {
+  const std::string path = url.substr(0, url.find('?'));
+  return path.substr(0, path.rfind('/') + 1);
+}
+
+}  // namespace
+
+struct ArtService::Impl {
+  enum class Work { search, fetch, request };
+  struct Job {
+    Work work = Work::search;
+    ArtKind kind = ArtKind::background;
+    ArtItem item;
+    std::string name;
+    std::string stem;
+    std::uint64_t id = 0;
+    unsigned turn = 0;
+    bool everywhere = true;
+  };
+
+  std::thread thread;
+  std::mutex mutex;
+  std::condition_variable wake;
+  std::deque<Job> jobs;
+  std::vector<ArtItem> found;
+  std::string key;
+  bool searching = false;
+  std::atomic<bool> stopping{false};
+  std::atomic<unsigned> turn{0};  // grows with every search; old ones give up
+  std::atomic<int> state{0};
+  std::atomic<int> percent{0};
+  std::atomic<std::uint64_t> arrived{0};
+  std::set<std::uint64_t> tried;
+
+  unsigned working = 0;  // turn of the search being done, worker thread only
+  bool is_search = false;
+
+  bool abandoned() const { return stopping || (is_search && working != turn); }
+
+  // ------------------------------------------------------------- network
+  struct Sink {
+    Impl* self;
+    std::string* out;
+    std::size_t limit;
+  };
+  static std::size_t receive(char* data, std::size_t size, std::size_t count, void* opaque) {
+    auto& sink = *static_cast<Sink*>(opaque);
+    const std::size_t bytes = size * count;
+    if (sink.out->size() + bytes > sink.limit) return 0;
+    sink.out->append(data, bytes);
+    return bytes;
+  }
+  static int progress(void* opaque, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return static_cast<Impl*>(opaque)->abandoned() ? 1 : 0;
+  }
+
+  bool get(const std::string& url, std::string& out, std::size_t limit, const std::string& bearer = {}) {
+    out.clear();
+    CURL* handle = curl_easy_init();
+    if (handle == nullptr) return false;
+    Sink sink{this, &out, limit};
+    curl_slist* headers = nullptr;
+    if (!bearer.empty()) {
+      headers = curl_slist_append(headers, ("Authorization: Bearer " + bearer).c_str());
+      curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers);
+    }
+    curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, receive);
+    curl_easy_setopt(handle, CURLOPT_WRITEDATA, &sink);
+    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 4L);
+#if LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+#else
+    curl_easy_setopt(handle, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+#endif
+    curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 8L);
+    // A dead connection ends, a slow one may continue.
+    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 200L);
+    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, 15L);
+    curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(handle, CURLOPT_USERAGENT, "SwitchXMB/" XMB_VERSION);
+    curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, progress);
+    curl_easy_setopt(handle, CURLOPT_XFERINFODATA, this);
+    const CURLcode result = curl_easy_perform(handle);
+    long status = 0;
+    curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(handle);
+    if (result != CURLE_OK || status != 200) {
+      if (!abandoned()) {
+        log_line("[art] %s: %s, HTTP %ld", url.substr(0, url.find('?')).c_str(),
+                 curl_easy_strerror(result), status);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  std::string current_key() {
+    const std::lock_guard lock(mutex);
+    return key;
+  }
+
+  // ------------------------------------------------------------- sources
+  using Candidates = std::vector<ArtItem>;
+
+  static void add(Candidates& out, ArtKind kind, const char* source, std::string label,
+                  std::string thumb, std::string url) {
+    if (url.empty()) return;
+    if (kind != ArtKind::video && extension_of(url).empty()) return;
+    ArtItem item;
+    item.kind = kind;
+    item.source = source;
+    item.label = std::move(label);
+    item.thumb = thumb.empty() ? url : std::move(thumb);
+    item.url = std::move(url);
+    out.push_back(std::move(item));
+  }
+
+  void from_steamgriddb(ArtKind kind, const std::string& name, Candidates& out) {
+    const std::string bearer = current_key();
+    if (bearer.empty() || kind == ArtKind::video) return;
+    const std::string api = "https://www.steamgriddb.com/api/v2";
+    std::string body;
+    if (!get(api + "/search/autocomplete/" + encode(name), body, kMaxText, bearer)) return;
+    json_int_t game = 0;
+    std::string title;
+    {
+      const Json json(body);
+      const json_t* data = json_object_get(json.root, "data");
+      int best = 3;
+      for (std::size_t i = 0; i < json_array_size(data); ++i) {
+        const json_t* entry = json_array_get(data, i);
+        const int d = distance(name, text_of(entry, "name"));
+        if (d >= best) continue;
+        best = d;
+        game = json_integer_value(json_object_get(entry, "id"));
+        title = text_of(entry, "name");
+      }
+    }
+    if (game == 0) return;
+    const std::string path = kind == ArtKind::icon
+                                 ? "/grids/game/" + std::to_string(game) +
+                                       "?dimensions=512x512,1024x1024"
+                                 : "/heroes/game/" + std::to_string(game) + "?";
+    if (!get(api + path + "&mimes=image/png,image/jpeg&types=static&nsfw=false&humor=false", body,
+             kMaxText, bearer)) {
+      return;
+    }
+    const Json json(body);
+    const json_t* data = json_object_get(json.root, "data");
+    for (std::size_t i = 0; i < std::min<std::size_t>(json_array_size(data), 15); ++i) {
+      const json_t* entry = json_array_get(data, i);
+      add(out, kind, "SteamGridDB", title, text_of(entry, "thumb"), text_of(entry, "url"));
+    }
+  }
+
+  void from_steam(ArtKind kind, const std::string& name, Candidates& out) {
+    if (kind == ArtKind::icon) return;  // the store has no square art
+    std::string body;
+    if (!get("https://store.steampowered.com/api/storesearch/?cc=US&l=english&term=" + encode(name),
+             body, kMaxText)) {
+      return;
+    }
+    json_int_t app = 0;
+    std::string title;
+    {
+      const Json json(body);
+      const json_t* items = json_object_get(json.root, "items");
+      int best = 2;  // an unrelated game is worse than nothing
+      for (std::size_t i = 0; i < json_array_size(items); ++i) {
+        const json_t* entry = json_array_get(items, i);
+        const int d = distance(name, text_of(entry, "name"));
+        if (d >= best) continue;
+        best = d;
+        app = json_integer_value(json_object_get(entry, "id"));
+        title = text_of(entry, "name");
+      }
+    }
+    if (app == 0) return;
+    const std::string id = std::to_string(app);
+    if (kind == ArtKind::background) {
+      const std::string cdn = "https://cdn.cloudflare.steamstatic.com/steam/apps/" + id;
+      add(out, kind, "Steam", title, {}, cdn + "/library_hero.jpg");
+    }
+    if (!get("https://store.steampowered.com/api/appdetails?cc=US&l=english&appids=" + id, body,
+             kMaxText)) {
+      return;
+    }
+    const Json json(body);
+    const json_t* data = json_object_get(json_object_get(json.root, id.c_str()), "data");
+    if (kind == ArtKind::video) {
+      const json_t* movies = json_object_get(data, "movies");
+      for (std::size_t i = 0; i < std::min<std::size_t>(json_array_size(movies), 8); ++i) {
+        const json_t* entry = json_array_get(movies, i);
+        add(out, kind, "Steam", text_of(entry, "name"), text_of(entry, "thumbnail"),
+            text_of(entry, "hls_h264"));
+      }
+      return;
+    }
+    const json_t* shots = json_object_get(data, "screenshots");
+    for (std::size_t i = 0; i < std::min<std::size_t>(json_array_size(shots), 12); ++i) {
+      const json_t* entry = json_array_get(shots, i);
+      add(out, kind, "Steam", title, text_of(entry, "path_thumbnail"), text_of(entry, "path_full"));
+    }
+  }
+
+  void from_nintendo(ArtKind kind, const std::string& name, Candidates& out) {
+    if (kind == ArtKind::video) return;
+    std::string body;
+    if (!get("https://searching.nintendo-europe.com/en/select?rows=6&start=0&wt=json"
+             "&fq=type%3AGAME%20AND%20system_type%3Anintendoswitch*&q=" + encode(name),
+             body, kMaxText)) {
+      return;
+    }
+    const Json json(body);
+    const json_t* docs = json_object_get(json_object_get(json.root, "response"), "docs");
+    for (std::size_t i = 0; i < json_array_size(docs); ++i) {
+      const json_t* entry = json_array_get(docs, i);
+      const std::string title = text_of(entry, "title");
+      if (distance(name, title) > 1) continue;
+      const auto offer = [&](const char* field) {
+        std::string small = text_of(entry, field);
+        if (small.starts_with("//")) small = "https:" + small;
+        std::string large = small;
+        // The search lists 500-pixel copies, the same names exist at 1600.
+        if (const std::size_t at = large.find("_image500w"); at != std::string::npos) {
+          large.replace(at, 10, kind == ArtKind::icon ? "_image500w" : "_image1600w");
+        }
+        add(out, kind, "Nintendo", title, small, large);
+      };
+      if (kind == ArtKind::icon) {
+        offer("image_url_sq_s");
+      } else {
+        offer("image_url_h16x9_s");
+        offer("image_url_h2x1_s");
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- jobs
+  Candidates collect(ArtKind kind, const std::string& raw, bool everywhere = true) {
+    const std::string name = clean_name(raw);
+    Candidates out;
+    if (!abandoned()) from_steamgriddb(kind, name, out);
+    if (!abandoned() && everywhere) from_steam(kind, name, out);
+    if (!abandoned() && everywhere) from_nintendo(kind, name, out);
+    return out;
+  }
+
+  void do_search(const Job& job) {
+    std::set<std::string> seen;
+    for (ArtItem& item : collect(job.kind, job.name)) {
+      if (abandoned()) return;
+      if (!seen.insert(item.url).second) continue;
+      const std::string path = thumb_path(item.thumb);
+      std::string bytes;
+      if (!exists(path) && (!get(item.thumb, bytes, kMaxImage) || !looks_like_image(bytes) ||
+                            !write_whole(path, bytes))) {
+        continue;
+      }
+      item.thumb = path;
+      const std::lock_guard lock(mutex);
+      if (job.turn == turn) found.push_back(std::move(item));
+    }
+  }
+
+  std::string save_picture(const std::string& url, const std::string& stem) {
+    std::string bytes;
+    if (!get(url, bytes, kMaxImage) || !looks_like_image(bytes)) {
+      // Not every Nintendo picture has a large copy.
+      const std::size_t at = url.find("_image1600w");
+      if (at == std::string::npos) return {};
+      return save_picture(std::string(url).replace(at, 11, "_image500w"), stem);
+    }
+    const std::string path = stem + (bytes.front() == '\x89' ? ".png" : ".jpg");
+    return write_whole(path, bytes) ? path : std::string{};
+  }
+
+  // A trailer is an HLS playlist: a header and many short pieces that simply
+  // follow each other in one MP4 file.
+  bool save_trailer(const std::string& master, const std::string& path) {
+    std::string list;
+    if (!get(master, list, kMaxText)) return false;
+    std::string variant;
+    std::string any;
+    int height = 0;
+    std::size_t at = 0;
+    const auto next_line = [&](const std::string& text) {
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      std::string line = text.substr(at, end - at);
+      at = end + 1;
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      return line;
+    };
+    while (at < list.size()) {
+      const std::string line = next_line(list);
+      if (const std::size_t size = line.find("RESOLUTION="); size != std::string::npos) {
+        const std::size_t cross = line.find('x', size);
+        height = cross == std::string::npos ? 0 : std::atoi(line.c_str() + cross + 1);
+      } else if (!line.empty() && line[0] != '#') {
+        any = line;
+        // 480 lines decode comfortably on one core and suit a background.
+        if (height <= 480 && variant.empty()) variant = line;
+      }
+    }
+    if (variant.empty()) variant = any;
+    if (variant.empty() || !get(base_of(master) + variant, list, kMaxText)) return false;
+
+    std::vector<std::string> pieces;
+    double seconds = 0.0;
+    at = 0;
+    while (at < list.size() && seconds < kTrailerSeconds) {
+      const std::string line = next_line(list);
+      if (line.starts_with("#EXT-X-MAP:")) {
+        const std::size_t from = line.find("URI=\"");
+        if (from != std::string::npos) {
+          pieces.push_back(line.substr(from + 5, line.find('"', from + 5) - from - 5));
+        }
+      } else if (line.starts_with("#EXTINF:")) {
+        seconds += std::atof(line.c_str() + 8);
+      } else if (!line.empty() && line[0] != '#') {
+        pieces.push_back(line);
+      }
+    }
+    const std::string temp = path + ".part";
+    std::FILE* file = std::fopen(temp.c_str(), "wb");
+    if (file == nullptr) return false;
+    std::size_t total = 0;
+    bool ok = !pieces.empty();
+    std::string bytes;
+    for (std::size_t i = 0; ok && i < pieces.size(); ++i) {
+      ok = !pieces[i].starts_with("http") && get(base_of(master) + pieces[i], bytes, kMaxImage) &&
+           std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+      total += bytes.size();
+      if (total > kMaxVideo) break;
+      percent = static_cast<int>((i + 1) * 100 / pieces.size());
+    }
+    ok = std::fclose(file) == 0 && ok;
+    if (ok) {
+      std::remove(path.c_str());
+      ok = std::rename(temp.c_str(), path.c_str()) == 0;
+    }
+    if (!ok) std::remove(temp.c_str());
+    return ok;
+  }
+
+  void do_request(const Job& job) {
+    if (!tried.insert(job.id).second) return;
+    for (const ArtItem& item : collect(ArtKind::background, job.name, job.everywhere)) {
+      if (stopping) return;
+      if (save_picture(item.url, job.stem).empty()) continue;
+      arrived = job.id;
+      return;
+    }
+  }
+
+  void run() {
+    while (true) {
+      Job job;
+      {
+        std::unique_lock lock(mutex);
+        wake.wait(lock, [this] { return stopping || !jobs.empty(); });
+        if (stopping) return;
+        job = std::move(jobs.front());
+        jobs.pop_front();
+      }
+      is_search = job.work == Work::search;
+      working = job.turn;
+      if (job.work == Work::search) {
+        do_search(job);
+        const std::lock_guard lock(mutex);
+        if (job.turn == turn) searching = false;
+      } else if (job.work == Work::request) {
+        do_request(job);
+      } else {
+        const bool ok = job.item.kind == ArtKind::video
+                            ? save_trailer(job.item.url, job.stem + ".mp4")
+                            : !save_picture(job.item.url, job.stem).empty();
+        state = ok ? 2 : 3;
+      }
+    }
+  }
+
+  void push(Job job) {
+    {
+      const std::lock_guard lock(mutex);
+      if (job.work == Work::search) {
+        std::erase_if(jobs, [](const Job& old) { return old.work != Work::fetch; });
+      } else if (job.work == Work::request) {
+        std::erase_if(jobs, [](const Job& old) { return old.work == Work::request; });
+      }
+      jobs.push_back(std::move(job));
+    }
+    wake.notify_one();
+  }
+};
+
+ArtService::ArtService() : impl_(std::make_unique<Impl>()) {}
+ArtService::~ArtService() { stop(); }
+
+void ArtService::start(std::function<void()> prepare) {
+  if (impl_->thread.joinable()) return;
+  mkdir(kThumbDir, 0777);
+  curl_global_init(CURL_GLOBAL_DEFAULT);
+  impl_->stopping = false;
+  impl_->thread = std::thread([this, prepare = std::move(prepare)] {
+    if (prepare) prepare();
+    impl_->run();
+  });
+}
+
+void ArtService::stop() {
+  if (!impl_->thread.joinable()) return;
+  {
+    const std::lock_guard lock(impl_->mutex);
+    impl_->stopping = true;
+  }
+  impl_->wake.notify_all();
+  impl_->thread.join();
+  curl_global_cleanup();
+}
+
+void ArtService::set_key(const std::string& key) {
+  const std::lock_guard lock(impl_->mutex);
+  impl_->key = key;
+}
+
+void ArtService::search(ArtKind kind, const std::string& name) {
+  Impl::Job job;
+  job.work = Impl::Work::search;
+  job.kind = kind;
+  job.name = name;
+  {
+    const std::lock_guard lock(impl_->mutex);
+    job.turn = ++impl_->turn;
+    impl_->found.clear();
+    impl_->searching = true;
+  }
+  impl_->push(std::move(job));
+}
+
+void ArtService::cancel() {
+  const std::lock_guard lock(impl_->mutex);
+  ++impl_->turn;
+  impl_->found.clear();
+  impl_->searching = false;
+}
+
+bool ArtService::results(std::vector<ArtItem>& out) {
+  const std::lock_guard lock(impl_->mutex);
+  for (ArtItem& item : impl_->found) out.push_back(std::move(item));
+  impl_->found.clear();
+  return impl_->searching;
+}
+
+void ArtService::fetch(const ArtItem& item, const std::string& stem) {
+  impl_->state = 1;
+  impl_->percent = 0;
+  Impl::Job job;
+  job.work = Impl::Work::fetch;
+  job.item = item;
+  job.stem = stem;
+  impl_->push(std::move(job));
+}
+
+ArtDownload ArtService::download() const {
+  ArtDownload out;
+  out.state = static_cast<ArtDownload::State>(impl_->state.load());
+  out.percent = impl_->percent;
+  return out;
+}
+
+void ArtService::request(std::uint64_t id, const std::string& name, const std::string& stem,
+                         bool everywhere) {
+  Impl::Job job;
+  job.work = Impl::Work::request;
+  job.id = id;
+  job.name = name;
+  job.stem = stem;
+  job.everywhere = everywhere;
+  impl_->push(std::move(job));
+}
+
+std::uint64_t ArtService::poll() { return impl_->arrived.exchange(0); }
+
+}  // namespace xmb

@@ -1,56 +1,34 @@
 #version 300 es
+// Frosted glass. The blurred picture behind the pane is bent near the rim, as
+// a thick edge would, then tinted and lit from above.
 precision highp float;
-
-// Liquid-glass icon, ported from AuroreEngine shaders/image_renderer.glass.frag
-// (commit 52c724e), glassIcon() path.
-//
-// The material texture is the prebaked RGBA image from assets/shell/normalmaps:
-// R = body light, G = white gloss, B = opacity, A = silhouette coverage.
-// All bevel, lighting and translucency work is baked offline, so the shader
-// only recombines it with what is already on screen.
-//
-// The desktop version converts the sampled background to sRGB
-// (linear_to_srgb) and converts the result back (srgb_to_linear) for an sRGB
-// attachment; those two conversions cancel out. This port samples a plain
-// RGBA8 non-sRGB FBO and writes the result directly, which is the same
-// display-referred value.
-
-uniform sampler2D u_material;
-uniform sampler2D u_background;
-// Drawable size (not the background texture size): gl_FragCoord is in
-// framebuffer pixels, so dividing by the drawable size gives the normalized
-// position inside the visible frame. The background FBO may be smaller than
-// the drawable when the render scale is below 1.0, and mixing the two sizes
-// shifted/scaled the refracted background (visible as a rim on the icons).
-uniform vec2 u_viewport;
-// Declared for parity with the desktop (icon_amb.png / texenv.png). The pinned
-// AuroreEngine shader does not sample them, so the compiler drops them and the
-// backend tolerates a -1 location.
-uniform sampler2D u_ambient;
-uniform sampler2D u_environment;
-
 in vec2 vUV;
-in vec4 vColor;
-
-out vec4 fragColor;
-
+in vec4 vColor;        // rgb tint, a = opacity of the whole pane
+out vec4 color;
+uniform sampler2D u_texture;  // blurred scene
+uniform vec2 u_viewport;
+uniform vec4 u_pane;    // size in pixels, corner radius, bevel in pixels
+uniform vec2 u_glass;   // tint strength, rim light
+float sdf(vec2 p) {
+  vec2 q = abs(p) - u_pane.xy * 0.5 + u_pane.z;
+  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - u_pane.z;
+}
 void main() {
-    vec4 material = texture(u_material, vUV);
-    if (material.a < (1.0 / 255.0)) {
-        discard;
-    }
-
-    vec2 screen = gl_FragCoord.xy / u_viewport;
-    vec3 background = texture(u_background, screen).rgb;
-
-    vec3 tint = vColor.rgb;
-    float alpha = vColor.a;
-
-    vec3 surface = material.r * tint + material.g;
-    float opacity = clamp(max(material.b, max(surface.r, max(surface.g, surface.b))), 0.0, 1.0);
-    float coverage = clamp(material.a * alpha, 0.0, 1.0);
-    vec3 result = background * (1.0 - opacity * coverage) +
-                  min(surface, vec3(opacity)) * coverage;
-
-    fragColor = vec4(result, 1.0);
+  vec2 p = (vUV - 0.5) * u_pane.xy;
+  float d = sdf(p);
+  float cover = clamp(0.5 - d, 0.0, 1.0);
+  if (cover <= 0.0) discard;
+  vec2 n = vec2(sdf(p + vec2(1.0, 0.0)) - sdf(p - vec2(1.0, 0.0)),
+                sdf(p + vec2(0.0, 1.0)) - sdf(p - vec2(0.0, 1.0)));
+  n /= max(length(n), 1e-4);
+  float rim = clamp(1.0 + d / u_pane.w, 0.0, 1.0);
+  vec2 bend = -n * rim * rim * u_pane.w * 1.5;
+  vec2 at = vec2(gl_FragCoord.x + bend.x, gl_FragCoord.y - bend.y) / u_viewport;
+  vec3 c = texture(u_texture, clamp(at, 0.0, 1.0)).rgb;
+  c = mix(c, vColor.rgb, u_glass.x);
+  c += 0.05 * (1.0 - vUV.y);
+  float up = 0.5 - 0.5 * n.y;                    // 1 on the top edge
+  float hair = clamp(1.6 + d, 0.0, 1.0);         // the last pixel and a half
+  c += u_glass.y * (hair * (0.12 + 0.50 * up) + 0.10 * rim * rim * up);
+  color = vec4(c, cover * vColor.a);
 }

@@ -15,9 +15,9 @@ module;
 #include <span>
 #include <string_view>
 
-export module openxmb.switch_render;
+export module xmb.render;
 
-export namespace openxmb::render {
+export namespace xmb::render {
 
 struct color {
   float r = 1.0f;
@@ -106,55 +106,48 @@ struct triangle_draw {
   blend_mode blend = blend_mode::alpha;
 };
 
-enum class background_mode {
-  wave,
-  original,
-  captured_wave,
-  monthly,
-  // Stage V5: a user-supplied full-screen image (per-game or global). The
-  // renderer covers the frame, preserving the image aspect ratio.
-  image,
+// Shape and material of the cloth that moves behind the interface. Lengths are
+// in NDC (the screen is 2 high), see shaders/silk.vert.
+struct wave_look {
+  int sheets = 0;          // 0 = only the gradient
+  float centre = 0.0f;
+  float spread = 0.0f;     // distance between sheets
+  float amplitude = 0.0f;
+  float width = 0.0f;      // half width of a sheet
+  float twist = 0.0f;
+  float curl = 0.0f;
+  float frequency = 1.0f;
+  float hang = 0.0f;       // > 0: hills, a slope of this height below the crest
+  float body = 0.0f;       // light of the flat cloth
+  float fold = 0.0f;       // light of the folds
+  float edge = 0.0f;       // light of the hem
+  float threads = 0.0f;    // > 0: draw this many threads instead of cloth
 };
 
 struct background_params {
-  background_mode mode = background_mode::wave;
   float time_seconds = 0.0f;
   float brightness = 1.0f;
-  // Wave/ribbon tint. In original mode this is the desktop effect colour
-  // (bottom * 1.6 clamped, 35 % towards white), not the raw theme anchor.
-  color theme{0.807f, 0.276f, 0.268f, 1.0f};
-  // Original/monthly gradient. `direct_span` > 0 selects the manual diagonal
-  // ramp (resolve_manual_background_gradient); 0 selects the month envelope.
-  color top{0.807f, 0.276f, 0.268f, 1.0f};
-  color bottom{0.807f, 0.276f, 0.268f, 1.0f};
-  float night = 0.0f;
-  float direct_span = 0.0f;
-  // Simple Waves animation controls (V10.2). `wave_rise` is the 0..1 startup
-  // reveal, `wave_pulse_seconds` is the time since a category change (>= 0.62
-  // disables the swell), `wave_layers` is 2..4 and `wave_amplitude` scales the
-  // crest height from config.txt.
-  float wave_rise = 1.0f;
-  float wave_pulse_seconds = 99.0f;
-  int wave_layers = 4;
-  float wave_amplitude = 1.0f;
-  // Desktop procedural_wave_renderer switches (config theme.waves /
-  // theme.particles). Original mode keeps the desktop defaults on.
-  bool waves_enabled = true;
-  bool particles_enabled = true;
-  // Set only by background_mode::image. Owned by the caller; draw_background
-  // never destroys or modifies it.
-  const texture* image = nullptr;
-  // Desktop config particleColor; white when the theme does not override it.
-  color particle_color{1.0f, 1.0f, 1.0f, 1.0f};
+  color top{};
+  color bottom{};
+  color wave{};
+  wave_look look{};
+  float sparks = 0.0f;     // 0 = none
+  bool backdrop = true;    // false = only the cloth, over what is there
 };
 
-// The desktop Original background is a composition, not one shader:
-//   1. MonthlyBackgroundRenderer draws the opaque month gradient.
-//   2. ProceduralWaveRenderer draws the 100 x 100 ribbon grid with
-//      src-alpha/one-minus-src-alpha.
-//   3. The same renderer draws additive instanced sparkles.
-// `background_mode::original` performs exactly that sequence in the GLES
-// backend. `background_mode::monthly` remains the standalone gradient.
+struct glass_style {
+  float corner_radius = 0.0f;
+  float bevel = 12.0f;     // pixels over which the rim bends the picture
+  float tint = 0.2f;       // how much of the tint colour fills the pane
+  float light = 1.0f;      // strength of the lit rim
+};
+
+// Planar YUV 4:2:0, rows tightly packed.
+struct video_frame {
+  int width = 0;
+  int height = 0;
+  const std::uint8_t* planes[3] = {};
+};
 
 // Opaque GPU texture handle. Creation and destruction go through renderer.
 class texture {
@@ -277,7 +270,7 @@ class renderer {
   void draw_blur(const render_target& source, render_target& destination,
                  int axis, int radius);
 
-  // Fullscreen gradient/wave pass. Draws into the current target.
+  // Fullscreen gradient and cloth. Draws into the current target.
   void draw_background(const background_params& params);
 
   // Textured quads are batched by texture and blend mode; the batch is
@@ -324,27 +317,14 @@ class renderer {
   // intersecting translucent triangles cannot be solved by painter ordering.
   void draw_textured_triangles(std::span<const triangle_draw> draws);
 
-  // Glass icon background: the offscreen target whose pixels are refracted by
-  // the glass shader (the desktop calls this the composited glass background).
-  // Must be set after the background pass and before draw_glass_image().
-  void set_glass_background(const render_target& target);
-  // Optional environment material (icon_amb.png / texenv.png). Bound for
-  // parity with the desktop; the pinned AuroreEngine glass shader declares
-  // these samplers but does not sample them, so they do not change pixels.
-  void set_glass_environment(const texture& ambient, const texture& environment);
+  // Frosted glass panes show `blurred` (a blurred copy of the frame) through
+  // themselves. Set it once per frame before draw_glass().
+  void set_glass_source(const render_target& blurred);
+  void draw_glass(const rect& destination, color tint, const glass_style& style);
 
-  // True when the glass program compiled and a background target is set.
-  [[nodiscard]] bool glass_ready() const noexcept;
-
-  // Draws a prebaked liquid-glass material (the RGBA images from
-  // assets/shell/normalmaps) over the current glass background.
-  void draw_glass_image(const texture& material, const rect& destination,
-                        color tint);
-
-  // Status-bar frame from the desktop frame() path: a rounded border with an
-  // outer glow. Refracts the current glass background when one is set (the
-  // desktop behaviour) and degrades to a plain border otherwise.
-  void draw_glass_frame(const rect& destination, color tint);
+  // The background video: upload a decoded frame, then draw it.
+  bool upload_video(const video_frame& frame);
+  void draw_video(const rect& destination, color tint = {});
 
   // Text styles are created once (normally during init). prepare_text()
   // shapes and rasterizes a UTF-8 string into the step 4 glyph atlas and
@@ -380,4 +360,4 @@ class renderer {
   std::unique_ptr<impl> impl_;
 };
 
-}  // namespace openxmb::render
+}  // namespace xmb::render

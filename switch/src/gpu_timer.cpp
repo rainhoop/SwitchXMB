@@ -80,7 +80,7 @@ void GpuTimer::init() {
   shutdown();
 
   if (!has_extension("GL_EXT_disjoint_timer_query")) {
-    log_line("[OpenXMB] gpu timer: disabled: GL_EXT_disjoint_timer_query not "
+    log_line("[gfx] gpu timer: disabled: GL_EXT_disjoint_timer_query not "
              "advertised");
     return;
   }
@@ -114,7 +114,7 @@ void GpuTimer::init() {
   };
   for (const EntryPoint& entry : entry_points) {
     if (entry.address == nullptr) {
-      log_line("[OpenXMB] gpu timer: disabled: "
+      log_line("[gfx] gpu timer: disabled: "
                "SDL_GL_GetProcAddress(%s) returned null",
                entry.name);
       shutdown();
@@ -125,7 +125,7 @@ void GpuTimer::init() {
   GLint counter_bits = 0;
   get_queryiv_(GL_TIME_ELAPSED_EXT, GL_QUERY_COUNTER_BITS_EXT, &counter_bits);
   if (counter_bits <= 0) {
-    log_line("[OpenXMB] gpu timer: disabled: "
+    log_line("[gfx] gpu timer: disabled: "
              "GL_QUERY_COUNTER_BITS_EXT(GL_TIME_ELAPSED_EXT)=%d",
              counter_bits);
     shutdown();
@@ -144,7 +144,7 @@ void GpuTimer::init() {
     ++created;
   }
   if (created != kTotalQueries) {
-    log_line("[OpenXMB] gpu timer: disabled: glGenQueriesEXT created %d/%d "
+    log_line("[gfx] gpu timer: disabled: glGenQueriesEXT created %d/%d "
              "query objects",
              created, kTotalQueries);
     shutdown();
@@ -163,7 +163,7 @@ void GpuTimer::init() {
   skipped_frames_ = 0;
   available_ = true;
 
-  log_line("[OpenXMB] gpu timer: GL_EXT_disjoint_timer_query enabled, "
+  log_line("[gfx] gpu timer: GL_EXT_disjoint_timer_query enabled, "
            "GL_TIME_ELAPSED_EXT counter bits=%d, stages=%d, ring=%d",
            counter_bits, kGpuStageCount, kQueryRing);
 }

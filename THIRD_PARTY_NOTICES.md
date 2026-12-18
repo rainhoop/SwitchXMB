@@ -6,22 +6,19 @@ are derived from the sources below; each keeps its own license.
 ## MaXMB
 
 - https://github.com/MaxiBono/MaXMB — MIT License, Copyright (c) 2026 Maxi Bono.
-- Source of the folders-with-`item.json` content model and of the CPU
-  wave/particle simulation (`src/js/ps3wave/*`).
-- MaXMB's wave styles and ports in turn carry their own notices (moyou,
-  linkev/PlayStation-3-XMB, PS3 Icons + Sounds Pack); see the "Credits" and
-  license files of the upstream project.
+- Source of the folders-with-`item.json` content model (`src/maxmb/`).
 
 ## OpenXMB (Switch port foundation)
 
-- The Switch platform layer, GLES renderer, C++ wave simulation (`ps3_wave`),
-  `rsx_cg` transpiler, `qrc` reader, `ps3_lines` (LinesController + HDR glare
-  chain) in `switch/` started as the `switch/` tree
-  of the GPL-3.0 OpenXMB Switch port repository.
-- `src/rsx_cg.cpp` is a port of moyou's `rsx/cgbinary.cpp` + `rsx/glsl.cpp`
-  (MIT).
-- `src/ps3_wave.*`, `src/ps3_lines.*`, `src/qrc.*` follow the PS3 wave research
-  of moyou / MaXMB / linkev (MIT).
+- The GLES renderer (batches, text, render targets) in `switch/src/` started as
+  the `switch/` tree of the GPL-3.0 OpenXMB Switch port repository. Its wave and
+  Sony microcode parts are gone; the waves and the glass are this project's own.
+
+## Linked libraries
+
+- FFmpeg 7.1 (devkitPro `switch-ffmpeg`, built with `--enable-gpl`): GPL.
+- SDL2, SDL2_image, SDL2_mixer, FreeType, HarfBuzz, libcurl, jansson, Mesa and
+  libnx from devkitPro under their own licenses.
 
 ## Assets in `switch/romfs/` (read-only, non-Sony)
 
@@ -33,11 +30,6 @@ are derived from the sources below; each keeps its own license.
   logo were drawn for this project.
 - `third_party/puff/` — puff.c/puff.h, Copyright (C) 2002-2013 Mark Adler
   (zlib license, see file header).
-
-## Runtime-only user data (never redistributed)
-
-- `lines.qrc` — the user's own copy of the console's wave microcode and month
-  maps; not in this repository (git-ignored under `sdmc-fake/`).
 
 ## License of this repository
 

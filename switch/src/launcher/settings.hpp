@@ -9,8 +9,11 @@ namespace xmb {
 struct Settings {
   // Theme
   int language = 0;        // 0 system, 1 Russian, 2 English
-  int color = -1;          // -1 follows the month, 0..11 fixed
-  int background = 0;      // 0 Original wave, 1 simple waves, 2 gradient, 3 picture
+  int color = -1;          // -1 follows the month, 0..17 fixed, 100 from the theme
+  int waves = 0;           // 0 silk, 1 ribbon, 2 threads, 3 hills, 4 none
+  int waves_over = 1;      // waves in front of pictures
+  int picture = 0;         // 1 = picture under the waves, see `wallpaper`
+  int panels = 0;          // 0 frosted glass, 1 classic
   int day_night = 0;       // 0 clock, 1 day, 2 morning, 3 dusk, 4 evening, 5 night
   int wave_brightness = 100;  // percent
   int wave_speed = 100;       // percent
@@ -34,19 +37,23 @@ struct Settings {
   int sort = 0;            // 0 recent, 1 name, 2 play time, 3 publisher
   int game_view = 1;       // "All games": 0 list, 1 grid, 2 cover flow
   int game_art = 1;
-  int steamgriddb = 1;
+  int game_video = 1;
+  int big_cover = 1;       // large cover of the focused game on the right
+  int auto_art = 1;        // 0 never, 1 SteamGridDB, 2 all sources
   // Optional columns
   int show_photo = 0;
   int show_music = 0;
   std::string steamgriddb_key;
   std::string active_user;
+  std::string theme;       // folder of the chosen theme, "" = standard look
+  std::string wallpaper;   // picture file, "" = background.png in the data folder
 };
 
 void load_settings(Settings& out);
 bool save_settings(const Settings& settings);
 
-// Copies config / library / lines.qrc from the folder of older builds when the
-// new folder does not have them yet. Never deletes or overwrites anything.
+// Copies config.txt from the folder of older builds when the
+// new folder does not have one yet. Never deletes or overwrites anything.
 void migrate_legacy_data();
 
 }  // namespace xmb

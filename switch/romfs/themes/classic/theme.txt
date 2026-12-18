@@ -1,0 +1,11 @@
+name=Classic
+name_ru=Классика
+author=rainhoop
+top=#52555a
+bottom=#9a9ca0
+wave=#ffffff
+waves=ribbon
+speed=100
+sparks=1
+panels=classic
+status=frame

@@ -43,14 +43,14 @@ bool memory_stats_sample(MemoryStats& stats) {
 
 bool memory_stats_init(MemoryStats& stats) {
   if (!memory_stats_sample(stats)) {
-    log_line("[OpenXMB] mem: svcGetInfo(%s, CUR_PROCESS_HANDLE) failed: "
+    log_line("[gfx] mem: svcGetInfo(%s, CUR_PROCESS_HANDLE) failed: "
              "0x%08x (memory stats disabled)",
              stats.failed_info != nullptr ? stats.failed_info : "?",
              stats.error);
     return false;
   }
 
-  log_line("[OpenXMB] mem: used=%llu bytes (%.1f MiB), peak=%.1f MiB, "
+  log_line("[gfx] mem: used=%llu bytes (%.1f MiB), peak=%.1f MiB, "
            "total=%.1f MiB, free=%.1f MiB",
            static_cast<unsigned long long>(stats.used), mib(stats.used),
            mib(stats.peak), mib(stats.total),
@@ -59,7 +59,7 @@ bool memory_stats_init(MemoryStats& stats) {
 }
 
 void memory_stats_log(const MemoryStats& stats) {
-  log_line("[OpenXMB] mem: used=%.1f MiB, peak=%.1f MiB, total=%.1f MiB, "
+  log_line("[gfx] mem: used=%.1f MiB, peak=%.1f MiB, total=%.1f MiB, "
            "free=%.1f MiB",
            mib(stats.used), mib(stats.peak), mib(stats.total),
            mib(stats.total > stats.used ? stats.total - stats.used : 0));
