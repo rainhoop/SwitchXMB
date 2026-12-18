@@ -2166,12 +2166,15 @@ struct renderer::impl {
       ps3_lines_assets =
           openxmb::switch_port::load_ps3_lines(lines_path);
       if (!ps3_lines_assets.available) {
-        log_line("[OpenXMB] lines1 unavailable (%s): %s",
+        log_line("[OpenXMB] lines1 unavailable (%s): %s - wave path: FALLBACK "
+                 "ps3_wave (stand-in ps3_wave.* shaders, not the console's "
+                 "lines1)",
                  lines_path.c_str(), ps3_lines_assets.detail.c_str());
       } else if (!create_ps3_lines_program(ps3_lines_program,
                                            ps3_lines_assets)) {
-        log_line("[OpenXMB] lines1 program failed to build; Original uses "
-                 "ps3_wave.*");
+        log_line("[OpenXMB] lines1 program failed to build (%s) - wave path: "
+                 "FALLBACK ps3_wave (stand-in ps3_wave.* shaders)",
+                 lines_path.c_str());
         ps3_lines_program = {};
       } else {
         log_line("[OpenXMB] lines1 authentic program ready (%s: "
@@ -2220,6 +2223,11 @@ struct renderer::impl {
             ps3_glare = {};
           }
         }
+        log_line("[OpenXMB] wave path: authentic (lines.qrc: %s; "
+                 "LinesController=%s glare=%s)",
+                 lines_path.c_str(),
+                 ps3_lines_controller.ready ? "yes" : "no",
+                 ps3_glare.ready ? "yes" : "no");
       }
     }
     if (!create_background_program(

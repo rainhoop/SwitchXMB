@@ -14,20 +14,27 @@ the specification.
 
 ## Status
 
-- **v0.1 scope:** XMB core (sections/items from folders with `item.json`,
-  category row, item rail, info box, clock, navigation sounds, Original wave)
-  + Music / Photo / Video media apps.
-- **Current step (6):** the app screen is now the MaXMB view:
+- **v0.1 target scope:** a HOME-menu replacement for installed games — MaXMB
+  XMB UI (base columns, installed titles from the `ns` service with NACP
+  name/author/icon, launch with A, `item.json` folders as custom sections,
+  library manager, game coverflow/grid, navigation sounds, Original wave with
+  the user's `lines.qrc`). Media apps (Music / Photo / Video) are deferred
+  behind a flag in this scope.
+- **Current step (7):** the vertical slice is finalized: the app screen is
   `openxmb.switch_maxmb_app` (`xmb_app_screen` = `xmb_navigator` + `xmb_view`)
-  is wired into `main.cpp` (base columns, Switch input, drill/grid/back
-  navigation, action dispatch to libnx applets, resize) and the temporary
-  legacy OpenXMB XMB UI is no longer compiled into the app. Background, PS3
-  wave/glare, theme, boot overlay and status bar stay in the shell. Covered by
-  830 host checks (including a new `maxmb_app_headless` harness at 720p and
-  1080p, Mesa llvmpipe software rendering only) and a successful devkitA64
-  build (`MaXMBSwitch.nro`, 12 518 276 bytes). Console hardware is not tested
-  yet; installed-title (`ns`) source, game launch, library manager, media
-  apps and visual fixes are next. See `PORTING_NOTES.md` for the full log.
+  wired into `main.cpp` (base columns, Switch input, drill/grid/back
+  navigation, action dispatch to libnx applets, resize); the temporary legacy
+  OpenXMB XMB UI is no longer compiled into the app. Background, PS3
+  wave/glare, theme, boot overlay and status bar stay in the shell. The wave
+  path is now stated explicitly in the log: `wave path: authentic (...)` when
+  the user's `lines.qrc` links, or `wave path: FALLBACK ps3_wave ...` when it
+  is missing/unusable. Covered by 831 host checks (including
+  `maxmb_app_headless` at 720p/1080p, Mesa llvmpipe, software rendering only)
+  and a successful devkitA64 build (`build-switch/MaXMBSwitch.nro`,
+  12 518 276 bytes). Console hardware is not tested yet — use
+  `docs/CONSOLE_TEST.md`; installed-title (`ns`) games, game launch, library
+  manager, media apps and visual fixes are next. See `PORTING_NOTES.md` for
+  the full log.
 
 ## Layout
 
@@ -39,6 +46,7 @@ the specification.
 | `switch/shaders/` | GLSL ES shaders, embedded at build time |
 | `switch/romfs/` | Read-only assets (font, icons, sounds, normal maps) + licenses |
 | `switch/tests/`, `switch/tools/` | Host (Linux) headless harness and `run_tests.sh` |
+| `docs/CONSOLE_TEST.md` | On-console test checklist for v0.1 (not yet executed on hardware) |
 | `THIRD_PARTY_NOTICES.md`, `LICENSE` | Attribution and GPL-3.0 license |
 
 ## Build and test

@@ -610,6 +610,12 @@ if grep -q "lines1 authentic program ready" "$LOG_DIR/render-720p.log"; then
   else
     fail "glare chain log line missing"
   fi
+  if grep -q "wave path: authentic (lines\.qrc: .*LinesController=yes glare=yes)" \
+      "$LOG_DIR/render-720p.log"; then
+    pass "wave path log states authentic (lines1 + LinesController + glare)"
+  else
+    fail "explicit authentic wave path log line missing"
+  fi
   # The glare is fed with the console's display (month gradient + wave through
   # LinesController), so the halo must reach the frame: with the chain switched
   # off the Original capture has to differ.
@@ -630,8 +636,9 @@ if grep -q "lines1 authentic program ready" "$LOG_DIR/render-720p.log"; then
     fail "glare on/off captures identical (glare contributes nothing)"
   fi
   RUN_OUT_DIR="$OUT_DIR"
-elif grep -q "lines1 unavailable (.*): " "$LOG_DIR/render-720p.log"; then
-  pass "lines.qrc absent: Original logs the ps3_wave.* fallback"
+elif grep -q "lines1 unavailable (.*): " "$LOG_DIR/render-720p.log" &&
+    grep -q "wave path: FALLBACK ps3_wave" "$LOG_DIR/render-720p.log"; then
+  pass "lines.qrc absent: Original logs FALLBACK ps3_wave (ps3_wave.* stand-in)"
 else
   fail "neither authentic nor fallback lines1 decision logged"
 fi
@@ -655,9 +662,11 @@ if xvfb-run -a -s "-screen 0 1280x720x24" \
     >"$LOG_DIR/original-fallback.log" 2>&1 &&
     grep -q "lines1 unavailable (/nonexistent/lines.qrc)" \
         "$LOG_DIR/original-fallback.log" &&
+    grep -q "wave path: FALLBACK ps3_wave (stand-in ps3_wave\.\* shaders, not the console's lines1)" \
+        "$LOG_DIR/original-fallback.log" &&
     grep -q "exit after [0-9][0-9]* frames, gl errors: 0" \
         "$LOG_DIR/original-fallback.log"; then
-  pass "missing lines.qrc renders Original through the stand-in program"
+  pass "missing lines.qrc logs FALLBACK ps3_wave and renders through the stand-in program"
 else
   fail "missing lines.qrc did not fall back cleanly (see $LOG_DIR/original-fallback.log)"
 fi
