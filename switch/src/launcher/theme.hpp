@@ -30,7 +30,7 @@ Rgb wave_light(const Rgb& bottom);
 bool parse_color(const std::string& text, Rgb& out);
 
 // A theme is a folder with theme.txt (key=value) and optional files:
-//   background.png|jpg, icons/<name>.png, sounds/<name>.ogg
+//   background.png|jpg, preview.png, icons/<name>.png, sounds/<name>.ogg
 // Values left out of theme.txt do not change the user's settings.
 struct Theme {
   std::string path;     // folder, "" = no theme
@@ -49,7 +49,10 @@ struct Theme {
   int panels = -1;
   int status = -1;
   std::string picture;  // full path, "" = none
+  std::string preview;  // picture for the theme list, "" = none
+  bool ps3 = false;     // unpacked from a .p3t file
   bool icons = false;
+  bool color_icons = false;  // the icons are full-colour pictures, not white glyphs
   bool sounds = false;
 };
 

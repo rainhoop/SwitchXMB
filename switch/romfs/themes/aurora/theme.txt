@@ -1,0 +1,12 @@
+name=Aurora
+name_ru=Сияние
+author=rainhoop
+top=#01060f
+bottom=#06283a
+wave=#5dffc1
+waves=aurora
+speed=90
+brightness=120
+sparks=1
+panels=glass
+status=frame

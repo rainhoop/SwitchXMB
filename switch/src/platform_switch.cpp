@@ -639,6 +639,24 @@ class SwitchPlatform final : public Platform {
   }
 
   bool music_playing() override { return music_ != nullptr && Mix_PlayingMusic() != 0; }
+  void set_mixer(std::function<void(std::int16_t*, std::size_t)> mixer) override {
+    if (!audio_) return;
+    int rate = 0;
+    int channels = 0;
+    Uint16 format = 0;
+    Mix_QuerySpec(&rate, &format, &channels);
+    if (rate != 48000 || channels != 2 || format != AUDIO_S16SYS) {
+      log_line("[xmb] video sound is off: output is %d Hz, %d channels", rate, channels);
+      return;
+    }
+    Mix_SetPostMix(nullptr, nullptr);  // waits for the audio thread
+    mixer_ = std::move(mixer);
+    if (!mixer_) return;
+    Mix_SetPostMix([](void* self, Uint8* stream, int size) {
+      static_cast<SwitchPlatform*>(self)->mixer_(reinterpret_cast<std::int16_t*>(stream),
+                                                 static_cast<std::size_t>(size) / 4);
+    }, this);
+  }
 
   // -------------------------------------------------------------- artwork
   void art_key(const std::string& key) override { art_.set_key(key); }
@@ -893,6 +911,7 @@ class SwitchPlatform final : public Platform {
   bool audio_ = false;
   std::array<Mix_Chunk*, 6> chunks_{};  // same order as enum Sound
   Mix_Music* music_ = nullptr;
+  std::function<void(std::int16_t*, std::size_t)> mixer_;
   std::string music_path_;
   int ui_volume_ = 74;
   int music_volume_ = 74;

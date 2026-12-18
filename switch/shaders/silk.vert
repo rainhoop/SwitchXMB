@@ -1,43 +1,51 @@
 #version 300 es
-// Translucent cloth. Every sheet is a strip: x runs along the screen, v across
-// the cloth. The strip slowly turns around its own axis, so it opens wide,
-// closes to an edge and folds over itself. The same surface carries the
-// sparks (u_spark = 1), which is why they always ride on the cloth.
+// A sheer cloth in three dimensions. Every sheet is a strip: u runs along the
+// screen, v across the cloth. The cross-section is a wavy line that slowly
+// turns around the strip's axis, so the cloth opens, closes and folds over
+// itself. The fragment shader only needs the surface normal: light gathers
+// where the cloth is seen edge-on. The same surface carries the sparks
+// (u_spark.x = 1), which is why they always ride on it.
 precision highp float;
 precision highp int;
 
 uniform float u_time;
 uniform float u_aspect;
 uniform vec4 u_shape;   // centre, spread between sheets, amplitude, half width
-uniform vec4 u_motion;  // twist along x, curl, wave frequency, hang (hills)
+uniform vec4 u_motion;  // twist along u, fold depth, wave frequency, folds across v
+uniform vec2 u_form;    // how much the ends open, 1 = curtain (aurora)
 uniform vec2 u_spark;   // 1 = sparks, size in NDC
 uniform vec3 u_grid;    // columns, rows, sheets
 
-out vec3 v_turn;   // projected width, hidden depth, v
-out vec4 v_look;   // sheet strength, travelling light, spark alpha, spark softness
+out vec3 v_normal;
+out vec4 v_look;   // v, travelling light, spark alpha, spark softness
 out vec2 v_corner;
 
 float centre(float x, float s) {
   float t = u_time, f = u_motion.z;
   return u_shape.x + (s - 0.5 * (u_grid.z - 1.0)) * u_shape.y +
-         u_shape.z * (0.52 * sin(x * 1.75 * f + t * 0.19 + s * 1.9) +
-                      0.28 * sin(x * 3.1 * f - t * 0.145 + s * 4.1) +
-                      0.20 * sin(x * 0.8 * f + t * 0.083 + s * 2.6));
+         u_shape.z * (0.58 * sin(x * 1.45 * f - t * 0.21 + s * 2.1) +
+                      0.27 * sin(x * 2.7 * f + t * 0.16 + s * 4.3) +
+                      0.15 * sin(x * 4.3 * f - t * 0.27 + s * 1.2));
 }
 
-// y of the cloth and the direction it has across v (screen, depth).
-vec3 cloth(float x, float v, float s) {
+// Screen x, screen y (both in half screen heights) and depth.
+vec3 cloth(float u, float v, float s) {
   float t = u_time;
-  if (u_motion.w > 0.0) {  // hills: a crest with the slope hanging below it
-    float y = centre(x, s) - (v + 1.0) * u_motion.w;
-    return vec3(y, -u_motion.w, 0.0);
+  if (u_form.y > 0.5) {  // a hanging curtain that folds sideways
+    float a = u * 6.0 + t * 0.17 + s * 2.4, b = u * 14.0 - t * 0.23 + s * 1.1;
+    float x = u * u_aspect + u_motion.y * (0.34 * sin(a) + 0.13 * sin(b)) + v * 0.07;
+    float z = u_motion.y * (0.42 * cos(a) + 0.15 * cos(b));
+    float tall = u_shape.w * (0.75 + 0.25 * sin(u * 2.3 + t * 0.19 + s * 3.0));
+    return vec3(x, centre(u, s) + 0.06 * sin(a) + (v + 1.0) * tall, z);
   }
-  float turn = x * u_motion.x + 0.55 * sin(x * 1.3 - t * 0.11 + s) + t * 0.10 + s * 1.35;
-  float width = u_shape.w * (0.72 + 0.28 * sin(x * 1.5 + t * 0.13 + s * 2.3));
-  float phase = v * 2.3 + x * 1.9 + t * 0.21 + s * 1.7;
-  float y = centre(x, s) + width * (v * cos(turn) + u_motion.y * sin(phase));
-  return vec3(y, width * (cos(turn) + u_motion.y * 2.3 * cos(phase)),
-              width * (abs(sin(turn)) + 0.22));
+  float open = 1.0 + u_form.x * (u * u * (u < 0.0 ? 1.5 : 0.7)) + 0.22 * sin(u * 2.2 + t * 0.14 + s * 2.3);
+  float turn = u * u_motion.x + 0.75 * sin(u * 1.5 - t * 0.17 + s * 1.3) + 0.35 * sin(t * 0.09 + s) + 0.9 + s * 0.8;
+  float ripple = v * 3.14159 * u_motion.w;
+  float a = u_shape.w * open * v;
+  float b = u_shape.w * u_motion.y * (sin(ripple + u * 2.1 + t * 0.26 + s * 1.7) +
+                                      0.38 * sin(ripple * 1.9 - u * 3.3 - t * 0.19 + s * 3.1));
+  float c = cos(turn), d = sin(turn);
+  return vec3(u * u_aspect, centre(u, s) + a * c - b * d, a * d + b * c);
 }
 
 float hash(float n) { return fract(sin(n) * 43758.5453); }
@@ -49,30 +57,33 @@ void main() {
     vec2 c = vec2(gl_VertexID == 1 || gl_VertexID == 3 || gl_VertexID == 5 ? 1.0 : -1.0,
                   gl_VertexID == 2 || gl_VertexID == 4 || gl_VertexID == 5 ? 1.0 : -1.0);
     float r0 = hash(id * 1.17 + 0.3), r1 = hash(id * 2.31 + 1.7), r2 = hash(id * 3.73 + 4.1);
-    float x = fract(r0 + u_time * (0.004 + 0.010 * r1)) * 2.3 - 1.15;
-    float v = (r1 * 2.0 - 1.0) * 1.15;
-    vec3 p = cloth(x, v, floor(r2 * u_grid.z));
-    float drift = (r2 * r2 - 0.25) * 0.20 + 0.03 * sin(u_time * (0.3 + r0) + id);
     float depth = hash(id * 5.9 + 2.0);
-    float size = u_spark.y * (0.35 + 1.5 * depth * depth * depth);
-    gl_Position = vec4(x + c.x * size, p.x + drift + c.y * size * u_aspect, 0.0, 1.0);
-    float twinkle = 0.5 + 0.5 * sin(u_time * (0.7 + 2.0 * r1) + id * 2.4);
+    bool crowd = hash(id * 7.7 + 0.9) < 0.45;  // these gather where the cloth comes closest
+    float life = fract(r0 + u_time * (0.006 + 0.012 * r1));
+    float u = crowd ? -1.04 + 0.62 * life * life : life * 2.3 - 1.15;
+    vec3 p = cloth(u, (r1 * 2.0 - 1.0) * 1.05, floor(r2 * u_grid.z));
+    float stray = r2 * r2 * r2 - 0.12;
+    p.y += (crowd ? 0.10 : 0.34) * stray + 0.02 * sin(u_time * (0.3 + r0) + id);
+    float near = crowd ? 1.0 - life : 0.25;
+    float size = u_spark.y * (0.35 + 0.35 * r1 + 3.4 * near * depth * depth * depth);
+    gl_Position = vec4((p.x + c.x * size * u_aspect) / u_aspect, p.y + c.y * size * u_aspect, 0.0, 1.0);
+    float twinkle = 0.5 + 0.5 * sin(u_time * (0.8 + 2.4 * r1) + id * 2.4);
     v_corner = c;
-    v_turn = vec3(0.0);
-    v_look = vec4(0.0, 0.0, twinkle * twinkle * (1.0 - 0.6 * depth) *
-                                smoothstep(1.15, 0.9, abs(x)), depth);
+    v_normal = vec3(0.0, 0.0, 1.0);
+    float soft = near * depth * depth;
+    v_look = vec4(0.0, 0.0, (0.25 + 0.75 * twinkle * twinkle) * mix(1.0, 0.30, soft) *
+                                smoothstep(0.0, 0.12, life) * smoothstep(1.0, 0.8, life) + 1e-4, soft);
     return;
   }
   int columns = int(u_grid.x);
-  float x = float(gl_VertexID % columns) / (u_grid.x - 1.0) * 2.1 - 1.05;
+  float u = float(gl_VertexID % columns) / (u_grid.x - 1.0) * 2.4 - 1.2;
   float v = float(gl_VertexID / columns) / (u_grid.y - 1.0) * 2.0 - 1.0;
   float s = float(gl_InstanceID);
-  vec3 p = cloth(x, v, s);
-  // A steep cloth looks wider on a vertical cut than it is.
-  float slope = (cloth(x + 0.01, v, s).x - p.x) * 100.0 / u_aspect;
-  float square = 1.0 / sqrt(1.0 + slope * slope);
-  gl_Position = vec4(x, p.x, 0.0, 1.0);
-  v_turn = vec3(p.y * square, p.z, v);
-  float light = 0.62 + 0.38 * sin(x * 2.1 - u_time * 0.23 + s * 2.2);
-  v_look = vec4(1.0 - 0.16 * s, light, 0.0, 0.0);
+  const float e = 0.004;
+  vec3 p = cloth(u, v, s);
+  v_normal = cross(cloth(u + e, v, s) - p, cloth(u, v + e, s) - p) / (e * e);
+  gl_Position = vec4(p.x / u_aspect, p.y, 0.0, 1.0);
+  float light = 0.5 + 0.5 * sin(u * 2.4 - u_time * 0.31 + s * 2.2 + v * 0.8);
+  if (u_form.y > 0.5) light = u;  // the curtain draws its rays along u
+  v_look = vec4(v, light, 0.0, s);
 }

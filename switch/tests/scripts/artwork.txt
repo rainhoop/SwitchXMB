@@ -22,7 +22,14 @@ wait 1.5
 called fetch https://example.test/1
 settle
 refute art-icon
+# the picker returns to the menu it was opened from
+expect panel=Cover
 shot picked_cover
+press b
+wait 0.4
+expect panel=Artwork
+press b
+wait 0.4
 # background: the menu shows the candidate at once
 press x
 wait 0.4
@@ -41,6 +48,11 @@ wait 1.5
 settle
 wait 1.0
 refute art-background
+expect panel=Background
+press b
+wait 0.4
+press b
+wait 0.4
 shot picked_background
 # film
 press x
@@ -56,6 +68,12 @@ press a
 wait 1.5
 called fetch
 settle
+expect panel=Video
+press b
+wait 0.4
+press b
+wait 0.4
+wait 3
 shot film
 # another name, nothing found, then a failing download
 press x
@@ -90,6 +108,11 @@ press left 3
 press a
 settle
 refute art-icon
+expect panel=Cover
+press b
+wait 0.4
+press b
+wait 0.4
 # deleting asks first
 press x
 wait 0.4

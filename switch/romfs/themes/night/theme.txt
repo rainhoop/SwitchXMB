@@ -1,0 +1,12 @@
+name=Black Ribbon
+name_ru=Чёрная лента
+author=rainhoop
+top=#000000
+bottom=#1d1e22
+wave=#ffffff
+waves=ribbon
+speed=100
+brightness=110
+sparks=1
+panels=glass
+status=frame

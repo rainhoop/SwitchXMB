@@ -115,13 +115,15 @@ struct wave_look {
   float amplitude = 0.0f;
   float width = 0.0f;      // half width of a sheet
   float twist = 0.0f;
-  float curl = 0.0f;
+  float curl = 0.0f;       // depth of the folds, 1 = as deep as the cloth is wide
   float frequency = 1.0f;
-  float hang = 0.0f;       // > 0: hills, a slope of this height below the crest
-  float body = 0.0f;       // light of the flat cloth
-  float fold = 0.0f;       // light of the folds
-  float edge = 0.0f;       // light of the hem
+  float folds = 1.0f;      // folds across the cloth
+  float flare = 0.0f;      // how much the ends open
+  float density = 0.0f;    // light caught by open cloth; folds catch many times more
+  float strength = 1.0f;
+  float hem = 0.0f;
   float threads = 0.0f;    // > 0: draw this many threads instead of cloth
+  bool curtain = false;    // hangs and folds sideways, like an aurora
 };
 
 struct background_params {
@@ -133,13 +135,6 @@ struct background_params {
   wave_look look{};
   float sparks = 0.0f;     // 0 = none
   bool backdrop = true;    // false = only the cloth, over what is there
-};
-
-struct glass_style {
-  float corner_radius = 0.0f;
-  float bevel = 12.0f;     // pixels over which the rim bends the picture
-  float tint = 0.2f;       // how much of the tint colour fills the pane
-  float light = 1.0f;      // strength of the lit rim
 };
 
 // Planar YUV 4:2:0, rows tightly packed.
@@ -320,11 +315,11 @@ class renderer {
   // Frosted glass panes show `blurred` (a blurred copy of the frame) through
   // themselves. Set it once per frame before draw_glass().
   void set_glass_source(const render_target& blurred);
-  void draw_glass(const rect& destination, color tint, const glass_style& style);
+  void draw_glass(const rect& destination, color tint, float amount);
 
   // The background video: upload a decoded frame, then draw it.
   bool upload_video(const video_frame& frame);
-  void draw_video(const rect& destination, color tint = {});
+  void draw_video(const rect& destination, color tint = {}, float corner_radius = 0.0f);
 
   // Text styles are created once (normally during init). prepare_text()
   // shapes and rasterizes a UTF-8 string into the step 4 glyph atlas and

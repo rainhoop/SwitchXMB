@@ -3,6 +3,7 @@ module;
 #include "launcher/library.hpp"
 #include "launcher/platform.hpp"
 #include "launcher/settings.hpp"
+#include "launcher/p3t.hpp"
 #include "launcher/theme.hpp"
 #include "launcher/video.hpp"
 #include "log.hpp"
@@ -13,6 +14,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
@@ -73,13 +75,13 @@ constexpr float kCoverLeft = 1390.0f;  // large cover of the focused game
 constexpr const char* kWallpaperDir = XMB_DATA_DIR "/wallpapers";
 
 // Cloth shapes for shaders/silk.vert, in the order of Settings::waves.
-//   sheets, centre, spread, amplitude, width, twist, curl, frequency, hang,
-//   body, fold, edge, threads
+//   sheets, centre, spread, amplitude, width, twist, curl, frequency, folds,
+//   flare, density, strength, hem, threads, curtain
 constexpr std::array<wave_look, 5> kWaveLooks{{
-    {3, -0.12f, 0.20f, 0.34f, 0.40f, 0.85f, 0.16f, 0.80f, 0.0f, 0.13f, 0.62f, 0.34f, 0.0f},
-    {2, -0.10f, 0.06f, 0.26f, 0.17f, 1.25f, 0.22f, 1.00f, 0.0f, 0.20f, 0.75f, 0.45f, 0.0f},
-    {2, -0.08f, 0.16f, 0.30f, 0.36f, 1.05f, 0.20f, 0.90f, 0.0f, 0.02f, 0.30f, 0.30f, 15.0f},
-    {4, -0.25f, -0.22f, 0.26f, 0.00f, 0.00f, 0.00f, 1.15f, 0.55f, 0.24f, 0.34f, 0.42f, 0.0f},
+    {1, 0.02f, 0.00f, 0.22f, 0.16f, 1.5f, 0.46f, 1.0f, 1.45f, 0.9f, 0.21f, 1.10f, 0.6f, 0.0f, false},
+    {2, -0.04f, 0.16f, 0.34f, 0.34f, 1.3f, 0.34f, 1.1f, 1.0f, 0.2f, 0.075f, 0.95f, 1.4f, 0.0f, false},
+    {1, -0.02f, 0.00f, 0.28f, 0.26f, 1.6f, 0.46f, 1.0f, 1.0f, 0.5f, 0.06f, 0.95f, 0.0f, 13.0f, false},
+    {3, -0.30f, 0.22f, 0.16f, 0.52f, 0.0f, 1.0f, 0.8f, 0.0f, 0.0f, 0.34f, 0.85f, 0.0f, 0.0f, true},
     {},
 }};
 
@@ -92,6 +94,7 @@ struct Icon {
   bool badge = false;  // the PS3 wrench in the corner (settings rows)
   bool art = false;    // full-colour picture drawn as a tile
   float aspect = 1.0f;
+  std::optional<std::array<Rgb, 2>> colors = std::nullopt;  // tile without a picture
 };
 
 struct Option {
@@ -459,6 +462,10 @@ struct Launcher::Impl {
   Rgb day_top{};     // the chosen colour without the time of day
   Rgb day_bottom{};
   bool theme_ready = false;
+  std::thread unpacker;        // .p3t files
+  bool unpacking = false;
+  std::atomic<bool> unpacked{false};
+  P3tImport unpack_result;
   double wave_clock = 20.0;
   std::string art_path;       // wanted picture
   std::string art_shown;      // picture being drawn
@@ -1283,36 +1290,85 @@ struct Launcher::Impl {
     return out;
   }
 
-  void choose_theme() {
-    const Settings before = settings;
-    Panel panel;
-    panel.title = S("Тема", "Theme");
-    const auto add = [&](std::string label, std::optional<Rgb> tint, const Settings& look) {
-      Option option;
-      option.label = std::move(label);
-      option.tint = tint;
-      option.checked = before.theme == look.theme;
-      if (option.checked) panel.selected = static_cast<int>(panel.options.size());
-      option.preview = [this, look] {
-        settings = look;
-        apply_settings();
-      };
-      option.act = [this, look] {
-        settings = look;
+  std::vector<Item> theme_list() {
+    std::vector<Item> out;
+    const auto add = [&](const std::string& key, std::string title, std::string from, Icon icon,
+                         const std::string& folder) {
+      icon.art = true;
+      icon.aspect = 16.0f / 9.0f;
+      Item item = action(key.c_str(), std::move(title), std::move(from), std::move(icon),
+                         [this, folder] {
+        settings = folder.empty() ? without_theme(settings)
+                                  : with_theme(without_theme(settings), load_theme(folder, russian));
         settings_changed();
-      };
-      panel.options.push_back(std::move(option));
+        show_notice(S("Тема включена", "Theme applied"));
+      });
+      item.star = settings.theme == folder;
+      out.push_back(std::move(item));
     };
-    add(S("Стандартная", "Standard"), swatch(clock.tm_mon).bottom, without_theme(before));
+    Icon standard;
+    standard.path = "romfs:/themes/standard.png";
+    add("standard", S("Стандартная", "Standard"),
+        S("Волна PS3, цвет меняется каждый месяц", "PS3 wave, a new colour every month"), standard, {});
     for (const Theme& entry : list_themes(russian)) {
-      add(entry.name, entry.has_colors ? std::optional<Rgb>(entry.bottom) : std::nullopt,
-          with_theme(before, entry));
+      Icon icon;
+      icon.path = entry.preview;
+      if (entry.preview.empty()) icon.colors = {entry.top, entry.bottom};
+      const bool bundled = entry.path.starts_with("romfs:");
+      std::string from = entry.ps3 ? S("Тема PS3", "PS3 theme")
+                         : bundled ? std::string("SwitchXMB")
+                                   : S("Своя тема", "Own theme");
+      if (!entry.author.empty() && !bundled) from += " · " + entry.author;
+      add(entry.path, entry.name, std::move(from), std::move(icon), entry.path);
     }
-    panel.cancel = [this, before] {
-      settings = before;
-      apply_settings();
-    };
-    open_panel(std::move(panel));
+    return out;
+  }
+
+  Level theme_level() {
+    Level level;
+    level.id = "themes";
+    level.mode = Mode::grid;
+    level.cell_aspect = 16.0f / 9.0f;
+    level.items = theme_list();
+    level.rebuild = [this] { return theme_list(); };
+    for (std::size_t n = 0; n < level.items.size(); ++n) {
+      if (level.items[n].star) level.selected = static_cast<int>(n);
+    }
+    level.status = theme_hint();
+    unpack_themes();
+    if (unpacking) level.status = S("Распаковка тем PS3…", "Unpacking PS3 themes…");
+    return level;
+  }
+  std::string theme_hint() const {
+    return S("Темы PS3: положите файлы .p3t в /switch/SwitchXMB/themes",
+             "PS3 themes: put .p3t files in /switch/SwitchXMB/themes");
+  }
+
+  // .p3t files are unpacked on a worker thread when the theme list opens.
+  void unpack_themes() {
+    if (unpacking || !new_p3t_files()) return;
+    if (unpacker.joinable()) unpacker.join();
+    unpacking = true;
+    unpacked = false;
+    unpacker = std::thread([this] {
+      platform.prepare_worker();
+      unpack_result = import_new_p3t();
+      unpacked = true;
+    });
+  }
+  void update_unpacking() {
+    if (!unpacking || !unpacked) return;
+    unpacker.join();
+    unpacking = false;
+    for (Level& level : stack) {
+      if (level.id == "themes") level.status = theme_hint();
+    }
+    refresh();
+    if (!unpack_result.problem.empty()) {
+      show_notice(S("Не открылась тема ", "Cannot open theme ") + unpack_result.problem);
+    } else if (unpack_result.added > 0) {
+      show_notice(S("Добавлено тем PS3: ", "PS3 themes added: ") + std::to_string(unpack_result.added));
+    }
   }
 
   void save_current_theme() {
@@ -1355,9 +1411,10 @@ struct Launcher::Impl {
     std::vector<Item> out;
     const Icon dot = sys("ps3/menu_drivers");
     Item themes = action("themes", S("Тема", "Theme"),
-                         S("Свои темы: папки в /switch/SwitchXMB/themes с файлом theme.txt.",
-                           "Own themes: folders with theme.txt in /switch/SwitchXMB/themes."),
-                         dot, [this] { choose_theme(); });
+                         S("Готовые темы, темы PS3 (.p3t) и свои.",
+                           "Bundled themes, PS3 themes (.p3t) and your own."),
+                         dot, {});
+    themes.open = [this] { return theme_level(); };
     themes.value = theme.name.empty() ? S("Стандартная", "Standard") : theme.name;
     out.push_back(std::move(themes));
     std::vector<std::pair<int, std::string>> colors{{kColorByMonth, S("Исходный", "Original")}};
@@ -1368,10 +1425,10 @@ struct Launcher::Impl {
                            "Background colour. Original changes every month, like on PS3."),
                          dot, &Settings::color, std::move(colors), true));
     out.push_back(choice("waves", S("Волны", "Waves"), {}, dot, &Settings::waves,
-                         {{0, S("Шёлк", "Silk")},
-                          {1, S("Лента", "Ribbon")},
+                         {{0, S("Лента", "Ribbon")},
+                          {1, S("Шёлк", "Silk")},
                           {2, S("Нити", "Threads")},
-                          {3, S("Холмы", "Hills")},
+                          {3, S("Сияние", "Aurora")},
                           {4, S("Без волн", "None")}}));
     // Only the rows that change the chosen background are offered.
     if (settings.waves != 4) {
@@ -1415,10 +1472,10 @@ struct Launcher::Impl {
                           {4, S("Вечер", "Evening")},
                           {5, S("Ночь", "Night")}}));
     out.push_back(choice("panels", S("Панели", "Panels"),
-                         S("Матовое стекло размывает фон под меню и окнами.",
+                         S("Размытие делает фон под меню и окнами матовым, как стекло.",
                            "Frosted glass blurs the background under menus and windows."),
                          dot, &Settings::panels,
-                         {{0, S("Стекло", "Glass")}, {1, S("Как на PS3", "PS3 style")}}));
+                         {{0, S("С размытием", "Frosted")}, {1, S("Прозрачные", "Clear")}}));
     out.push_back(action("save-theme", S("Сохранить как тему…", "Save as a theme…"),
                          S("Записывает нынешний вид в новую папку темы.",
                            "Writes the current look to a new theme folder."),
@@ -1578,10 +1635,23 @@ struct Launcher::Impl {
                            "или из SteamGridDB.",
                            "Shows /switch/SwitchXMB/titles/<ID>/background.png or SteamGridDB art."),
                          dot, &Settings::game_art));
-    out.push_back(toggle("video", S("Видео выбранной игры", "Game video"),
-                         S("Ролик без звука вместо картинки. Выбирается в параметрах игры.",
-                           "A silent film instead of the picture. Choose it in the game options."),
-                         dot, &Settings::game_video));
+    out.push_back(choice("video", S("Видео выбранной игры", "Game video"),
+                         S("Ролик выбирается в параметрах игры: X → Оформление → Видео.",
+                           "Choose a film in the game options: X → Artwork → Video."),
+                         dot, &Settings::game_video,
+                         {{0, S("Выкл.", "Off")},
+                          {1, S("Вместо обложки", "In place of the cover")},
+                          {2, S("На весь экран", "Behind the menu")}}));
+    if (settings.game_video != 0) {
+      out.push_back(choice("video-sound", S("Звук видео", "Video sound"),
+                           S("Пока идёт ролик со звуком, музыка игры молчит.",
+                             "Game music is silent while a film with sound plays."),
+                           dot, &Settings::video_sound,
+                           {{0, S("Выкл.", "Off")},
+                            {1, S("Тихо", "Low")},
+                            {2, S("Обычно", "Normal")},
+                            {3, S("Громко", "High")}}));
+    }
     out.push_back(toggle("big-cover", S("Большая обложка", "Large cover"),
                          S("Обложка выбранной игры справа от списка.",
                            "Cover of the focused game to the right of the list."),
@@ -1953,6 +2023,7 @@ struct Launcher::Impl {
       std::remove(path.c_str());
       textures.forget(path);
     }
+    if (kind == ArtKind::video) std::remove((title_folder_of(id) + "/picked_video.m4a").c_str());
   }
 
   // Shows the new choice and returns to the game.
@@ -2011,6 +2082,9 @@ struct Launcher::Impl {
       remove_picked(done.id, done.kind);
       const std::string to = title_folder_of(done.id) + "/picked_" + kind_name(done.kind) + type;
       if (std::rename((stem + type).c_str(), to.c_str()) != 0) continue;
+      if (done.kind == ArtKind::video && file_exists(stem + ".m4a")) {  // the sound of the film
+        std::rename((stem + ".m4a").c_str(), (title_folder_of(done.id) + "/picked_video.m4a").c_str());
+      }
       artwork_changed(done.id, S("Готово", "Done"));
       return;
     }
@@ -2554,6 +2628,32 @@ struct Launcher::Impl {
     stack.pop_back();
     moved();
     platform.play(Sound::cancel);
+    if (picker && leaving->id.starts_with("art-")) return_to_artwork();
+  }
+
+  // The picker was opened from a menu, so leaving it lands in that menu.
+  void return_to_artwork() {
+    const Item* item = focused();
+    if (item == nullptr || item->title_id != picker->id || !item->options) return;
+    Panel game;
+    game.title = item->title;
+    game.options = item->options();
+    for (std::size_t n = 0; n < game.options.size(); ++n) {
+      const Option& option = game.options[n];
+      if (!option.more || option.label != S("Оформление", "Artwork")) continue;
+      game.selected = static_cast<int>(n);
+      Panel look;
+      look.title = option.label;
+      look.options = option.more();
+      look.selected = static_cast<int>(picker->kind);
+      closing_panel.reset();
+      panel_slide = 0.0f;
+      panel_scroll = 0.0f;
+      panels.clear();
+      panels.push_back(std::move(game));
+      panels.push_back(std::move(look));
+      return;
+    }
   }
 
   void activate() {
@@ -2824,7 +2924,8 @@ struct Launcher::Impl {
     // While the look of the background is being chosen it stays sharp.
     const bool choosing = !stack.empty() && (stack.front().id == "theme" ||
                                              stack.back().id == "art-background");
-    const bool blurred = dialog_open || (!choosing && (panel_open || !stack.empty()));
+    // A frosted menu shows the blur itself; the rest of the picture stays sharp.
+    const bool blurred = dialog_open || (!choosing && !stack.empty());
     approach(blur_t, blurred ? 1.0f : 0.0f, dt, 8.0f);
     const bool cover = !stack.empty() && stack.back().mode == Mode::cover;
     approach(cover_t, cover ? 1.0f : 0.0f, dt, 11.0f);
@@ -2845,6 +2946,7 @@ struct Launcher::Impl {
       approach(launch_t, 0.0f, dt, 8.0f);
     }
 
+    update_unpacking();
     update_artwork();
     update_focus(dt);
     update_cover(dt);
@@ -2863,8 +2965,8 @@ struct Launcher::Impl {
     day_bottom = own ? theme.bottom : chosen.bottom;
     const Rgb light = own && theme.has_wave ? theme.wave : wave_light(day_bottom);
     for (std::size_t i = 0; i < 3; ++i) {
-      const float to_top = day_top[i] * mix(1.0f, 0.30f, night);
-      const float to_bottom = day_bottom[i] * mix(1.0f, 0.46f, night);
+      const float to_top = day_top[i] * mix(1.0f, 0.50f, night);
+      const float to_bottom = day_bottom[i] * mix(1.0f, 0.62f, night);
       if (!theme_ready) {
         top[i] = to_top;
         bottom[i] = to_bottom;
@@ -2892,7 +2994,7 @@ struct Launcher::Impl {
     if (picker && picker->kind == ArtKind::background && item != nullptr && focus_time > 0.35f) {
       art_path = item->icon.art ? item->icon.path : std::string{};
     }
-    if (calm && id != 0 && focus_time > 0.55f && !focus_done) {
+    if (interactive() && id != 0 && focus_time > 0.55f && !focus_done) {
       focus_done = true;
       if (settings.game_art != 0) {
         art_path = find_background(id);
@@ -2904,7 +3006,7 @@ struct Launcher::Impl {
         }
       }
       if (settings.game_video != 0) video_path = find_video(id);
-      if (playing.empty() && settings.game_music != 0) {
+      if (playing.empty() && !film_speaks() && settings.game_music != 0) {
         const std::string music =
             find_media(id, {"music.ogg", "music.mp3", "music.flac", "music.wav"});
         music.empty() ? platform.music_stop() : platform.music_play(music, true);
@@ -2934,6 +3036,20 @@ struct Launcher::Impl {
     if (!playing.empty() && !platform.music_playing()) next_track();
   }
 
+  bool film_speaks() const {
+    return settings.video_sound != 0 && !video_path.empty() && playing.empty();
+  }
+
+  // The film plays where the cover of the focused game is.
+  float film_here(const Item& item) const {
+    const bool shown = settings.game_video == 1 && item.title_id != 0 && item.title_id == focus_id;
+    return shown && video_frame.width > 0 ? smooth(video_t) : 0.0f;
+  }
+  void draw_film(float cx, float cy, float w, float h, float radius, float alpha) {
+    if (alpha <= 0.004f) return;
+    gfx->draw_video(box(cx - w * 0.5f, cy - h * 0.5f, w, h), color{1.0f, 1.0f, 1.0f, alpha}, radius * s);
+  }
+
   // The film starts after the still picture has settled.
   void update_video(float dt, bool calm) {
     const bool wanted = !video_path.empty() && calm && focus_time > 1.2f;
@@ -2943,6 +3059,10 @@ struct Launcher::Impl {
     }
     const bool same = video.path() == video_path;
     approach(video_t, video_ready && same ? 1.0f : 0.0f, dt, same ? 3.5f : 9.0f);
+    const bool speaks = same && film_speaks() && interactive();
+    if (speaks && video.has_sound() && platform.music_playing()) platform.music_stop();
+    static constexpr std::array<float, 4> kLoud{0.0f, 0.30f, 0.60f, 1.0f};
+    video.set_volume(speaks ? kLoud[static_cast<std::size_t>(settings.video_sound)] * video_t : 0.0f);
     if (!same && video_t < 0.02f && !video.path().empty()) {
       video.stop();
       video_ready = false;
@@ -3159,8 +3279,15 @@ struct Launcher::Impl {
 
   void draw_glyph(const std::string& path, float cx, float cy, float size, float alpha) {
     if (alpha <= 0.004f) return;
-    const TextureStore::Entry* entry = textures.get(themed(path), 512);
+    const std::string& file = themed(path);
+    const TextureStore::Entry* entry = textures.get(file, 512);
     if (entry == nullptr) return;
+    if (theme.color_icons && &file != &path) {
+      const float w = size * 1.12f;  // PS3 icons have a wide empty rim
+      gfx->draw_image(entry->texture, box(cx - w * 0.5f, cy - w * 0.5f, w, w),
+                      color{1.0f, 1.0f, 1.0f, alpha * entry->fade});
+      return;
+    }
     draw_shaded(entry->texture, cx, cy, size, alpha * entry->fade);
   }
 
@@ -3203,6 +3330,19 @@ struct Launcher::Impl {
     if (icon.art) {
       const float w = icon.aspect > 1.0f ? size * 1.25f : size;
       const float h = w / icon.aspect;
+      if (icon.colors) {
+        const float x0 = (cx - w * 0.5f) * s, x1 = (cx + w * 0.5f) * s;
+        const float y0 = (cy - h * 0.5f) * s, y1 = (cy + h * 0.5f) * s;
+        const auto tone = [&](std::size_t n) {
+          const Rgb& c = (*icon.colors)[n];
+          return color{c[0] * light, c[1] * light, c[2] * light, alpha};
+        };
+        const std::array<vertex, 6> quad{corner(x0, y0, tone(0)), corner(x0, y1, tone(1)),
+                                         corner(x1, y0, tone(0)), corner(x1, y0, tone(0)),
+                                         corner(x0, y1, tone(1)), corner(x1, y1, tone(1))};
+        gfx->draw_mesh(quad);
+        return;
+      }
       const TextureStore::Entry* entry = textures.get(icon.path, 512);
       const float shown = entry != nullptr ? entry->fade : 0.0f;
       if (shown < 1.0f) {
@@ -3221,6 +3361,10 @@ struct Launcher::Impl {
       return;
     }
     alpha *= light;
+    if (icon.badge && theme.color_icons && themed(icon.path) != icon.path) {
+      draw_glyph(icon.path, cx, cy, size, alpha);  // PS3 theme icons already carry the wrench
+      return;
+    }
     if (icon.badge) {
       draw_glyph(icon.path, cx + size * 0.10f, cy + size * 0.10f, size * 0.86f, alpha);
       draw_glyph(icon_path("ps3/menu_drivers"), cx - size * 0.29f, cy - size * 0.27f,
@@ -3288,14 +3432,20 @@ struct Launcher::Impl {
   // ---------------------------------------------------------------- glass
   bool glass() const { return settings.panels == 0 && blur_a.valid() && blur_b.valid(); }
 
-  void pane(float x, float y, float w, float h, float radius, float alpha, float tint = 0.34f) {
+  // Blurs what is behind the box; `tint` is how much of the theme colour covers it.
+  void pane(float x, float y, float w, float h, float alpha, float tint) {
     if (alpha <= 0.004f) return;
-    xmb::render::glass_style style;
-    style.corner_radius = std::min(radius, std::min(w, h) * 0.5f) * s;
-    style.bevel = std::min(22.0f, h * 0.32f) * s;
-    style.tint = tint;
-    style.light = 0.75f;
-    gfx->draw_glass(box(x, y, w, h), color{top[0] * 0.7f, top[1] * 0.7f, top[2] * 0.7f, alpha}, style);
+    const auto tone = [&](std::size_t n) { return mix(top[n], bottom[n], 0.35f) * 0.55f; };
+    gfx->draw_glass(box(x, y, w, h), color{tone(0), tone(1), tone(2), alpha}, tint);
+  }
+
+  // A hairline that fades out at both ends.
+  void hairline(float x0, float x1, float y, float alpha) {
+    const float mid = (x0 + x1) * 0.5f;
+    const color on{1.0f, 1.0f, 1.0f, alpha};
+    const color off{1.0f, 1.0f, 1.0f, 0.0f};
+    horizontal_gradient(x0, mid, y, y + 2.0f, off, on);
+    horizontal_gradient(mid, x1, y, y + 2.0f, on, off);
   }
 
   void draw_scene() {
@@ -3325,10 +3475,10 @@ struct Launcher::Impl {
     const rect whole{0.0f, 0.0f, static_cast<float>(target.width()),
                      static_cast<float>(target.height())};
     // Keeps white labels readable over bright pictures.
-    const auto veil = [&](float alpha) {
-      gfx->draw_rect(whole, color{0.0f, 0.0f, 0.0f, 0.36f * alpha});
+    const auto veil = [&](float alpha, float dark = 0.36f) {
+      gfx->draw_rect(whole, color{0.0f, 0.0f, 0.0f, dark * alpha});
     };
-    const auto cover = [&](const std::string& path, float alpha) {
+    const auto cover = [&](const std::string& path, float alpha, float dark = 0.36f) {
       if (path.empty() || alpha <= 0.004f) return;
       const TextureStore::Entry* entry = textures.get(path, 1920);
       if (entry == nullptr) return;
@@ -3336,7 +3486,7 @@ struct Launcher::Impl {
                       fill_screen(static_cast<float>(entry->texture.width()),
                                   static_cast<float>(entry->texture.height())),
                       color{1.0f, 1.0f, 1.0f, alpha});
-      veil(alpha);
+      veil(alpha, dark);
     };
     if (video.take(video_frame) && video.path() == video_path) {
       const xmb::render::video_frame planes{
@@ -3344,17 +3494,17 @@ struct Launcher::Impl {
           {video_frame.planes[0].data(), video_frame.planes[1].data(), video_frame.planes[2].data()}};
       video_ready = gfx->upload_video(planes);
     }
-    const bool film = video_t > 0.004f && video_frame.width > 0;
+    const bool film = settings.game_video == 2 && video_t > 0.004f && video_frame.width > 0;
     if (wallpaper_now.empty() && art_shown.empty() && !film) {
       gfx->draw_background(params);
     } else {
       const wave_look look = params.look;
       const float art = art_t * ui_t;
       const float shown = std::max({textures.get(wallpaper_now, 1920) != nullptr ? 1.0f : 0.0f, art,
-                                    video_t * ui_t});
+                                    film ? video_t * ui_t : 0.0f});
       params.look = {};
       gfx->draw_background(params);
-      cover(wallpaper_now, 1.0f);
+      cover(wallpaper_now, 1.0f, theme.ps3 && wallpaper_now == theme.picture ? 0.10f : 0.36f);
       cover(art_shown, art);
       if (film) {
         gfx->draw_video(fill_screen(static_cast<float>(video_frame.width),
@@ -3452,6 +3602,9 @@ struct Launcher::Impl {
         size *= mix(1.0f, mix(0.72f, item.icon.art ? 0.62f : 1.0f, focus), back);
         const float x = spine + 140.0f * back * (1.0f - focus);
         draw_icon(item.icon, x, y, size, icon_alpha, icon_light * mix(1.0f - 0.3f * panel_t, 1.0f, focus));
+        if (i == level.selected && settings.big_cover == 0) {
+          draw_film(x, y, size, size, 7.0f, icon_alpha * film_here(item));
+        }
 
         const float label = shown * text_live * mix(0.74f, 1.0f, focus) * dim;
         if (label <= 0.004f) continue;
@@ -3497,6 +3650,10 @@ struct Launcher::Impl {
     }
   }
 
+  float notice_alpha() const {
+    return smooth(notice_time / 0.4f) * smooth((2.6f - notice_time) / 0.25f);
+  }
+
   void draw_grid(Level& level, float relative, float alpha) {
     const float live = clamp01(1.0f - std::abs(relative)) * alpha;
     if (live <= 0.004f) return;
@@ -3521,7 +3678,6 @@ struct Launcher::Impl {
           const float w = (wide ? size * 1.25f : size) + 12.0f;
           const float h = w / level.cell_aspect + (wide ? 6.0f : 0.0f);
           const float pulse = 0.5f - 0.5f * std::cos(static_cast<float>(time) * 1.85f);
-          if (glass()) pane(x + shift - w * 0.5f, y - h * 0.5f, w, h, 14.0f, shown, 0.0f);
           xmb::render::rounded_rect_style style;
           style.corner_radius = 12.0f * s;
           style.border_width = 3.0f * s;
@@ -3530,6 +3686,7 @@ struct Launcher::Impl {
                                  color{1.0f, 1.0f, 1.0f, shown * 0.18f}, style);
         }
         draw_icon(item.icon, x + shift, y, size, shown, selected ? 1.0f : 0.82f * dim);
+        if (selected && !wide) draw_film(x + shift, y, size, size, 7.0f, shown * film_here(item));
         if (item.star) {
           draw_glyph(icon_path("xmb/star"), x + shift + size * 0.5f - 20.0f, y - size * 0.5f + 20.0f,
                      40.0f, shown);
@@ -3539,9 +3696,10 @@ struct Launcher::Impl {
     if (level.items.empty()) return;
     const Item& item = level.items[static_cast<std::size_t>(level.selected)];
     draw_text(kPanel, level.status, 1186.0f + shift, 222.0f, live * dim, Align::center);
-    draw_text(kTitle, fit(kTitle, item.title, 1160.0f), 1186.0f + shift, 1006.0f, live * dim,
+    const float free = 1.0f - notice_alpha();  // messages use the same place
+    draw_text(kTitle, fit(kTitle, item.title, 1160.0f), 1186.0f + shift, 1006.0f, live * dim * free,
               Align::center, 1.0f - panel_t);
-    draw_text(kSub, fit(kSub, item.sub, 1160.0f), 1186.0f + shift, 1042.0f, live * dim * 0.85f,
+    draw_text(kSub, fit(kSub, item.sub, 1160.0f), 1186.0f + shift, 1042.0f, live * dim * 0.85f * free,
               Align::center);
   }
 
@@ -3611,6 +3769,9 @@ struct Launcher::Impl {
           continue;
         }
         draw_cover(&entry->texture, x, y, size, turn, shown * entry->fade);
+        if (i == level.selected) {
+          draw_film(x, y, size, size, 0.0f, shown * film_here(item) * smooth(1.0f - std::abs(turn) * 8.0f));
+        }
       }
     }
     const Item& item = level.items[static_cast<std::size_t>(level.selected)];
@@ -3677,14 +3838,25 @@ struct Launcher::Impl {
     const float cy = 620.0f;
     xmb::render::rounded_rect_style style;
     style.corner_radius = 26.0f * s;
-    if (glass()) {
-      pane(cx - w * 0.5f - 14.0f, cy - h * 0.5f - 14.0f, w + 28.0f, h + 28.0f, 28.0f, a, 0.10f);
-    } else {
-      gfx->draw_rounded_rect(box(cx - w * 0.5f - 6.0f, cy - h * 0.5f + 4.0f, w + 12.0f, h + 12.0f),
-                             color{0.0f, 0.0f, 0.0f, 0.28f * a}, style);
-    }
+    // A film is wider than a cover, so it fades in over it in its own shape.
+    const Item* item = focused();
+    const float film = item != nullptr ? film_here(*item) : 0.0f;
+    const float film_w = 480.0f;
+    const float film_h = film_w * 9.0f / 16.0f;
+    const auto shadow = [&](float sw, float sh, float strength) {
+      for (int ring = 0; ring < 4; ++ring) {
+        const float grow = 3.0f + 5.0f * static_cast<float>(ring);
+        style.corner_radius = (10.0f + grow) * s;
+        gfx->draw_rounded_rect(box(cx - sw * 0.5f - grow, cy - sh * 0.5f - grow + 6.0f, sw + grow * 2.0f,
+                                   sh + grow * 2.0f),
+                               color{0.0f, 0.0f, 0.0f, 0.10f * strength}, style);
+      }
+    };
+    shadow(w, h, a * (1.0f - film));
     gfx->draw_rounded_image(entry->texture, box(cx - w * 0.5f, cy - h * 0.5f, w, h),
-                            color{1.0f, 1.0f, 1.0f, a}, 16.0f * s);
+                            color{1.0f, 1.0f, 1.0f, a * (1.0f - film)}, 10.0f * s);
+    shadow(film_w, film_h, a * film);
+    draw_film(cx, cy, film_w, film_h, 10.0f, a * film);
   }
 
   // ========================================================== status bar
@@ -3692,11 +3864,9 @@ struct Launcher::Impl {
     if (alpha <= 0.004f) return;
     const int style = settings.status_style;
     const float y = 111.0f;
-    if (style == 0 && glass()) {
-      pane(1336.0f, 79.0f, 660.0f, 64.0f, 18.0f, alpha, 0.22f);
-    } else if (style == 2 && glass()) {
-      pane(-40.0f, 79.0f, 2000.0f, 64.0f, 4.0f, alpha, 0.22f);
-    } else if (style == 0) {
+    if (glass() && style == 0) pane(1336.0f, 83.0f, 584.0f, 56.0f, alpha, 0.25f);
+    if (glass() && style == 2) pane(0.0f, 83.0f, 1920.0f, 56.0f, alpha, 0.25f);
+    if (style == 0) {
       xmb::render::rounded_rect_style frame;
       frame.corner_radius = 4.0f * s;
       frame.border_width = 2.0f * s;
@@ -3803,14 +3973,19 @@ struct Launcher::Impl {
                      std::min(1.0f, bottom[2] * 0.5f + 0.5f), 1.0f};
     const auto veil = [&](float a) { return color{tint.r, tint.g, tint.b, a * t}; };
     const auto shade = [&](float a) { return color{0.0f, 0.0f, 0.0f, a * t}; };
+    // A sheet of light from the edge of the list to the edge of the screen:
+    // brightest at its left side, gone after a third of the width.
     if (glass()) {
-      pane(x - 14.0f, 30.0f, 1906.0f - kPanelX - 2.0f, 1020.0f, 34.0f, t, 0.42f);
+      pane(x, 0.0f, 1920.0f - x, 1080.0f, t, 0.50f);
+      horizontal_gradient(x, x + 120.0f, 0.0f, 1080.0f, veil(0.30f), veil(0.15f));
+      horizontal_gradient(x + 120.0f, x + 520.0f, 0.0f, 1080.0f, veil(0.15f), veil(0.02f));
     } else {
-    horizontal_gradient(x, 1920.0f, 0.0f, 1080.0f, shade(0.20f), shade(0.34f));
-    horizontal_gradient(x, x + 250.0f, 0.0f, 1080.0f, veil(0.26f), veil(0.20f));
-    horizontal_gradient(x + 250.0f, x + 420.0f, 0.0f, 1080.0f, veil(0.20f), veil(0.0f));
-    fill(x - 2.0f, 0.0f, 2.0f, 1080.0f, color{1.0f, 1.0f, 1.0f, 0.5f * t});
+      horizontal_gradient(x, 1920.0f, 0.0f, 1080.0f, shade(0.20f), shade(0.34f));
+      horizontal_gradient(x, x + 250.0f, 0.0f, 1080.0f, veil(0.26f), veil(0.20f));
+      horizontal_gradient(x + 250.0f, x + 420.0f, 0.0f, 1080.0f, veil(0.20f), veil(0.0f));
     }
+    horizontal_gradient(x - 26.0f, x, 0.0f, 1080.0f, shade(0.0f), shade(0.16f));
+    fill(x - 2.0f, 0.0f, 2.0f, 1080.0f, color{1.0f, 1.0f, 1.0f, 0.55f * t});
 
     const float slide = panel_slide * 130.0f;
     const float content = t * (1.0f - std::abs(panel_slide));
@@ -3829,11 +4004,9 @@ struct Launcher::Impl {
       const Option& option = panel->options[static_cast<std::size_t>(i)];
       const bool selected = i == panel->selected;
       float text_x = x + 20.0f + slide;
-      if (selected && glass()) {
-        xmb::render::rounded_rect_style plate;
-        plate.corner_radius = 12.0f * s;
-        gfx->draw_rounded_rect(box(x + 4.0f + slide, y - 25.0f, 552.0f, 50.0f),
-                               color{1.0f, 1.0f, 1.0f, 0.13f * shown}, plate);
+      if (selected) {
+        horizontal_gradient(x, x + 480.0f, y - 25.0f, y + 25.0f, color{1.0f, 1.0f, 1.0f, 0.16f * shown},
+                            color{1.0f, 1.0f, 1.0f, 0.0f});
       }
       if (option.tint) {
         const Rgb& c = *option.tint;
@@ -3876,10 +4049,11 @@ struct Launcher::Impl {
     if (!dialog || dialog_t <= 0.004f) return;
     const float t = smooth(dialog_t);
     fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, 0.22f * t});
-    if (glass()) {
-      pane(250.0f, 170.0f, 1420.0f, 712.0f, 40.0f, t, 0.36f);
-    } else {
-      for (const float y : {198.0f, 879.0f}) {
+    if (glass()) pane(0.0f, 198.0f, 1920.0f, 682.0f, t, 0.45f);
+    for (const float y : {198.0f, 879.0f}) {
+      if (glass()) {
+        hairline(0.0f, 1920.0f, y, 0.75f * t);
+      } else {
         fill(0.0f, y, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.35f * t});
       }
     }
@@ -3894,14 +4068,14 @@ struct Launcher::Impl {
       y += head + 62.0f;
       for (const auto& [name, value] : d.rows) {
         draw_text(kPanel, name, 850.0f, y, t * 0.85f, Align::right);
-        draw_text(kPanel, fit(kPanel, value, glass() ? 740.0f : 950.0f), 886.0f, y, t);
+        draw_text(kPanel, fit(kPanel, value, 950.0f), 886.0f, y, t);
         y += row;
       }
     } else {
       const std::vector<std::string>& lines = wrap(kTitle, d.text, 1240.0f);
       float y = 552.0f - static_cast<float>(lines.size()) * 25.0f + (d.title.empty() ? 0.0f : 36.0f);
       if (!d.title.empty()) {
-        draw_text(kBig, fit(kBig, d.title, glass() ? 1300.0f : 1500.0f), 960.0f, y - 56.0f, t, Align::center);
+        draw_text(kBig, fit(kBig, d.title, 1500.0f), 960.0f, y - 56.0f, t, Align::center);
       }
       for (const std::string& line : lines) {
         draw_text(kTitle, line, 960.0f, y, t * 0.95f, Align::center);
@@ -3957,13 +4131,6 @@ struct Launcher::Impl {
     const bool low = !stack.empty() && stack.back().mode != Mode::list;
     const float x = 1830.0f - w;
     const float y = low ? 1010.0f : 975.0f;
-    xmb::render::rounded_rect_style style;
-    style.corner_radius = 6.0f * s;
-    if (glass()) {
-      pane(x, y - 26.0f, w, 52.0f, 26.0f, a, 0.22f);
-    } else {
-      gfx->draw_rounded_rect(box(x, y - 24.0f, w, 48.0f), color{0.0f, 0.0f, 0.0f, 0.30f * a}, style);
-    }
     draw_button("X", x + 30.0f, y, a);
     draw_text(kSub, label, x + 58.0f, y + 9.0f, a);
   }
@@ -4035,17 +4202,17 @@ struct Launcher::Impl {
     draw_dialog();
     draw_viewer();
     if (notice_time > 0.0f) {
-      const float a = ui_t * smooth(notice_time / 0.4f) * smooth((2.6f - notice_time) / 0.25f);
+      const float a = ui_t * notice_alpha();
       const float w = text_width(kPanel, notice) + 80.0f;
-      xmb::render::rounded_rect_style style;
-      style.corner_radius = 8.0f * s;
-      if (glass()) {
-        pane(960.0f - w * 0.5f, 40.0f, w, 66.0f, 33.0f, a, 0.45f);
-      } else {
-        gfx->draw_rounded_rect(box(960.0f - w * 0.5f, 40.0f, w, 66.0f),
-                               color{0.0f, 0.0f, 0.0f, 0.62f * a}, style);
-      }
-      draw_text(kPanel, notice, 960.0f, 83.0f, a, Align::center);
+      const float wide = w * 0.5f + 60.0f;
+      const color dark{0.0f, 0.0f, 0.0f, 0.62f * a};
+      const color clear{0.0f, 0.0f, 0.0f, 0.0f};
+      horizontal_gradient(960.0f - wide, 960.0f - wide * 0.5f, 985.0f, 1051.0f, clear, dark);
+      fill(960.0f - wide * 0.5f, 985.0f, wide, 66.0f, dark);
+      horizontal_gradient(960.0f + wide * 0.5f, 960.0f + wide, 985.0f, 1051.0f, dark, clear);
+      hairline(960.0f - wide, 960.0f + wide, 984.0f, 0.6f * a);
+      hairline(960.0f - wide, 960.0f + wide, 1050.0f, 0.6f * a);
+      draw_text(kPanel, notice, 960.0f, 1028.0f, a, Align::center);
     }
     draw_boot();
     if (launch_t > 0.004f) {
@@ -4083,6 +4250,9 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   }
   d.textures.start(gfx, d.platform);
   d.platform.set_volumes(d.settings.ui_volume, d.settings.music_volume);
+  d.platform.set_mixer([video = &d.video](std::int16_t* out, std::size_t frames) {
+    video->mix(out, frames);
+  });
   d.platform.art_key(d.settings.steamgriddb_key);
   d.columns = d.build_columns();
   for (std::size_t i = 0; i < d.columns.size(); ++i) {
@@ -4098,6 +4268,8 @@ void Launcher::shutdown() {
   if (!impl_ || impl_->gfx == nullptr) return;
   Impl& d = *impl_;
   if (d.loader.joinable()) d.loader.join();
+  if (d.unpacker.joinable()) d.unpacker.join();
+  d.platform.set_mixer({});
   d.stop_video();
   d.textures.stop();
   d.release_targets();
@@ -4135,7 +4307,7 @@ int Launcher::background_percent() const {
 
 bool Launcher::settled() const {
   Impl& d = *impl_;
-  if (d.loading() || d.booting || d.textures.busy()) return false;
+  if (d.loading() || d.booting || d.unpacking || d.textures.busy()) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);
     if (d.inbox.titles || d.inbox.tracks || d.inbox.homebrew) return false;

@@ -7,6 +7,9 @@ are derived from the sources below; each keeps its own license.
 
 - https://github.com/MaxiBono/MaXMB — MIT License, Copyright (c) 2026 Maxi Bono.
 - Source of the folders-with-`item.json` content model (`src/maxmb/`).
+- The layout of `.p3t` theme files was learned from its `p3t.rs`, itself adapted
+  from DeckyXMB by Callum Bell (BSD 3-Clause). `src/launcher/p3t.cpp` is our own
+  code and ships with no theme file.
 
 ## OpenXMB (Switch port foundation)
 

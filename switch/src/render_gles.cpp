@@ -47,8 +47,8 @@ struct OverlayProgram {
 };
 
 constexpr int kSilkColumns = 160;
-constexpr int kSilkRows = 26;
-constexpr int kSparks = 150;
+constexpr int kSilkRows = 48;
+constexpr int kSparks = 260;
 
 GLuint compile_shader(GLenum type, const char* source, const char* label) {
   const GLuint shader = glCreateShader(type);
@@ -466,13 +466,13 @@ struct renderer::impl {
     glUniform1f(at(p, "u_time"), params.time_seconds);
     glUniform1f(at(p, "u_aspect"), static_cast<float>(frame_width) / static_cast<float>(frame_height));
     glUniform4f(at(p, "u_shape"), look.centre, look.spread, look.amplitude, look.width);
-    glUniform4f(at(p, "u_motion"), look.twist, look.curl, look.frequency, look.hang);
+    glUniform4f(at(p, "u_motion"), look.twist, look.curl, look.frequency, look.folds);
+    glUniform2f(at(p, "u_form"), look.flare, look.curtain ? 1.0f : 0.0f);
     glUniform3f(at(p, "u_grid"), static_cast<float>(kSilkColumns), static_cast<float>(kSilkRows),
                 static_cast<float>(look.sheets));
     glUniform3f(at(p, "u_light"), params.wave.r, params.wave.g, params.wave.b);
-    glUniform4f(at(p, "u_material"), look.body, look.fold, look.edge, look.threads);
+    glUniform4f(at(p, "u_material"), look.density, look.strength, look.hem, look.threads);
     glUniform1f(at(p, "u_gain"), params.brightness);
-    glUniform1f(at(p, "u_hang"), look.hang);
     glUniform2f(at(p, "u_spark"), 0.0f, 0.0f);
     glBindVertexArray(silk_vao);
     glEnable(GL_BLEND);
@@ -482,7 +482,7 @@ struct renderer::impl {
     glDrawElementsInstanced(GL_TRIANGLES, silk_index_count, GL_UNSIGNED_SHORT, nullptr, look.sheets);
     ++draw_calls;
     if (params.sparks > 0.0f) {
-      glUniform2f(at(p, "u_spark"), 1.0f, 0.0034f);
+      glUniform2f(at(p, "u_spark"), 1.0f, 0.0030f);
       glUniform1f(at(p, "u_gain"), params.brightness * params.sparks);
       glDrawArraysInstanced(GL_TRIANGLES, 0, 6, kSparks);
       ++draw_calls;
@@ -1127,7 +1127,7 @@ void renderer::set_glass_source(const render_target& blurred) {
   if (impl_) impl_->glass_texture = blurred.texture_;
 }
 
-void renderer::draw_glass(const rect& destination, color tint, const glass_style& style) {
+void renderer::draw_glass(const rect& destination, color tint, float amount) {
   if (!impl_ || !impl_->ready || destination.empty() || impl_->glass_texture == 0) return;
   impl_->flush_shapes();
   impl_->flush_batch();
@@ -1136,9 +1136,7 @@ void renderer::draw_glass(const rect& destination, color tint, const glass_style
   glUniform2f(impl::at(p, "u_viewport"), static_cast<float>(impl_->frame_width),
               static_cast<float>(impl_->frame_height));
   glUniform1i(impl::at(p, "u_texture"), 0);
-  glUniform4f(impl::at(p, "u_pane"), destination.width, destination.height, style.corner_radius,
-              std::max(1.0f, style.bevel));
-  glUniform2f(impl::at(p, "u_glass"), style.tint, style.light);
+  glUniform1f(impl::at(p, "u_tint"), amount);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, impl_->glass_texture);
   impl_->draw_custom_quad(destination, tint);
@@ -1174,7 +1172,7 @@ bool renderer::upload_video(const video_frame& frame) {
   return true;
 }
 
-void renderer::draw_video(const rect& destination, color tint) {
+void renderer::draw_video(const rect& destination, color tint, float corner_radius) {
   if (!impl_ || !impl_->ready || impl_->video_width == 0 || destination.empty()) return;
   impl_->flush_shapes();
   impl_->flush_batch();
@@ -1182,6 +1180,10 @@ void renderer::draw_video(const rect& destination, color tint) {
   glUseProgram(p);
   glUniform2f(impl::at(p, "u_viewport"), static_cast<float>(impl_->frame_width),
               static_cast<float>(impl_->frame_height));
+  const float shape = destination.width / destination.height;
+  const float film = static_cast<float>(impl_->video_width) / static_cast<float>(impl_->video_height);
+  glUniform2f(impl::at(p, "u_part"), std::min(1.0f, shape / film), std::min(1.0f, film / shape));
+  glUniform3f(impl::at(p, "u_box"), destination.width, destination.height, corner_radius);
   static constexpr std::array<const char*, 3> kNames{"u_y", "u_u", "u_v"};
   for (int i = 2; i >= 0; --i) {
     const auto n = static_cast<std::size_t>(i);

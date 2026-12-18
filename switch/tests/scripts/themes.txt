@@ -1,5 +1,5 @@
-# Themes preview while the cursor moves, B restores, A keeps, and the current
-# look can be saved as a new theme.
+# The theme grid: pictures of every theme, A applies, a PS3 theme is unpacked,
+# and the current look can be saved as a new theme.
 press a
 settle
 press left
@@ -8,47 +8,53 @@ press a
 settle
 expect settings/theme:themes
 press a
-wait 0.4
-expect panel=Стандартная
+settle
+expect themes:standard
 press down 2
-wait 1.2
-expect panel=Изумруд
-shot theme_emerald
-press down 2
-wait 1.2
-shot theme_neon
-press b
-wait 1.2
-shot theme_back
-press a
-wait 0.3
-press down 5
-press a
-wait 1.2
-shot theme_ocean
-press down
-press a
-wait 0.4
-expect panel=Из темы
-press b
-wait 0.2
-# save
+settle
+expect themes/sample
+shot theme_grid
 press up 2
 settle
+expect themes:standard
+press right 3
+press a
+settle
+wait 1
+expect emerald
+press b
+settle
+expect theme:themes
+press b
+settle
+press right
+wait 1
+shot theme_emerald
+press left
+settle
+press a
+settle
+# B leaves the theme as it is
+press a
+settle
+press right
+press b
+settle
+# save
 hold down 20
 settle
 expect theme:save-theme
 type Моя тема
 press a
 wait 1
-shot theme_saved
 hold up 20
 settle
 press a
-wait 0.4
-expect panel=Моя тема
+settle
+shot theme_saved
+expect Моя тема
 press b
-wait 0.2
+settle
 # picture
 press down 7
 settle

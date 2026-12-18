@@ -24,7 +24,7 @@ pkg_check_modules(SDL2IMAGE REQUIRED IMPORTED_TARGET SDL2_image)
 pkg_check_modules(GLES2 REQUIRED IMPORTED_TARGET glesv2)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
-pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libswresample libavutil)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(JANSSON REQUIRED IMPORTED_TARGET jansson)
 
@@ -48,10 +48,12 @@ target_link_libraries(artwork_probe PRIVATE PkgConfig::CURL PkgConfig::JANSSON T
 
 add_executable(launcher_tests launcher_tests.cpp
   "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp"
-  "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/log.cpp")
+  "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/launcher/p3t.cpp" "${XMB_SRC}/log.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff/puff.c")
 target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(launcher_tests PRIVATE XMB_HEADLESS=1)
-target_include_directories(launcher_tests PRIVATE "${XMB_SRC}")
+target_include_directories(launcher_tests PRIVATE "${XMB_SRC}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff")
 
 add_executable(maxmb_content_tests maxmb_content_tests.cpp "${XMB_SRC}/maxmb/content.cpp")
 target_compile_options(maxmb_content_tests PRIVATE -Wall -Wextra -Wpedantic)

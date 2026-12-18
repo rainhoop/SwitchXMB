@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <ctime>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -144,6 +145,9 @@ class Platform {
   virtual void music_play(const std::string& path, bool loop) = 0;
   virtual void music_stop() = 0;
   virtual bool music_playing() = 0;
+  // `mixer` adds 48 kHz stereo sound to what is already playing. It runs on
+  // the audio thread; once this call returns, the previous one is not running.
+  virtual void set_mixer(std::function<void(std::int16_t*, std::size_t)> mixer) = 0;
 
   // Artwork from the internet, see artwork.hpp.
   virtual void art_key(const std::string& key) = 0;

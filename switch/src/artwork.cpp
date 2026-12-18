@@ -421,6 +421,7 @@ struct ArtService::Impl {
     if (!get(master, list, kMaxText)) return false;
     std::string variant;
     std::string any;
+    std::string sound;
     int height = 0;
     std::size_t at = 0;
     const auto next_line = [&](const std::string& text) {
@@ -432,7 +433,9 @@ struct ArtService::Impl {
     };
     while (at < list.size()) {
       const std::string line = next_line(list);
-      if (const std::size_t size = line.find("RESOLUTION="); size != std::string::npos) {
+      if (line.starts_with("#EXT-X-MEDIA:") && line.find("TYPE=AUDIO") != std::string::npos) {
+        if (sound.empty()) sound = quoted(line, "URI=\"");
+      } else if (const std::size_t size = line.find("RESOLUTION="); size != std::string::npos) {
         const std::size_t cross = line.find('x', size);
         height = cross == std::string::npos ? 0 : std::atoi(line.c_str() + cross + 1);
       } else if (!line.empty() && line[0] != '#') {
@@ -442,18 +445,41 @@ struct ArtService::Impl {
       }
     }
     if (variant.empty()) variant = any;
-    if (variant.empty() || !get(base_of(master) + variant, list, kMaxText)) return false;
+    if (variant.empty() || !save_stream(base_of(master) + variant, path, 0, sound.empty() ? 100 : 92)) {
+      return false;
+    }
+    // Steam keeps the sound apart. A film without it is still a film.
+    const std::string track = path.substr(0, path.rfind('.')) + ".m4a";
+    std::remove(track.c_str());  // left by a download that was stopped
+    if (!sound.empty() && !save_stream(base_of(master) + sound, track, 92, 100)) {
+      log_line("[art] the trailer has no sound");
+    }
+    return true;
+  }
 
+  static std::string quoted(const std::string& line, std::string_view key) {
+    const std::size_t from = line.find(key);
+    if (from == std::string::npos) return {};
+    return line.substr(from + key.size(), line.find('"', from + key.size()) - from - key.size());
+  }
+
+  bool save_stream(const std::string& playlist, const std::string& path, int from, int to) {
+    std::string list;
+    if (!get(playlist, list, kMaxText)) return false;
     std::vector<std::string> pieces;
     double seconds = 0.0;
-    at = 0;
+    std::size_t at = 0;
+    const auto next_line = [&](const std::string& text) {
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      std::string line = text.substr(at, end - at);
+      at = end + 1;
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      return line;
+    };
     while (at < list.size() && seconds < kTrailerSeconds) {
       const std::string line = next_line(list);
       if (line.starts_with("#EXT-X-MAP:")) {
-        const std::size_t from = line.find("URI=\"");
-        if (from != std::string::npos) {
-          pieces.push_back(line.substr(from + 5, line.find('"', from + 5) - from - 5));
-        }
+        if (std::string head = quoted(line, "URI=\""); !head.empty()) pieces.push_back(std::move(head));
       } else if (line.starts_with("#EXTINF:")) {
         seconds += std::atof(line.c_str() + 8);
       } else if (!line.empty() && line[0] != '#') {
@@ -467,11 +493,11 @@ struct ArtService::Impl {
     bool ok = !pieces.empty();
     std::string bytes;
     for (std::size_t i = 0; ok && i < pieces.size(); ++i) {
-      ok = !pieces[i].starts_with("http") && get(base_of(master) + pieces[i], bytes, kMaxImage) &&
+      ok = !pieces[i].starts_with("http") && get(base_of(playlist) + pieces[i], bytes, kMaxImage) &&
            std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
       total += bytes.size();
       if (total > kMaxVideo) break;
-      percent = static_cast<int>((i + 1) * 100 / pieces.size());
+      percent = from + static_cast<int>((i + 1) * static_cast<std::size_t>(to - from) / pieces.size());
     }
     ok = std::fclose(file) == 0 && ok;
     if (ok) {

@@ -1,11 +1,12 @@
 name=Sunset
 name_ru=Закат
 author=rainhoop
-top=#1c0a2e
-bottom=#d4572f
-wave=#ffb27a
-waves=hills
+top=#1a0830
+bottom=#e2602a
+wave=#ffd3a1
+waves=ribbon
 speed=80
+brightness=110
 sparks=1
 panels=glass
-status=plain
+status=frame

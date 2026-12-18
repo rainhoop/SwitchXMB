@@ -2,8 +2,10 @@
 // Runs in an empty directory that has a `sdmc:` folder.
 
 #include "launcher/library.hpp"
+#include "launcher/p3t.hpp"
 #include "launcher/settings.hpp"
 #include "launcher/theme.hpp"
+#include "sample_p3t.hpp"
 
 #include <cmath>
 #include "paths.hpp"
@@ -103,6 +105,46 @@ int main() {
   const Theme bad = load_theme(folder, true);
   check(!bad.has_colors && bad.waves == -1 && bad.speed == 200, "a damaged theme is harmless");
   check(load_theme("sdmc:/nowhere", true).path.empty(), "a missing theme is no theme");
+
+  {
+    const std::string jpeg = ::read("sdmc:/art/0.jpg");
+    const sample::Bytes whole = sample::theme({jpeg.begin(), jpeg.end()});
+    const auto store = [](const std::string& path, const sample::Bytes& bytes) {
+      write(path, std::string(bytes.begin(), bytes.end()));
+    };
+    const std::string at = std::string(kThemeDir) + "/Sample";
+    store(at + ".p3t", whole);
+    check(new_p3t_files(), "a PS3 theme is noticed");
+    check(import_new_p3t().added == 1 && !new_p3t_files(), "a PS3 theme is unpacked once");
+    const Theme ps3 = load_theme(at, true);
+    check(ps3.name == "Образец" && ps3.author == "Tester" && ps3.ps3, "PS3 theme: names");
+    check(ps3.color_icons && ps3.waves == 4 && ps3.sparks == 0, "PS3 theme: look");
+    check(ps3.has_colors && std::abs(ps3.bottom[2] - 0.75f * 0.9f) < 0.02f, "PS3 theme: colours of the preview");
+    check(::read(at + "/background.jpg") == jpeg, "PS3 theme: picture");
+    check(::read(at + "/icons/categories/icon_category_game.png").starts_with("\x89PNG"), "PS3 theme: icons");
+    check(::read(at + "/preview.png").starts_with("\x89PNG"), "PS3 theme: preview");
+    const std::string click = ::read(at + "/sounds/up.wav");
+    check(click.starts_with("RIFF") && click.size() == 44 + 64 * 28 * 4, "PS3 theme: sounds");
+    store("sdmc:/moving.p3t", sample::theme({}));
+    check(import_p3t("sdmc:/moving.p3t", std::string(kThemeDir) + "/Moving").empty(), "a moving theme opens");
+    const Theme moving = load_theme(std::string(kThemeDir) + "/Moving", false);
+    check(moving.name == "Sample" && moving.picture.empty() && moving.waves == 0,
+          "a moving theme gets the wave instead of its scene");
+    store("sdmc:/bad.p3t", {'n', 'o'});
+    check(!import_p3t("sdmc:/bad.p3t", std::string(kThemeDir) + "/Bad").empty(), "another file is refused");
+    // Damaged files may fail, but must not crash or hang.
+    std::uint32_t seed = 1;
+    const auto next = [&] { return seed = seed * 1664525u + 1013904223u, seed >> 8; };
+    const sample::Bytes small = sample::theme({});
+    for (int round = 0; round < 400; ++round) {
+      sample::Bytes hurt = small;
+      for (int i = 0; i < 12; ++i) hurt[next() % (i < 8 ? 1400 : hurt.size())] = static_cast<std::uint8_t>(next());
+      if (round % 4 == 0) hurt.resize(next() % hurt.size());
+      store("sdmc:/hurt.p3t", hurt);
+      import_p3t("sdmc:/hurt.p3t", std::string(kThemeDir) + "/Hurt");
+    }
+    check(true, "400 damaged PS3 themes are survived");
+  }
 
   Library library;
   library.load();

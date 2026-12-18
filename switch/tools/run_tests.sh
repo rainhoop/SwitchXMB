@@ -49,12 +49,16 @@ fi
 "$ROOT/switch/tests/setup_sandbox.sh" "$SANDBOX"
 (cd "$SANDBOX" && "$BUILD/launcher_tests") >"$BUILD/logs/unit.log" 2>&1
 count "$BUILD/logs/unit.log" $? "launcher_tests"
+cp "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Sample.p3t" "$BUILD/sample.p3t"  # for the themes run
 rm -rf "$BUILD/content-fixture"
 "$BUILD/maxmb_content_tests" "$BUILD/content-fixture" >"$BUILD/logs/content.log" 2>&1
 count "$BUILD/logs/content.log" $? "maxmb_content_tests"
 
 ffmpeg -y -v error -f lavfi -i testsrc2=size=854x480:rate=30:duration=1 -pix_fmt yuv420p \
-  -c:v libx264 -movflags frag_keyframe+empty_moov "$BUILD/loop.mp4"
+  -c:v libx264 -an -movflags frag_keyframe+empty_moov "$BUILD/loop.mp4"
+# The sound sits in a file of its own, as Steam trailers have it.
+ffmpeg -y -v error -f lavfi -i sine=frequency=440:duration=1 -c:a aac \
+  -movflags frag_keyframe+empty_moov "$BUILD/loop.m4a"
 "$BUILD/video_tests" "$BUILD/loop.mp4" >"$BUILD/logs/video.log" 2>&1
 count "$BUILD/logs/video.log" $? "video_tests"
 
@@ -64,6 +68,10 @@ run() {
   shift 4
   "$ROOT/switch/tests/setup_sandbox.sh" "$SANDBOX"
   [ -n "${CONFIG:-}" ] && printf "$CONFIG" >"$SANDBOX/sdmc:/switch/SwitchXMB/config.txt"
+  if [ -n "${PS3_THEME:-}" ]; then
+    mkdir -p "$SANDBOX/sdmc:/switch/SwitchXMB/themes"
+    cp "$BUILD/sample.p3t" "$SANDBOX/sdmc:/switch/SwitchXMB/themes/"
+  fi
   mkdir -p "$SHOTS/$height"
   (cd "$SANDBOX" && xvfb-run -a -s "-screen 0 1920x1080x24" "$BUILD/launcher_headless" \
     --width "$width" --height "$height" --out "$SHOTS/$height" \
@@ -77,7 +85,7 @@ run games-720 games 1280 720
 XMB_WITH_MEDIA=1 run media-720 media 1280 720
 CONFIG='startup_mode=2\n' run startup-720 startup 1280 720
 run settings-720 settings 1280 720
-run themes-720 themes 1280 720
+PS3_THEME=1 run themes-720 themes 1280 720
 run console-720 console 1280 720
 XMB_WITH_MEDIA=1 run artwork-720 artwork 1280 720
 run empty-720 empty 1280 720 --titles 0 --applet 1

@@ -172,6 +172,9 @@ class FakeConsole final : public xmb::Platform {
   }
   void music_stop() override { playing_ = false; }
   bool music_playing() override { return playing_; }
+  void set_mixer(std::function<void(std::int16_t*, std::size_t)> mixer) override {
+    calls += mixer ? "mixer on;" : "mixer off;";
+  }
   void art_key(const std::string&) override {}
   void art_search(xmb::ArtKind kind, const std::string& name) override {
     calls += "search " + std::to_string(static_cast<int>(kind)) + " " + name + ";";

@@ -9,7 +9,7 @@ expect settings/theme:themes
 press down 2
 press a
 wait 0.4
-expect panel=Шёлк
+expect panel=Лента
 press down
 wait 0.8
 shot wave_ribbon
@@ -18,7 +18,7 @@ wait 0.8
 shot wave_threads
 press down
 wait 0.8
-shot wave_hills
+shot wave_aurora
 press down
 wait 0.8
 shot wave_none

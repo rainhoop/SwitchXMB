@@ -10,7 +10,7 @@ struct Settings {
   // Theme
   int language = 0;        // 0 system, 1 Russian, 2 English
   int color = -1;          // -1 follows the month, 0..17 fixed, 100 from the theme
-  int waves = 0;           // 0 silk, 1 ribbon, 2 threads, 3 hills, 4 none
+  int waves = 0;           // 0 ribbon, 1 silk, 2 threads, 3 aurora, 4 none
   int waves_over = 1;      // waves in front of pictures
   int picture = 0;         // 1 = picture under the waves, see `wallpaper`
   int panels = 0;          // 0 frosted glass, 1 classic
@@ -37,7 +37,8 @@ struct Settings {
   int sort = 0;            // 0 recent, 1 name, 2 play time, 3 publisher
   int game_view = 1;       // "All games": 0 list, 1 grid, 2 cover flow
   int game_art = 1;
-  int game_video = 1;
+  int game_video = 1;      // 0 off, 1 in place of the cover, 2 behind the menu
+  int video_sound = 2;     // 0..3
   int big_cover = 1;       // large cover of the focused game on the right
   int auto_art = 1;        // 0 never, 1 SteamGridDB, 2 all sources
   // Optional columns

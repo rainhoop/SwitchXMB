@@ -71,7 +71,7 @@ std::vector<std::string> folders_in(const std::string& root) {
   return out;
 }
 
-constexpr std::initializer_list<const char*> kWaves{"silk", "ribbon", "threads", "hills", "none"};
+constexpr std::initializer_list<const char*> kWaves{"ribbon", "silk", "threads", "aurora", "none"};
 constexpr std::initializer_list<const char*> kPanels{"glass", "classic"};
 constexpr std::initializer_list<const char*> kStatus{"frame", "plain", "strip"};
 
@@ -145,11 +145,14 @@ Theme load_theme(const std::string& folder, bool russian) {
     if (key == "sparks") theme.sparks = value == "1" ? 1 : 0;
     if (key == "panels") theme.panels = one_of(value, kPanels);
     if (key == "status") theme.status = one_of(value, kStatus);
+    if (key == "icons") theme.color_icons = value == "color";
+    if (key == "source") theme.ps3 = value == "ps3";
   }
   theme.has_colors = top && bottom;
   for (const char* name : {"/background.png", "/background.jpg", "/background.jpeg"}) {
     if (theme.picture.empty() && is_file(folder + name)) theme.picture = folder + name;
   }
+  theme.preview = is_file(folder + "/preview.png") ? folder + "/preview.png" : theme.picture;
   theme.icons = is_folder(folder + "/icons");
   theme.sounds = is_folder(folder + "/sounds");
   return theme;

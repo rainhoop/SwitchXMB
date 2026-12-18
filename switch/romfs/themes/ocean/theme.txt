@@ -1,11 +1,12 @@
 name=Ocean
 name_ru=Океан
 author=rainhoop
-top=#020c1e
-bottom=#0d4f86
-wave=#7fd0ff
-waves=hills
+top=#020a24
+bottom=#0b5fb0
+wave=#a4e2ff
+waves=ribbon
 speed=90
+brightness=115
 sparks=1
 panels=glass
 status=frame
