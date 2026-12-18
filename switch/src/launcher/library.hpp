@@ -44,5 +44,6 @@ class Library {
 
 // Natural, case-blind order for Latin and Cyrillic ("Игра 2" < "игра 10").
 [[nodiscard]] int compare_names(const std::string& a, const std::string& b);
+[[nodiscard]] bool name_contains(const std::string& text, const std::string& part);  // case-blind
 
 }  // namespace xmb

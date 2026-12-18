@@ -129,7 +129,7 @@ class SwitchPlatform final : public Platform {
     }
     for (const char* folder :
          {"sdmc:/switch", kDataDir, XMB_DATA_DIR "/cache", kIconCacheDir, kNroCacheDir,
-          kUserCacheDir, kArtCacheDir, kTitleDir, kMusicDir, kContentDir, kThemeDir}) {
+          kUserCacheDir, kArtCacheDir, kTitleDir, kMusicDir, kPlaylistDir, kContentDir, kThemeDir}) {
       mkdir(folder, 0777);
     }
     open_audio();
@@ -149,6 +149,7 @@ class SwitchPlatform final : public Platform {
     }
     if (audio_) Mix_CloseAudio();
     Mix_Quit();
+    if (album_) fsdevUnmountDevice("album");
     if (audctl_) audctlExit();
     if (lbl_) lblExit();
     if (setsys_) setsysExit();
@@ -167,6 +168,24 @@ class SwitchPlatform final : public Platform {
     const u32 others = static_cast<u32>(allowed) & ~(1U << main_core_);
     if (others == 0) return;
     svcSetThreadCoreMask(CUR_THREAD_HANDLE, __builtin_ctz(others), others);
+  }
+
+  // The album of the SD card is an ordinary folder. The one in the console's
+  // memory is mounted as "album:".
+  std::vector<std::string> album_folders() override {
+    std::vector<std::string> out{"sdmc:/Nintendo/Album"};
+    if (!album_) {
+      FsFileSystem files{};
+      const Result opened = fsOpenImageDirectoryFileSystem(&files, FsImageDirectoryId_Nand);
+      if (R_FAILED(opened)) {
+        log_line("[xmb] album of the console memory: 0x%x", opened);
+      } else {
+        album_ = fsdevMountDevice("album", files) >= 0;  // closes `files` itself
+        if (!album_) log_line("[xmb] album of the console memory: cannot mount");
+      }
+    }
+    if (album_) out.push_back("album:");
+    return out;
   }
 
   // ---------------------------------------------------------------- lists
@@ -658,6 +677,8 @@ class SwitchPlatform final : public Platform {
     }, this);
   }
 
+  void keep_awake(bool on) override { (void)report("media playback state", appletSetMediaPlaybackState(on)); }
+
   // -------------------------------------------------------------- artwork
   void art_key(const std::string& key) override { art_.set_key(key); }
   void art_search(ArtKind kind, const std::string& name) override {
@@ -915,6 +936,7 @@ class SwitchPlatform final : public Platform {
   std::string music_path_;
   int ui_volume_ = 74;
   int music_volume_ = 74;
+  bool album_ = false;
   std::string sound_folder_;
   ArtService art_;
 };

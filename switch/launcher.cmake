@@ -1,7 +1,7 @@
 # Sources shared by the .nro and the Linux test harness.
 set(XMB_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 set(XMB_SRC "${XMB_ROOT}/src")
-set(XMB_VERSION "1.4.0")
+set(XMB_VERSION "1.5.0")
 
 # Every shader is compiled into the binary as a string constant.
 foreach(shader
@@ -24,6 +24,8 @@ set(XMB_SOURCES
   "${XMB_SRC}/launcher/settings.cpp"
   "${XMB_SRC}/launcher/theme.cpp"
   "${XMB_SRC}/launcher/p3t.cpp"
+  "${XMB_SRC}/launcher/audio.cpp"
+  "${XMB_SRC}/launcher/music.cpp"
   "${XMB_SRC}/launcher/video.cpp"
   "${XMB_SRC}/maxmb/content.cpp"
   "${XMB_SRC}/log.cpp"

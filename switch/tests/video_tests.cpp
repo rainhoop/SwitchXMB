@@ -1,6 +1,7 @@
 // Plays a short film in real time and checks that it loops: video_tests FILE
 #include "launcher/video.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <algorithm>
@@ -17,7 +18,7 @@ int main(int argc, char** argv) {
   };
   xmb::VideoPlayer player;
   xmb::VideoPlayer::Frame frame;
-  bool prepared = false;
+  std::atomic<bool> prepared{false};
   player.play(argv[1], [&] { prepared = true; });
   int frames = 0;
   double loudest = 0.0;
@@ -39,6 +40,37 @@ int main(int argc, char** argv) {
   check(frames > 45 && frames < 90, "film runs at its own speed and starts over");
   player.stop();
   check(player.path().empty(), "film stops");
+
+  // Watched by the user: once, with pause and jumps.
+  const auto watch = [&](double seconds) {
+    for (int i = 0; i < static_cast<int>(seconds / 0.01); ++i) {
+      player.take(frame);
+      player.mix(sound.data(), 480);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  };
+  player.play(argv[1], {}, false);
+  watch(0.35);
+  player.pause(true);
+  watch(0.1);
+  const double at = player.position();
+  watch(0.3);
+  check(at > 0.05 && at < 0.5 && player.position() == at && std::abs(player.duration() - 1.0) < 0.1, "film pauses");
+  player.seek(0.7);
+  watch(0.2);
+  check(player.paused() && std::abs(player.position() - 0.7) < 0.05, "a paused film shows the place it was sent to");
+  player.pause(false);
+  watch(0.8);
+  check(player.ended() && player.position() > 0.9, "film ends when it is not looped");
+  player.seek(0.0);
+  watch(0.2);
+  check(!player.ended() && player.position() < 0.5, "film starts again after its end");
+  player.stop();
+  ImagePixels still;
+  check(xmb::video_still(argv[1], still) && still.width == 854 && still.rgba.size() == 854u * 480u * 4u,
+        "the first picture is taken for a tile");
+  check(!xmb::video_still("no-such-file.mp4", still), "no tile without a film");
+
   player.play("no-such-file.mp4", {});
   for (int i = 0; i < 100 && !player.failed(); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));

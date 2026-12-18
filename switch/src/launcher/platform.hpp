@@ -116,6 +116,8 @@ class Platform {
   virtual std::vector<TitleInfo> load_titles(const std::string& user) = 0;
   virtual std::vector<UserInfo> load_users() = 0;
   virtual std::vector<HomebrewInfo> load_homebrew() = 0;
+  // Folders that hold YYYY/MM/DD with the screenshots and videos.
+  virtual std::vector<std::string> album_folders() = 0;
 
   // Main-thread calls. They return "" on success or an error code to show.
   virtual std::string launch_title(std::uint64_t id) = 0;
@@ -148,6 +150,9 @@ class Platform {
   // `mixer` adds 48 kHz stereo sound to what is already playing. It runs on
   // the audio thread; once this call returns, the previous one is not running.
   virtual void set_mixer(std::function<void(std::int16_t*, std::size_t)> mixer) = 0;
+
+  // No dimming and no sleep while something is watched or listened to.
+  virtual void keep_awake(bool on) = 0;
 
   // Artwork from the internet, see artwork.hpp.
   virtual void art_key(const std::string& key) = 0;

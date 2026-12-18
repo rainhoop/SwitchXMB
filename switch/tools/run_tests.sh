@@ -47,6 +47,7 @@ if ! { cmake -S "$ROOT/switch/tests" -B "$BUILD" -G Ninja && cmake --build "$BUI
 fi
 
 "$ROOT/switch/tests/setup_sandbox.sh" "$SANDBOX"
+rm "$SANDBOX/sdmc:/switch/SwitchXMB/config.txt"  # a fresh start
 (cd "$SANDBOX" && "$BUILD/launcher_tests") >"$BUILD/logs/unit.log" 2>&1
 count "$BUILD/logs/unit.log" $? "launcher_tests"
 cp "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Sample.p3t" "$BUILD/sample.p3t"  # for the themes run
@@ -62,6 +63,10 @@ ffmpeg -y -v error -f lavfi -i sine=frequency=440:duration=1 -c:a aac \
   -movflags frag_keyframe+empty_moov "$BUILD/loop.m4a"
 "$BUILD/video_tests" "$BUILD/loop.mp4" >"$BUILD/logs/video.log" 2>&1
 count "$BUILD/logs/video.log" $? "video_tests"
+
+XMB_WITH_MEDIA=1 "$ROOT/switch/tests/setup_sandbox.sh" "$SANDBOX"
+(cd "$SANDBOX" && "$BUILD/music_tests") >"$BUILD/logs/music.log" 2>&1
+count "$BUILD/logs/music.log" $? "music_tests"
 
 # run NAME SCRIPT WIDTH HEIGHT [harness arguments]
 run() {
@@ -85,7 +90,8 @@ run tour-720 tour 1280 720
 run tour-1080 tour 1920 1080
 run games-720 games 1280 720
 XMB_WITH_MEDIA=1 run media-720 media 1280 720
-CONFIG='startup_mode=2\n' run startup-720 startup 1280 720
+XMB_WITH_MEDIA=1 run player-720 player 1280 720
+CONFIG='startup_mode=2\nphoto_tab=0\nmusic_tab=0\n' run startup-720 startup 1280 720
 run settings-720 settings 1280 720
 PS3_THEME=1 run themes-720 themes 1280 720
 run console-720 console 1280 720

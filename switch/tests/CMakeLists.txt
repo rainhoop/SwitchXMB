@@ -64,3 +64,10 @@ target_compile_options(video_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(video_tests PRIVATE XMB_HEADLESS=1)
 target_include_directories(video_tests PRIVATE "${XMB_SRC}")
 target_link_libraries(video_tests PRIVATE PkgConfig::FFMPEG Threads::Threads)
+
+add_executable(music_tests music_tests.cpp "${XMB_SRC}/launcher/audio.cpp" "${XMB_SRC}/launcher/music.cpp"
+  "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/log.cpp")
+target_compile_options(music_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(music_tests PRIVATE XMB_HEADLESS=1)
+target_include_directories(music_tests PRIVATE "${XMB_SRC}")
+target_link_libraries(music_tests PRIVATE PkgConfig::FFMPEG Threads::Threads)

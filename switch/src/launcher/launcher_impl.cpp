@@ -1,6 +1,8 @@
 module;
 
+#include "launcher/audio.hpp"
 #include "launcher/library.hpp"
+#include "launcher/music.hpp"
 #include "launcher/platform.hpp"
 #include "launcher/settings.hpp"
 #include "launcher/p3t.hpp"
@@ -27,12 +29,15 @@ module;
 #include <map>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -106,6 +111,8 @@ struct Icon {
   std::optional<std::array<Rgb, 2>> colors = std::nullopt;  // tile without a picture
   std::vector<std::string> samples = {};  // icons shown on the tile (icon sets)
   bool white = false;                     // the samples are plain glyphs to be shaded
+  const char* blank = "categories/icon_category_game";  // stands in for a missing picture
+  bool film = false;                      // a video: marked with a triangle
 };
 
 struct Option {
@@ -132,6 +139,8 @@ struct Item {
   std::uint64_t title_id = 0;
   bool star = false;
   bool setting = false;  // description wraps instead of being cut
+  bool live = false;     // the song that plays
+  std::string cover;     // large picture on the right, "" = none
 };
 
 enum class Mode { list, grid, cover };
@@ -172,14 +181,10 @@ struct Dialog {
   int selected = 0;
 };
 
-struct Track {
-  std::string path;
-  std::string title;
-};
-
 struct Photo {
   std::string path;
   std::string day;  // "2026-12-18"
+  bool video = false;
 };
 
 struct Section {
@@ -202,7 +207,9 @@ struct Inbox {
   std::optional<std::vector<TitleInfo>> titles;
   std::optional<std::vector<HomebrewInfo>> homebrew;
   std::optional<std::vector<Photo>> photos;
-  std::optional<std::vector<Track>> tracks;
+  std::optional<MusicIndex> music;
+  bool music_done = false;
+  std::optional<std::vector<Playlist>> playlists;
   std::optional<std::vector<Section>> sections;
   std::optional<std::unordered_map<std::uint64_t, std::string>> icons;
 };
@@ -266,41 +273,31 @@ std::vector<DirEntry> list_directory(const std::string& path) {
   return out;
 }
 
-// The console keeps screenshots as Nintendo/Album/YYYY/MM/DD/*.jpg.
-std::vector<Photo> scan_album() {
+// The console keeps screenshots and videos as YYYY/MM/DD/<time>-<game>.jpg or
+// .mp4, both on the SD card and in its own memory. Newest first.
+std::vector<Photo> scan_album(const std::vector<std::string>& roots) {
   std::vector<Photo> out;
-  const std::string root = "sdmc:/Nintendo/Album";
-  for (const DirEntry& year : list_directory(root)) {
-    if (!year.directory || year.name.size() != 4) continue;
-    for (const DirEntry& month : list_directory(root + "/" + year.name)) {
-      if (!month.directory) continue;
-      const std::string month_path = root + "/" + year.name + "/" + month.name;
-      for (const DirEntry& day : list_directory(month_path)) {
-        if (!day.directory) continue;
-        for (const DirEntry& file : list_directory(month_path + "/" + day.name)) {
-          if (file.directory || lower_extension(file.name) != ".jpg") continue;
-          out.push_back({month_path + "/" + day.name + "/" + file.name,
-                         year.name + "-" + month.name + "-" + day.name});
+  for (const std::string& root : roots) {
+    for (const DirEntry& year : list_directory(root.ends_with(':') ? root + "/" : root)) {
+      if (!year.directory || year.name.size() != 4) continue;
+      for (const DirEntry& month : list_directory(root + "/" + year.name)) {
+        if (!month.directory) continue;
+        const std::string month_path = root + "/" + year.name + "/" + month.name;
+        for (const DirEntry& day : list_directory(month_path)) {
+          if (!day.directory) continue;
+          for (const DirEntry& file : list_directory(month_path + "/" + day.name)) {
+            const std::string ext = lower_extension(file.name);
+            if (file.directory || (ext != ".jpg" && ext != ".mp4")) continue;
+            out.push_back({month_path + "/" + day.name + "/" + file.name,
+                           year.name + "-" + month.name + "-" + day.name, ext == ".mp4"});
+          }
         }
       }
     }
   }
-  std::reverse(out.begin(), out.end());  // newest first
+  const auto name = [](const Photo& one) { return std::string_view(one.path).substr(one.path.rfind('/') + 1); };
+  std::stable_sort(out.begin(), out.end(), [&](const Photo& a, const Photo& b) { return name(a) > name(b); });
   return out;
-}
-
-void scan_tracks(const std::string& folder, int depth, std::vector<Track>& out) {
-  for (const DirEntry& entry : list_directory(folder)) {
-    const std::string path = folder + "/" + entry.name;
-    if (entry.directory) {
-      if (depth > 0) scan_tracks(path, depth - 1, out);
-      continue;
-    }
-    const std::string ext = lower_extension(entry.name);
-    if (ext == ".mp3" || ext == ".ogg" || ext == ".flac" || ext == ".wav") {
-      out.push_back({path, entry.name.substr(0, entry.name.size() - ext.size())});
-    }
-  }
 }
 
 std::vector<Section> scan_sections() {
@@ -416,7 +413,14 @@ struct Launcher::Impl {
   std::vector<TitleInfo> titles;
   std::vector<HomebrewInfo> homebrew;
   std::vector<Photo> photos;
-  std::vector<Track> tracks;
+  MusicIndex music;
+  std::unordered_map<std::string, int> song_at;  // path -> place in music.songs
+  std::vector<Playlist> playlists;
+  std::unordered_set<std::string> favourites;    // paths
+  bool music_started = false;
+  bool music_ready = false;
+  std::thread music_loader;
+  std::atomic<bool> music_halt{false};
   std::vector<Section> sections;
   std::unordered_map<std::uint64_t, std::string> own_icons;
   bool titles_ready = false;
@@ -450,8 +454,32 @@ struct Launcher::Impl {
   int viewer_index = 0;
   bool viewer_open = false;
   float viewer_t = 0.0f;
+  float viewer_idle = 0.0f;   // seconds since the last button
+  int viewer_named = -1;      // the shot the two labels belong to
+  std::string viewer_title;
+  std::string viewer_place;
 
-  std::string playing;  // current track path
+  // The music player
+  AudioPlayer audio;
+  std::string playing;        // path of the current song, "" = the player is off
+  std::vector<Song> queue;
+  std::vector<int> order;     // how the queue is played
+  int order_at = 0;
+  bool paused = false;
+  bool held = false;          // silent while a film is watched
+  bool kept_awake = false;
+  int failures = 0;           // songs in a row that did not open
+  bool player_open = false;
+  float player_t = 0.0f;
+  Song player_song;           // stays while the screen fades out
+  Icon player_blank;
+  std::string player_line;
+  std::string player_album;
+  std::string player_place;
+  std::string player_next;
+  std::string music_query;
+  std::mt19937 dice{std::random_device{}()};
+
   std::string notice;
   float notice_time = 0.0f;
 
@@ -688,13 +716,25 @@ struct Launcher::Impl {
       post(inbox.titles, platform.load_titles(user));
       post(inbox.homebrew, platform.load_homebrew());
       post(inbox.sections, scan_sections());
-      post(inbox.photos, scan_album());
-      std::vector<Track> found;
-      scan_tracks(kMusicDir, 2, found);
-      scan_tracks("sdmc:/music", 3, found);
-      post(inbox.tracks, std::move(found));
+      post(inbox.photos, scan_album(platform.album_folders()));
       const std::lock_guard lock(loader_mutex);
       loader_running = false;
+    });
+  }
+
+  // Reading the tags of a large collection for the first time takes a while,
+  // so it does not hold up the games.
+  void start_music() {
+    if (music_started || settings.show_music == 0) return;
+    music_started = true;
+    music_loader = std::thread([this] {
+      platform.prepare_worker();
+      const std::vector<std::string> folders{kMusicDir, "sdmc:/music"};
+      post(inbox.playlists, load_playlists(folders));
+      MusicIndex all = scan_music(folders, music_halt, [this](MusicIndex part) { post(inbox.music, std::move(part)); });
+      const std::lock_guard lock(inbox.mutex);
+      inbox.music = std::move(all);
+      inbox.music_done = true;
     });
   }
 
@@ -727,7 +767,12 @@ struct Launcher::Impl {
       if (take(inbox.titles, titles)) titles_ready = true;
       if (take(inbox.homebrew, homebrew)) homebrew_ready = true;
       take(inbox.photos, photos);
-      take(inbox.tracks, tracks);
+      if (take(inbox.playlists, playlists)) find_favourites();
+      if (take(inbox.music, music)) {
+        music_ready = inbox.music_done;
+        song_at.clear();
+        for (std::size_t i = 0; i < music.songs.size(); ++i) song_at[music.songs[i].path] = static_cast<int>(i);
+      }
       take(inbox.sections, sections);
       std::swap(scan, inbox.scan);
     }
@@ -948,6 +993,7 @@ struct Launcher::Impl {
     if (theme.path != settings.theme) load_current_theme();
     if (before != russian) themes_known = false;
     load_icons();
+    start_music();
     platform.set_volumes(settings.ui_volume, settings.music_volume);
     focus_done = false;  // artwork or game music may have been switched
     if (settings.game_art == 0) art_path.clear();
@@ -1247,12 +1293,14 @@ struct Launcher::Impl {
     add("settings", S("Настройки", "Settings"), sys("categories/icon_category_settings"),
         settings_items());
     if (settings.show_photo != 0) {
-      add("photo", S("Фото", "Photo"), sys("categories/icon_category_photo"), photo_items());
+      add("photo", S("Фото и видео", "Photos & videos"), sys("categories/icon_category_photo"), photo_items());
     }
     if (settings.show_music != 0) {
       add("music", S("Музыка", "Music"), sys("categories/icon_category_music"), music_items(),
-          S("Положите музыку в папку /music или /switch/SwitchXMB/music на SD-карте",
-            "Put music into /music or /switch/SwitchXMB/music on the SD card"));
+          music_started && !music_ready
+              ? S("Чтение музыки…", "Reading the music…")
+              : S("Положите музыку в папку /music или /switch/SwitchXMB/music на SD-карте",
+                  "Put music into /music or /switch/SwitchXMB/music on the SD card"));
     }
     add("game", S("Игра", "Game"), sys("categories/icon_category_game"), game_items(),
         titles_ready ? S("Установленных игр нет", "No games installed")
@@ -1766,6 +1814,7 @@ struct Launcher::Impl {
       add(std::string(kWallpaperDir) + "/" + entry.name, entry.name, "/switch/SwitchXMB/wallpapers");
     }
     for (std::size_t i = 0; i < std::min<std::size_t>(photos.size(), 60); ++i) {
+      if (photos[i].video) continue;
       add(photos[i].path, photo_title(photos[i].path), S("Альбом", "Album"));
     }
     return out;
@@ -2068,13 +2117,13 @@ struct Launcher::Impl {
                          {{0, S("Выключена", "Off")},
                           {1, S("Короткая", "Short")},
                           {2, S("Полная, как на PS3", "Full, like on PS3")}}));
-    out.push_back(toggle("photo", S("Раздел «Фото»", "Photo category"),
-                         S("Снимки экрана из альбома на SD-карте.",
-                           "Screenshots from the album on the SD card."),
+    out.push_back(toggle("photo", S("Раздел «Фото и видео»", "Photos & videos category"),
+                         S("Снимки экрана и видео из альбома консоли.",
+                           "Screenshots and videos from the console's album."),
                          dot, &Settings::show_photo));
     out.push_back(toggle("music", S("Раздел «Музыка»", "Music category"),
-                         S("Файлы из /music и /switch/SwitchXMB/music.",
-                           "Files from /music and /switch/SwitchXMB/music."),
+                         S("Плеер: песни из /music и /switch/SwitchXMB/music.",
+                           "Player for the songs in /music and /switch/SwitchXMB/music."),
                          dot, &Settings::show_music));
     return out;
   }
@@ -2266,6 +2315,7 @@ struct Launcher::Impl {
     }
     if (kind == ArtKind::background) {
       for (std::size_t i = 0; i < std::min<std::size_t>(photos.size(), 15); ++i) {
+        if (photos[i].video) continue;
         local(photos[i].path, photo_title(photos[i].path), S("Альбом", "Album"));
       }
     }
@@ -2606,17 +2656,21 @@ struct Launcher::Impl {
     return name;
   }
 
+  static Icon photo_icon(const Photo& photo) {
+    Icon icon{photo.path, false, true, 16.0f / 9.0f};
+    icon.blank = photo.video ? "ps3/movies" : "ps3/images";
+    icon.film = photo.video;
+    return icon;
+  }
+
   Item photo_item(const std::vector<Photo>& list, int index) {
     Item item;
     const Photo& photo = list[static_cast<std::size_t>(index)];
     item.key = photo.path;
     item.title = photo_title(photo.path);
-    item.icon = {photo.path, false, true, 16.0f / 9.0f};
-    item.act = [this, list, index] {
-      viewer = list;
-      viewer_index = index;
-      viewer_open = true;
-    };
+    item.icon = photo_icon(photo);
+    item.act = [this, list, index] { open_viewer(list, index); };
+    if (photo.video) return item;
     item.options = [this, path = photo.path] {
       Options rows;
       rows.push_back({S("Поставить на фон меню", "Use as menu background"),
@@ -2626,29 +2680,752 @@ struct Launcher::Impl {
     return item;
   }
 
+  // A grid of shots, opened from a row of the album.
+  Item shots_row(const std::string& key, std::string title, const std::vector<Photo>& list) {
+    Item item;
+    item.key = key;
+    item.title = std::move(title);
+    const auto films = std::count_if(list.begin(), list.end(), [](const Photo& one) { return one.video; });
+    const auto shots = static_cast<std::ptrdiff_t>(list.size()) - films;
+    if (shots > 0) item.sub = S("Снимков: ", "Pictures: ") + std::to_string(shots);
+    if (films > 0) {
+      item.sub += (shots > 0 ? "  ·  " : "") + S("Видео: ", "Videos: ") + std::to_string(films);
+    }
+    item.icon = photo_icon(list.front());
+    item.open = [this, list, key] {
+      Level level;
+      level.id = key;
+      level.mode = Mode::grid;
+      level.cell_aspect = 16.0f / 9.0f;
+      for (std::size_t i = 0; i < list.size(); ++i) {
+        level.items.push_back(photo_item(list, static_cast<int>(i)));
+      }
+      return level;
+    };
+    return item;
+  }
+
   std::vector<Item> photo_items() {
     std::vector<Item> out;
-    out.push_back(action("album", S("Альбом", "Album"),
-                         S("Системный альбом: снимки экрана и видео.",
-                           "The console's album: screenshots and videos."),
+    out.push_back(action("album", S("Системный альбом", "System album"),
+                         S("Альбом консоли: отправка на телефон, обрезка видео, удаление.",
+                           "The console's album: send to a phone, trim videos, delete."),
                          sys("ps3/images"), [this] { run_action(SystemAction::album); }));
     std::map<std::string, std::vector<Photo>, std::greater<>> days;
-    for (const Photo& photo : photos) days[photo.day].push_back(photo);
+    std::vector<Photo> films;
+    for (const Photo& photo : photos) {
+      days[photo.day].push_back(photo);
+      if (photo.video) films.push_back(photo);
+    }
+    if (!films.empty() && days.size() > 1) out.push_back(shots_row("videos", S("Все видео", "All videos"), films));
     for (const auto& [day, list] : days) {
-      Item item;
-      item.key = "day:" + day;
-      item.title = day.substr(8) + "." + day.substr(5, 2) + "." + day.substr(0, 4);
-      item.sub = S("Снимков: ", "Pictures: ") + std::to_string(list.size());
-      item.icon = {list.front().path, false, true, 16.0f / 9.0f};
-      item.open = [this, list = list, day = day] {
-        Level level;
-        level.id = "day:" + day;
-        level.mode = Mode::grid;
-        level.cell_aspect = 16.0f / 9.0f;
-        for (std::size_t i = 0; i < list.size(); ++i) {
-          level.items.push_back(photo_item(list, static_cast<int>(i)));
+      out.push_back(shots_row("day:" + day, day.substr(8) + "." + day.substr(5, 2) + "." + day.substr(0, 4), list));
+    }
+    return out;
+  }
+
+  // ---- photos and videos over the whole screen
+  bool watching() const {
+    return viewer_open && viewer[static_cast<std::size_t>(viewer_index)].video;
+  }
+  // The grid keeps small copies under the plain path.
+  static std::string full_size(const std::string& path) { return path + std::string(TextureStore::kFull); }
+
+  void open_viewer(std::vector<Photo> list, int index) {
+    if (list.empty()) return;
+    viewer = std::move(list);
+    viewer_index = index;
+    viewer_open = true;
+    viewer_idle = 0.0f;
+  }
+
+  void close_viewer() {
+    const std::string& path = viewer[static_cast<std::size_t>(viewer_index)].path;
+    Level& level = active();
+    const auto same = std::find_if(level.items.begin(), level.items.end(),
+                                   [&](const Item& item) { return item.key == path; });
+    if (same != level.items.end()) level.selected = static_cast<int>(same - level.items.begin());
+    video_path.clear();
+    viewer_open = false;
+    platform.play(Sound::cancel);
+  }
+
+  void pause_film() {
+    if (video.ended()) {
+      video.pause(false);
+      video.seek(0.0);
+    } else {
+      video.pause(!video.paused());
+    }
+    platform.play(Sound::ok);
+  }
+
+  // -------------------------------------------------------------- player
+  const Song* song_now() const {
+    return playing.empty() || order.empty()
+               ? nullptr
+               : &queue[static_cast<std::size_t>(order[static_cast<std::size_t>(order_at)])];
+  }
+
+  void start_song() {
+    const Song& song = queue[static_cast<std::size_t>(order[static_cast<std::size_t>(order_at)])];
+    playing = song.path;
+    paused = false;
+    player_song = song;
+    player_line = song.artist;
+    player_album = song.album;
+    if (!song.year.empty()) player_album += (player_album.empty() ? "" : "  ·  ") + song.year;
+    player_blank = cover_icon({}, song.album + song.artist);
+    update_places();
+    platform.music_stop();
+    audio.play(playing, [this] { platform.prepare_worker(); });
+    audio.pause(held);
+    refresh();
+  }
+
+  static std::string song_line(const Song& song) {
+    return song.artist.empty() ? song.title : song.title + " — " + song.artist;
+  }
+
+  // `first` is played first, -1 = any song.
+  void shuffle_order(int first) {
+    std::shuffle(order.begin(), order.end(), dice);
+    const auto found = std::find(order.begin(), order.end(), first);
+    if (found != order.end()) std::swap(*found, order.front());
+    order_at = 0;
+  }
+
+  void play_songs(std::vector<Song> songs, int start) {
+    if (songs.empty()) return;
+    queue = std::move(songs);
+    order.resize(queue.size());
+    std::iota(order.begin(), order.end(), 0);
+    order_at = std::clamp(start, 0, static_cast<int>(queue.size()) - 1);
+    if (settings.music_shuffle != 0) shuffle_order(order_at);
+    failures = 0;
+    start_song();
+  }
+  void shuffle_songs(std::vector<Song> songs) {
+    if (songs.empty()) return;
+    settings.music_shuffle = 1;
+    (void)save_settings(settings);
+    const int first = static_cast<int>(dice() % songs.size());
+    play_songs(std::move(songs), first);
+    player_open = true;
+  }
+
+  void set_shuffle(bool on) {
+    settings.music_shuffle = on ? 1 : 0;
+    (void)save_settings(settings);
+    if (order.empty()) return;
+    const int now = order[static_cast<std::size_t>(order_at)];
+    std::iota(order.begin(), order.end(), 0);
+    order_at = now;
+    if (on) shuffle_order(now);
+    update_places();
+  }
+  void set_repeat(int mode) {
+    settings.music_repeat = mode;
+    (void)save_settings(settings);
+    update_places();
+  }
+  // "3 / 12" and the next song, after the order changed.
+  void update_places() {
+    if (order.empty()) return;
+    player_place = std::to_string(order_at + 1) + " / " + std::to_string(order.size());
+    player_next.clear();
+    if (order.size() > 1 && (settings.music_repeat == 1 || order_at + 1 < static_cast<int>(order.size()))) {
+      const std::size_t next = static_cast<std::size_t>(order_at + 1) % order.size();
+      player_next = song_line(queue[static_cast<std::size_t>(order[next])]);
+    }
+  }
+
+  // After the current song, or at the end of the queue.
+  void enqueue(std::vector<Song> songs, bool next) {
+    if (songs.empty()) return;
+    if (playing.empty()) return play_songs(std::move(songs), 0);
+    std::size_t at = next ? static_cast<std::size_t>(order_at) + 1 : order.size();
+    const std::size_t count = songs.size();
+    for (Song& song : songs) {
+      order.insert(order.begin() + static_cast<std::ptrdiff_t>(at++), static_cast<int>(queue.size()));
+      queue.push_back(std::move(song));
+    }
+    update_places();
+    show_notice(S("Добавлено в очередь: ", "Added to the queue: ") + std::to_string(count));
+  }
+
+  // `asked`: by the user, not because the song is over.
+  void skip(int by, bool asked) {
+    if (order.empty()) return;
+    const int count = static_cast<int>(order.size());
+    if (asked || settings.music_repeat != 2) {
+      order_at += by;
+      if (order_at >= count && !asked && settings.music_repeat == 0) return stop_player();
+      order_at = (order_at + count) % count;
+    }
+    start_song();
+  }
+  void previous() { audio.position() > 3.0 ? audio.seek(0.0) : skip(-1, true); }
+
+  void toggle_pause() {
+    paused = !paused;
+    audio.pause(paused || held);
+  }
+
+  void stop_player() {
+    audio.stop();
+    playing.clear();
+    queue.clear();
+    order.clear();
+    order_at = 0;
+    paused = false;
+    player_open = false;
+    focus_done = false;  // the music of the focused game may play again
+    refresh();
+  }
+
+  void update_player(float dt) {
+    static constexpr std::array<float, 4> kLoud{0.0f, 0.27f, 0.58f, 1.0f};
+    audio.set_volume(kLoud[static_cast<std::size_t>(settings.music_volume)]);
+    const bool film = watching() || (cinema && settings.video_sound != 0);
+    if (film != held) {
+      held = film;
+      audio.pause(paused || held);
+    }
+    if (!playing.empty() && audio.failed()) {
+      show_notice(S("Не удалось открыть: ", "Cannot play: ") + player_song.title);
+      if (++failures >= static_cast<int>(order.size()) || settings.music_repeat == 2) {
+        stop_player();
+      } else {
+        skip(1, false);
+      }
+    } else if (!playing.empty() && audio.ended()) {
+      failures = 0;
+      skip(1, false);
+    }
+    approach(player_t, player_open ? 1.0f : 0.0f, dt, 11.0f);
+    const bool awake = (watching() && !video.paused() && !video.ended()) || cinema ||
+                       (player_open && !paused);
+    if (awake != kept_awake) {
+      kept_awake = awake;
+      platform.keep_awake(awake);
+    }
+  }
+
+  void press_player(Button button, int repeat) {
+    if (button == Button::left || button == Button::right) {
+      const double by = repeat > 12 ? 15.0 : 5.0;
+      audio.seek(audio.position() + (button == Button::right ? by : -by));
+      return;
+    }
+    if (repeat != 0) return;
+    switch (button) {
+      case Button::a: toggle_pause(); break;
+      case Button::b:
+        player_open = false;
+        platform.play(Sound::cancel);
+        break;
+      case Button::l: previous(); break;
+      case Button::r: skip(1, true); break;
+      case Button::y:
+        set_shuffle(settings.music_shuffle == 0);
+        show_notice(settings.music_shuffle != 0 ? S("Песни вперемешку", "Shuffle is on")
+                                                : S("Песни по порядку", "Shuffle is off"));
+        break;
+      case Button::minus:
+        set_repeat((settings.music_repeat + 1) % 3);
+        show_notice(S("Повтор: ", "Repeat: ") + repeat_name(settings.music_repeat));
+        break;
+      case Button::up: toggle_favourite(playing); break;
+      case Button::down: {
+        Panel panel;
+        panel.title = S("Очередь", "Queue");
+        panel.options = queue_options();
+        panel.selected = order_at;
+        open_panel(std::move(panel));
+        break;
+      }
+      case Button::x:
+      case Button::plus: {
+        Panel panel;
+        panel.title = player_song.title;
+        panel.options = player_options();
+        open_panel(std::move(panel));
+        break;
+      }
+      default: break;
+    }
+  }
+
+  // Where the controls of the player are, 1920x1080 units.
+  static constexpr float kPlayerX = 880.0f;
+  static constexpr float kPlayerEnd = 1780.0f;
+  static constexpr float kTimelineY = 560.0f;
+  static constexpr float kControlsY = 690.0f;
+  static constexpr std::array<float, 5> kControls{-320.0f, -165.0f, 0.0f, 165.0f, 320.0f};
+
+  void tap_player(float x, float y) {
+    if (std::abs(y - kTimelineY) < 45.0f && x > kPlayerX - 20.0f && x < kPlayerEnd + 20.0f) {
+      audio.seek(audio.duration() * clamp01((x - kPlayerX) / (kPlayerEnd - kPlayerX)));
+      return;
+    }
+    if (x < 150.0f && y > 900.0f) return press_player(Button::b, 0);
+    if (std::abs(y - kControlsY) > 75.0f) return;
+    static constexpr std::array kActions{Button::y, Button::l, Button::a, Button::r, Button::minus};
+    for (std::size_t i = 0; i < kControls.size(); ++i) {
+      if (std::abs(x - (kPlayerX + kPlayerEnd) * 0.5f - kControls[i]) < 75.0f) press_player(kActions[i], 0);
+    }
+  }
+
+  std::string repeat_name(int mode) const {
+    return mode == 0 ? S("выкл.", "off") : mode == 1 ? S("вся очередь", "whole queue") : S("одна песня", "one song");
+  }
+
+  Options queue_options() {
+    Options rows;
+    rows.reserve(order.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      Option row;
+      row.label = song_line(queue[static_cast<std::size_t>(order[i])]);
+      row.checked = static_cast<int>(i) == order_at;
+      row.act = [this, i] {
+        if (i >= order.size()) return;
+        order_at = static_cast<int>(i);
+        start_song();
+      };
+      rows.push_back(std::move(row));
+    }
+    return rows;
+  }
+
+  Options player_options() {
+    Options rows;
+    if (song_now() == nullptr) return rows;
+    rows.push_back({S("Очередь", "Queue"), {}, [this] { return queue_options(); }});
+    rows.push_back({S("Повтор", "Repeat"), {}, [this] {
+      Options modes;
+      for (int mode = 0; mode < 3; ++mode) {
+        Option row;
+        row.label = mode == 0   ? S("Выкл.", "Off")
+                    : mode == 1 ? S("Вся очередь", "Whole queue")
+                                : S("Одна песня", "One song");
+        row.checked = settings.music_repeat == mode;
+        row.act = [this, mode] { set_repeat(mode); };
+        modes.push_back(std::move(row));
+      }
+      return modes;
+    }});
+    Option shuffle{S("Вперемешку", "Shuffle"), [this] { set_shuffle(settings.music_shuffle == 0); }};
+    shuffle.checked = settings.music_shuffle != 0;
+    rows.push_back(std::move(shuffle));
+    for (Option& row : song_options(player_song, {}, false)) rows.push_back(std::move(row));
+    rows.push_back({S("Выключить музыку", "Stop the music"), [this] { stop_player(); }});
+    return rows;
+  }
+
+  // ---- playlists
+  static std::string favourites_file() { return playlist_file("Favourites"); }
+  std::string playlist_name(const Playlist& list) const {
+    return list.file == favourites_file() ? S("Избранное", "Favourites") : list.name;
+  }
+  Playlist* find_playlist(const std::string& file) {
+    const auto found = std::find_if(playlists.begin(), playlists.end(),
+                                    [&](const Playlist& list) { return list.file == file; });
+    return found != playlists.end() ? &*found : nullptr;
+  }
+  Playlist& make_playlist(const std::string& name) {
+    const std::string file = playlist_file(name);
+    if (Playlist* list = find_playlist(file)) return *list;
+    const auto own = std::find_if(playlists.begin(), playlists.end(), [&](const Playlist& list) {
+      return !list.own || compare_names(list.name, name) > 0;
+    });
+    return *playlists.insert(own, Playlist{file, name, {}, true});
+  }
+  void store_playlist(const Playlist& list) {
+    if (!save_playlist(list)) {
+      show_notice(S("Не удалось записать на SD-карту", "Could not write to the SD card"));
+    }
+    refresh();
+  }
+  void find_favourites() {
+    favourites.clear();
+    if (const Playlist* list = find_playlist(favourites_file())) {
+      favourites.insert(list->songs.begin(), list->songs.end());
+    }
+  }
+  void toggle_favourite(const std::string& path) {
+    if (path.empty()) return;
+    Playlist& list = make_playlist("Favourites");
+    const bool remove = favourites.contains(path);
+    if (remove) {
+      std::erase(list.songs, path);
+    } else {
+      list.songs.push_back(path);
+    }
+    find_favourites();
+    show_notice(remove ? S("Убрано из избранного", "Removed from favourites")
+                       : S("Добавлено в избранное", "Added to favourites"));
+    store_playlist(list);
+  }
+
+  std::string ask_playlist_name(const std::string& initial) {
+    std::string text = initial;
+    if (!platform.keyboard(S("Название плейлиста", "Playlist name"), text)) return {};
+    text = Library::clean_folder_name(text);
+    if (!text.empty() && find_playlist(playlist_file(text)) != nullptr) {
+      show_notice(S("Такой плейлист уже есть", "This playlist already exists"));
+      return {};
+    }
+    return text;
+  }
+
+  Option add_to_playlist(const std::vector<Song>& songs) {
+    return {S("Добавить в плейлист", "Add to a playlist"), {}, [this, songs] {
+      const auto put = [this, songs](const std::string& name) {
+        Playlist& list = make_playlist(name);
+        for (const Song& song : songs) {
+          if (std::find(list.songs.begin(), list.songs.end(), song.path) == list.songs.end()) {
+            list.songs.push_back(song.path);
+          }
         }
-        return level;
+        find_favourites();
+        show_notice(S("Добавлено в «", "Added to “") + playlist_name(list) + S("»", "”"));
+        store_playlist(list);
+      };
+      Options rows;
+      for (const Playlist& list : playlists) {
+        if (list.own) rows.push_back({playlist_name(list), [put, name = list.name] { put(name); }});
+      }
+      rows.push_back({S("Новый плейлист…", "New playlist…"), [this, put] {
+        const std::string name = ask_playlist_name({});
+        if (!name.empty()) put(name);
+      }});
+      return rows;
+    }};
+  }
+
+  // ---- lists of songs
+  std::vector<Song> pick(const std::vector<int>& list) const {
+    std::vector<Song> out;
+    out.reserve(list.size());
+    for (const int n : list) out.push_back(music.songs[static_cast<std::size_t>(n)]);
+    return out;
+  }
+
+  // A picture, or a coloured tile with a note.
+  static Icon cover_icon(const std::string& path, const std::string& name) {
+    Icon icon{path, false, true};
+    icon.blank = "ps3/music";
+    if (!path.empty()) return icon;
+    unsigned hash = 2166136261u;
+    for (const char c : name) hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+    const float hue = static_cast<float>(hash % 360u) / 60.0f;
+    const auto tone = [&](float shift, float bright) {
+      const float at = std::fmod(hue + shift, 6.0f);
+      return (0.45f + 0.55f * clamp01(std::abs(at - 3.0f) - 1.0f)) * bright;
+    };
+    icon.colors = std::array<Rgb, 2>{Rgb{tone(0.0f, 0.62f), tone(4.0f, 0.62f), tone(2.0f, 0.62f)},
+                                     Rgb{tone(0.0f, 0.30f), tone(4.0f, 0.30f), tone(2.0f, 0.30f)}};
+    icon.samples = {icon_path("ps3/music")};
+    icon.white = true;
+    return icon;
+  }
+
+  static std::string clock_text(double seconds) {
+    const int all = std::max(0, static_cast<int>(seconds));
+    char text[24];
+    if (all >= 3600) {
+      std::snprintf(text, sizeof(text), "%d:%02d:%02d", all / 3600, all / 60 % 60, all % 60);
+    } else {
+      std::snprintf(text, sizeof(text), "%d:%02d", all / 60, all % 60);
+    }
+    return text;
+  }
+  static std::string joined(const std::string& a, const std::string& b) {
+    return a.empty() ? b : b.empty() ? a : a + "  ·  " + b;
+  }
+  std::string song_count(std::size_t count) const { return S("Песен: ", "Songs: ") + std::to_string(count); }
+  std::string artist_name(const std::string& name) const {
+    return name.empty() ? S("Неизвестный исполнитель", "Unknown artist") : name;
+  }
+
+  Options song_options(const Song& song, const std::string& playlist, bool queueing = true) {
+    Options rows;
+    if (queueing) {
+      rows.push_back({S("Играть следующей", "Play next"), [this, song] { enqueue({song}, true); }});
+      rows.push_back({S("Добавить в очередь", "Add to the queue"), [this, song] { enqueue({song}, false); }});
+    }
+    rows.push_back({favourites.contains(song.path) ? S("Убрать из избранного", "Remove from favourites")
+                                                   : S("В избранное", "Add to favourites"),
+                    [this, path = song.path] { toggle_favourite(path); }});
+    rows.push_back(add_to_playlist({song}));
+    const Playlist* list = find_playlist(playlist);
+    if (list != nullptr && list->own && playlist != favourites_file()) {
+      rows.push_back({S("Убрать из плейлиста", "Remove from the playlist"), [this, playlist, path = song.path] {
+        Playlist* from = find_playlist(playlist);
+        if (from == nullptr) return;
+        std::erase(from->songs, path);
+        store_playlist(*from);
+      }});
+    }
+    const std::string key = album_key(song);
+    if (find_album(key) != nullptr) {
+      rows.push_back({S("Перейти к альбому", "Go to the album"), [this, key] {
+        if (find_album(key) == nullptr) return;
+        player_open = false;
+        open_level(album_level(key));
+      }});
+    }
+    if (!song.artist.empty() && find_group(false, song.artist) != nullptr) {
+      rows.push_back({S("Перейти к исполнителю", "Go to the artist"), [this, name = song.artist] {
+        if (find_group(false, name) == nullptr) return;
+        player_open = false;
+        open_level(group_level(false, name));
+      }});
+    }
+    return rows;
+  }
+
+  Options songs_options(const std::vector<int>& list) {
+    const std::vector<Song> songs = pick(list);
+    Options rows;
+    if (songs.empty()) return rows;
+    rows.push_back({S("Слушать", "Play"), [this, songs] {
+      play_songs(songs, 0);
+      player_open = true;
+    }});
+    rows.push_back({S("Слушать вперемешку", "Shuffle play"), [this, songs] { shuffle_songs(songs); }});
+    rows.push_back({S("Играть следующими", "Play next"), [this, songs] { enqueue(songs, true); }});
+    rows.push_back({S("Добавить в очередь", "Add to the queue"), [this, songs] { enqueue(songs, false); }});
+    rows.push_back(add_to_playlist(songs));
+    return rows;
+  }
+
+  // Rows of one list. An album shows its cover once, on the right.
+  std::vector<Item> song_rows(std::vector<int> list, const Album* album, const std::string& playlist) {
+    std::vector<Item> out;
+    const auto shared = std::make_shared<const std::vector<int>>(std::move(list));
+    const std::string cover = album != nullptr ? album->cover : std::string{};
+    if (shared->size() > 1) {
+      Item item;
+      item.key = "shuffle";
+      item.title = S("Слушать вперемешку", "Shuffle play");
+      int seconds = 0;
+      for (const int n : *shared) seconds += music.songs[static_cast<std::size_t>(n)].seconds;
+      item.sub = joined(song_count(shared->size()), clock_text(seconds));
+      item.icon = sys("player/shuffle");
+      item.cover = cover;
+      item.act = [this, shared] { shuffle_songs(pick(*shared)); };
+      out.push_back(std::move(item));
+    }
+    for (std::size_t i = 0; i < shared->size(); ++i) {
+      const Song& song = music.songs[static_cast<std::size_t>((*shared)[i])];
+      Item item;
+      item.key = song.path;
+      item.title = song.title;
+      if (album != nullptr) {
+        if (song.track > 0) item.title = std::to_string(song.track) + ".  " + item.title;
+        if (song.artist != album->artist) item.sub = song.artist;
+        item.icon = sys("ps3/music");
+        item.cover = cover;
+      } else {
+        item.sub = joined(song.artist, song.album);
+        item.icon = cover_icon(song.cover, song.album + song.artist);
+      }
+      item.value = song.seconds > 0 ? clock_text(song.seconds) : std::string{};
+      item.live = playing == song.path;
+      item.star = favourites.contains(song.path);
+      item.act = [this, shared, i, path = song.path] {
+        if (playing != path) play_songs(pick(*shared), static_cast<int>(i));
+        player_open = true;
+      };
+      item.options = [this, song, playlist] { return song_options(song, playlist); };
+      out.push_back(std::move(item));
+    }
+    return out;
+  }
+
+  Level songs_level(std::string id, std::function<std::vector<Item>()> build, std::string empty = {}) {
+    Level level;
+    level.id = std::move(id);
+    level.empty = std::move(empty);
+    level.items = build();
+    level.rebuild = std::move(build);
+    for (std::size_t i = 0; i < level.items.size(); ++i) {  // the song that plays, else the first one
+      if (level.items[i].live) level.selected = static_cast<int>(i);
+    }
+    if (level.selected == 0 && level.items.size() > 1) level.selected = 1;
+    return level;
+  }
+
+  const Album* find_album(const std::string& key) const {
+    const auto found = std::find_if(music.albums.begin(), music.albums.end(),
+                                    [&](const Album& album) { return album.key == key; });
+    return found != music.albums.end() ? &*found : nullptr;
+  }
+  const MusicGroup* find_group(bool genres, const std::string& name) const {
+    const std::vector<MusicGroup>& list = genres ? music.genres : music.artists;
+    const auto found = std::find_if(list.begin(), list.end(),
+                                    [&](const MusicGroup& group) { return group.name == name; });
+    return found != list.end() ? &*found : nullptr;
+  }
+
+  Level album_level(const std::string& key) {
+    return songs_level("music-album", [this, key] {
+      const Album* album = find_album(key);
+      return album != nullptr ? song_rows(album->songs, album, {}) : std::vector<Item>{};
+    });
+  }
+
+  Item album_item(const Album& album, bool row) {
+    Item item;
+    item.key = "album:" + album.key;
+    item.title = album.name;
+    item.sub = joined(album.artist.empty() ? S("Разные исполнители", "Various artists") : album.artist, album.year);
+    if (row) item.sub = joined(item.sub, song_count(album.songs.size()));
+    item.icon = cover_icon(album.cover, album.name + album.artist);
+    item.open = [this, key = album.key] { return album_level(key); };
+    item.options = [this, key = album.key] {
+      const Album* now = find_album(key);
+      return now != nullptr ? songs_options(now->songs) : Options{};
+    };
+    return item;
+  }
+
+  std::vector<Item> album_items() {
+    std::vector<Item> out;
+    for (const Album& album : music.albums) out.push_back(album_item(album, false));
+    return out;
+  }
+
+  // All albums of an artist or a genre.
+  std::vector<Item> group_rows(bool genres, const std::string& name) {
+    const MusicGroup* group = find_group(genres, name);
+    if (group == nullptr) return {};
+    if (group->albums.empty()) return song_rows(group->songs, nullptr, {});
+    std::vector<Item> out;
+    Item all;
+    all.key = "all";
+    all.title = S("Все песни", "All songs");
+    all.sub = song_count(group->songs.size());
+    all.icon = sys("ps3/music");
+    all.open = [this, genres, name] {
+      return songs_level("music-songs", [this, genres, name] {
+        const MusicGroup* now = find_group(genres, name);
+        return now != nullptr ? song_rows(now->songs, nullptr, {}) : std::vector<Item>{};
+      });
+    };
+    all.options = [this, songs = group->songs] { return songs_options(songs); };
+    out.push_back(std::move(all));
+    for (const int n : group->albums) {
+      out.push_back(album_item(music.albums[static_cast<std::size_t>(n)], true));
+    }
+    return out;
+  }
+  Level group_level(bool genres, const std::string& name) {
+    return songs_level(genres ? "music-genre" : "music-artist",
+                       [this, genres, name] { return group_rows(genres, name); });
+  }
+
+  std::vector<Item> group_items(bool genres) {
+    std::vector<Item> out;
+    for (const MusicGroup& group : genres ? music.genres : music.artists) {
+      Item item;
+      item.key = "group:" + group.name;
+      item.title = genres ? group.name : artist_name(group.name);
+      item.sub = song_count(group.songs.size());
+      if (!group.albums.empty()) {
+        item.sub = joined(S("Альбомов: ", "Albums: ") + std::to_string(group.albums.size()), item.sub);
+      }
+      std::string cover;
+      for (const int n : group.albums) {
+        if (cover.empty()) cover = music.albums[static_cast<std::size_t>(n)].cover;
+      }
+      item.icon = cover_icon(cover, group.name);
+      item.open = [this, genres, name = group.name] { return group_level(genres, name); };
+      item.options = [this, genres, name = group.name] {
+        const MusicGroup* now = find_group(genres, name);
+        return now != nullptr ? songs_options(now->songs) : Options{};
+      };
+      out.push_back(std::move(item));
+    }
+    return out;
+  }
+  std::vector<Item> artist_items() { return group_items(false); }
+  std::vector<Item> genre_items() { return group_items(true); }
+
+  std::vector<Item> all_song_items() {
+    std::vector<int> all(music.songs.size());
+    std::iota(all.begin(), all.end(), 0);
+    return song_rows(std::move(all), nullptr, {});
+  }
+
+  std::vector<int> playlist_songs(const Playlist& list) const {
+    std::vector<int> out;
+    for (const std::string& path : list.songs) {
+      const auto found = song_at.find(path);
+      if (found != song_at.end()) out.push_back(found->second);
+    }
+    return out;
+  }
+
+  std::vector<Item> playlist_items() {
+    std::vector<Item> out;
+    out.push_back(action("new-playlist", S("Создать плейлист", "Create a playlist"),
+                         S("Песни добавляются кнопкой X на песне, альбоме или исполнителе.",
+                           "Add songs with X on a song, an album or an artist."),
+                         sys("ps3/add"), [this] {
+      const std::string name = ask_playlist_name({});
+      if (!name.empty()) store_playlist(make_playlist(name));
+    }));
+    for (const Playlist& list : playlists) {
+      const std::vector<int> songs = playlist_songs(list);
+      if (songs.empty() && list.file == favourites_file()) continue;
+      Item item;
+      item.key = list.file;
+      item.title = playlist_name(list);
+      item.sub = song_count(songs.size());
+      std::string cover;
+      for (const int n : songs) {
+        if (cover.empty()) cover = music.songs[static_cast<std::size_t>(n)].cover;
+      }
+      item.icon = cover_icon(cover, list.name);
+      item.star = list.file == favourites_file();
+      item.open = [this, file = list.file] {
+        return songs_level("music-playlist", [this, file] {
+          const Playlist* now = find_playlist(file);
+          return now != nullptr ? song_rows(playlist_songs(*now), nullptr, file) : std::vector<Item>{};
+        }, S("Здесь пока нет песен", "No songs here yet"));
+      };
+      item.options = [this, file = list.file] {
+        const Playlist* now = find_playlist(file);
+        if (now == nullptr) return Options{};
+        Options rows = songs_options(playlist_songs(*now));
+        if (!now->own || file == favourites_file()) return rows;
+        rows.push_back({S("Переименовать", "Rename"), [this, file] {
+          Playlist* old = find_playlist(file);
+          const std::string name = old != nullptr ? ask_playlist_name(old->name) : std::string{};
+          if (name.empty()) return;
+          Playlist renamed = *old;
+          renamed.name = name;
+          renamed.file = playlist_file(name);
+          if (!save_playlist(renamed)) {
+            show_notice(S("Не удалось записать на SD-карту", "Could not write to the SD card"));
+            return;
+          }
+          std::remove(file.c_str());
+          *old = std::move(renamed);
+          refresh();
+        }});
+        rows.push_back({S("Удалить плейлист", "Delete the playlist"), [this, file, name = now->name] {
+          confirm(S("Удалить плейлист «", "Delete the playlist “") + name + S("»? Сами песни останутся.", "”? The songs stay."),
+                  S("Удалить", "Delete"), [this, file] {
+            std::remove(file.c_str());
+            std::erase_if(playlists, [&](const Playlist& one) { return one.file == file; });
+            refresh();
+          });
+        }});
+        return rows;
       };
       out.push_back(std::move(item));
     }
@@ -2657,25 +3434,70 @@ struct Launcher::Impl {
 
   std::vector<Item> music_items() {
     std::vector<Item> out;
-    for (const Track& track : tracks) {
+    if (song_now() != nullptr) {
       Item item;
-      item.key = track.path;
-      item.title = track.title;
-      item.icon = sys("ps3/music");
-      const bool current = playing == track.path;
-      item.value = current ? S("Играет", "Playing") : std::string{};
-      item.sub = current ? S("A: остановить", "A: stop") : S("A: слушать", "A: play");
-      item.act = [this, path = track.path] {
-        playing = playing == path ? std::string{} : path;
-        if (playing.empty()) {
-          platform.music_stop();
-        } else {
-          platform.music_play(playing, false);
-        }
-        refresh();
-      };
+      item.key = "now-playing";
+      item.title = player_song.title;
+      item.sub = joined(player_song.artist, player_song.album);
+      item.value = S("Сейчас играет", "Now playing");
+      item.icon = cover_icon(player_song.cover, player_song.album + player_song.artist);
+      item.live = true;
+      item.act = [this] { player_open = true; };
+      item.options = [this] { return player_options(); };
       out.push_back(std::move(item));
     }
+    if (music.songs.empty()) return out;
+    const auto add = [&](const char* key, std::string title, std::string sub, const char* icon,
+                         std::vector<Item> (Impl::*build)()) {
+      Item item = folder(key, std::move(title), std::move(sub), sys(icon), build);
+      item.setting = false;
+      out.push_back(std::move(item));
+    };
+    Item shuffle = action("shuffle-all", S("Слушать всё вперемешку", "Shuffle everything"),
+                          song_count(music.songs.size()), sys("player/shuffle"),
+                          [this] { shuffle_songs(music.songs); });
+    out.push_back(std::move(shuffle));
+    if (!music.albums.empty()) {
+      add("albums", S("Альбомы", "Albums"), S("Альбомов: ", "Albums: ") + std::to_string(music.albums.size()),
+          "player/album", &Impl::album_items);
+      out.back().open = [this, plain = out.back().open] {
+        Level level = plain();
+        level.mode = Mode::grid;
+        return level;
+      };
+    }
+    add("artists", S("Исполнители", "Artists"),
+        S("Исполнителей: ", "Artists: ") + std::to_string(music.artists.size()), "player/artist",
+        &Impl::artist_items);
+    add("songs", S("Песни", "Songs"), song_count(music.songs.size()), "ps3/music", &Impl::all_song_items);
+    if (!music.genres.empty()) {
+      add("genres", S("Жанры", "Genres"), S("Жанров: ", "Genres: ") + std::to_string(music.genres.size()),
+          "player/genre", &Impl::genre_items);
+    }
+    add("playlists", S("Плейлисты", "Playlists"),
+        S("Избранное, свои списки и файлы .m3u", "Favourites, own lists and .m3u files"), "player/playlist",
+        &Impl::playlist_items);
+    out.push_back(action("search-music", S("Поиск", "Search"),
+                         S("По названию, исполнителю и альбому", "By title, artist and album"),
+                         sys("player/search"), [this] {
+      std::string text = music_query;
+      if (!platform.keyboard(S("Название, исполнитель или альбом", "Title, artist or album"), text) ||
+          text.empty()) {
+        return;
+      }
+      music_query = text;
+      open_level(songs_level("music-search", [this, text] {
+        std::vector<int> found;
+        for (std::size_t i = 0; i < music.songs.size(); ++i) {
+          const Song& song = music.songs[i];
+          if (name_contains(song.title, text) || name_contains(song.artist, text) ||
+              name_contains(song.album, text)) {
+            found.push_back(static_cast<int>(i));
+          }
+        }
+        return song_rows(std::move(found), nullptr, {});
+      }, S("Ничего не найдено", "Nothing found")));
+    }));
     return out;
   }
 
@@ -2688,21 +3510,26 @@ struct Launcher::Impl {
       item.icon = {entry.assets.icon, false, true};
     } else if (entry.kind == maxmb::item_kind::photo) {
       item.icon = {entry.file, false, true, 16.0f / 9.0f};
+    } else if (entry.kind == maxmb::item_kind::video) {
+      item.icon = photo_icon({entry.file, {}, true});
     } else {
-      item.icon = sys(entry.kind == maxmb::item_kind::music   ? "ps3/music"
-                      : entry.kind == maxmb::item_kind::video ? "ps3/movies"
-                                                              : "categories/icon_category_game");
+      item.icon = sys(entry.kind == maxmb::item_kind::music ? "ps3/music" : "categories/icon_category_game");
     }
-    if (entry.kind == maxmb::item_kind::photo) {
-      item.act = [this, file = entry.file] {
-        viewer = {{file, {}}};
-        viewer_index = 0;
-        viewer_open = true;
+    if (entry.kind == maxmb::item_kind::photo || entry.kind == maxmb::item_kind::video) {
+      item.act = [this, shot = Photo{entry.file, {}, entry.kind == maxmb::item_kind::video}] {
+        open_viewer(std::vector<Photo>(1, shot), 0);
       };
     } else if (entry.kind == maxmb::item_kind::music) {
-      item.act = [this, file = entry.file] {
-        playing = playing == file ? std::string{} : file;
-        playing.empty() ? platform.music_stop() : platform.music_play(playing, false);
+      item.act = [this, file = entry.file, title = entry.title, cover = entry.assets.icon] {
+        if (playing != file) {
+          const auto known = song_at.find(file);
+          Song song;
+          song.path = file;
+          song.title = title;
+          song.cover = cover;
+          play_songs({known != song_at.end() ? music.songs[static_cast<std::size_t>(known->second)] : song}, 0);
+        }
+        player_open = true;
       };
     } else if (ext == ".nro") {
       item.act = [this, file = entry.file] { launch_homebrew(file); };
@@ -2765,9 +3592,10 @@ struct Launcher::Impl {
       if (repeat == 0 && (button == Button::a || button == Button::b || button == Button::y)) close_cinema();
       return;
     }
-    if (viewer_open) return press_viewer(button);
+    if (viewer_open) return press_viewer(button, repeat);
     if (dialog_open) return press_dialog(button);
     if (!panels.empty()) return press_panel(button, repeat);
+    if (player_open) return press_player(button, repeat);
     press_menu(button, repeat);
   }
 
@@ -2789,17 +3617,25 @@ struct Launcher::Impl {
     if (settings.game_video == 0) video_path.clear();
   }
 
-  void press_viewer(Button button) {
-    const int last = static_cast<int>(viewer.size()) - 1;
-    const int before = viewer_index;
-    if (button == Button::left || button == Button::l) --viewer_index;
-    if (button == Button::right || button == Button::r) ++viewer_index;
-    viewer_index = std::clamp(viewer_index, 0, last);
-    if (viewer_index != before) platform.play(Sound::cursor);
-    if (button == Button::b || button == Button::a) {
-      viewer_open = false;
-      platform.play(Sound::cancel);
+  void press_viewer(Button button, int repeat) {
+    viewer_idle = 0.0f;
+    const bool film = watching();
+    const bool back = button == Button::left;
+    if (film && (back || button == Button::right)) {
+      const double by = repeat > 12 ? 10.0 : 5.0;
+      if (!video.failed()) video.seek(video.position() + (back ? -by : by));
+      return;
     }
+    const int by = back || button == Button::l ? -1 : button == Button::right || button == Button::r ? 1 : 0;
+    const int next = std::clamp(viewer_index + by, 0, static_cast<int>(viewer.size()) - 1);
+    if (next != viewer_index) {
+      textures.forget(full_size(viewer[static_cast<std::size_t>(viewer_index)].path));
+      viewer_index = next;
+      platform.play(Sound::cursor);
+    }
+    if (repeat != 0) return;
+    if (button == Button::a && film && !video.failed()) return pause_film();
+    if (button == Button::b || button == Button::a) close_viewer();
   }
 
   void press_dialog(Button button) {
@@ -3083,6 +3919,11 @@ struct Launcher::Impl {
   }
 
   void tap(float x, float y, bool held) {
+    if (viewer_open && watching() && std::abs(y - 950.0f) < 45.0f && interactive()) {
+      viewer_idle = 0.0f;
+      video.seek(video.duration() * clamp01((x - 122.0f) / 1676.0f));
+      return;
+    }
     if (booting || viewer_open || cinema) return press(Button::a, 0);
     if (!interactive()) return;
     if (dialog_open) {
@@ -3107,6 +3948,7 @@ struct Launcher::Impl {
       panel.selected = hit;
       return press(Button::a, 0);
     }
+    if (player_open) return tap_player(x, y);
     if (stack.empty() && y > 215.0f && y < 365.0f) {
       const int hit = category + static_cast<int>(std::lround((x - kSpineX) / 203.0f));
       if (hit >= 0 && hit < static_cast<int>(columns.size())) go_category(hit);
@@ -3205,12 +4047,12 @@ struct Launcher::Impl {
     approach(dialog_t, dialog_open ? 1.0f : 0.0f, dt, 13.0f);
     if (!dialog_open && dialog_t < 0.01f) dialog.reset();
     approach(viewer_t, viewer_open ? 1.0f : 0.0f, dt, 12.0f);
-    if (!viewer_open && viewer_t < 0.01f) viewer.clear();
+    update_viewer(dt);
     // While the look of the background is being chosen it stays sharp.
     const bool choosing = !stack.empty() && (stack.front().id == "theme" ||
                                              stack.back().id == "art-background");
     // A frosted menu shows the blur itself; the rest of the picture stays sharp.
-    const bool blurred = dialog_open || (!choosing && !stack.empty());
+    const bool blurred = dialog_open || player_open || (!choosing && !stack.empty());
     approach(blur_t, blurred ? 1.0f : 0.0f, dt, 8.0f);
     const bool cover = !stack.empty() && stack.back().mode == Mode::cover;
     approach(cover_t, cover ? 1.0f : 0.0f, dt, 11.0f);
@@ -3220,6 +4062,7 @@ struct Launcher::Impl {
       approach(launch_t, 1.0f, dt, 9.0f);
       if (launch_t > 0.985f) {
         stop_video();
+        if (!playing.empty()) stop_player();
         const std::function<void()> act = std::move(pending_launch);
         pending_launch = nullptr;
         act();
@@ -3237,6 +4080,7 @@ struct Launcher::Impl {
     }
     update_unpacking();
     update_artwork();
+    update_player(dt);
     update_focus(dt);
     const Item* item = focused();
     const bool spot = settings.focus_blur != 0 && interactive() && item != nullptr && item->title_id != 0 &&
@@ -3248,6 +4092,29 @@ struct Launcher::Impl {
     }
     approach(cinema_t, cinema ? 1.0f : 0.0f, dt, 9.0f);
     update_cover(dt);
+  }
+
+  void update_viewer(float dt) {
+    if (!viewer_open) {
+      if (viewer_t < 0.01f && !viewer.empty()) {
+        textures.forget(full_size(viewer[static_cast<std::size_t>(viewer_index)].path));
+        viewer.clear();
+        viewer_named = -1;
+      }
+      return;
+    }
+    viewer_idle += dt;
+    const std::string& path = viewer[static_cast<std::size_t>(viewer_index)].path;
+    if (viewer_named != viewer_index) {
+      viewer_named = viewer_index;
+      viewer_title = photo_title(path);
+      viewer_place = std::to_string(viewer_index + 1) + " / " + std::to_string(viewer.size());
+    }
+    if (!watching()) {
+      video_path.clear();
+    } else if (video_path != path) {
+      video_path = path;
+    }
   }
 
   void update_theme(float dt) {
@@ -3331,11 +4198,11 @@ struct Launcher::Impl {
       }
     }
 
-    if (!playing.empty() && !platform.music_playing()) next_track();
   }
 
   bool film_speaks() const {
-    return settings.video_sound != 0 && !video_path.empty() && playing.empty();
+    if (watching()) return true;
+    return settings.video_sound != 0 && !video_path.empty() && (playing.empty() || cinema);
   }
 
   // False while the film of the previous game still fades out.
@@ -3354,17 +4221,19 @@ struct Launcher::Impl {
 
   // The film starts after the still picture has settled.
   void update_video(float dt, bool calm) {
-    const bool wanted = !video_path.empty() && calm && (cinema || focus_time > 1.2f);
+    const bool wanted = !video_path.empty() && interactive() &&
+                        (watching() || (calm && (cinema || focus_time > 1.2f)));
     if (wanted && video.path().empty()) {
       video_ready = false;
-      video.play(video_path, [this] { platform.prepare_worker(); });
+      video.play(video_path, [this] { platform.prepare_worker(); }, !watching());
     }
     const bool same = video.path() == video_path;
     approach(video_t, video_ready && same ? 1.0f : 0.0f, dt, same ? 3.5f : 9.0f);
     const bool speaks = same && film_speaks() && interactive();
     if (speaks && video.has_sound() && platform.music_playing()) platform.music_stop();
     static constexpr std::array<float, 4> kLoud{0.0f, 0.30f, 0.60f, 1.0f};
-    video.set_volume(speaks ? kLoud[static_cast<std::size_t>(settings.video_sound)] * video_t : 0.0f);
+    const float loud = watching() ? 1.0f : kLoud[static_cast<std::size_t>(settings.video_sound)];
+    video.set_volume(speaks ? loud * video_t : 0.0f);
     if (!same && video_t < 0.02f && !video.path().empty()) {
       video.stop();
       video_ready = false;
@@ -3376,26 +4245,15 @@ struct Launcher::Impl {
     const Item* item = focused();
     const bool wanted = settings.big_cover != 0 && item != nullptr && item->title_id != 0 &&
                         active().mode == Mode::list && panels.empty();
-    const std::string path = wanted ? item->icon.path : std::string{};
+    const bool song = item != nullptr && !item->cover.empty() && panels.empty() && !player_open;
+    const std::string path = wanted ? item->icon.path : song ? item->cover : std::string{};
     if (path != big_path) {
       approach(big_t, 0.0f, dt, 16.0f);
       if (big_t < 0.03f) big_path = path;
       return;
     }
-    const bool ready = !path.empty() && focus_time > 0.22f && textures.get(path, 512) != nullptr;
+    const bool ready = !path.empty() && (focus_time > 0.22f || big_t > 0.5f) && textures.get(path, 512) != nullptr;
     approach(big_t, ready ? 1.0f : 0.0f, dt, 8.0f);
-  }
-
-  void next_track() {
-    const auto found = std::find_if(tracks.begin(), tracks.end(),
-                                    [&](const Track& t) { return t.path == playing; });
-    if (found == tracks.end() || found + 1 == tracks.end()) {
-      playing.clear();
-    } else {
-      playing = (found + 1)->path;
-      platform.music_play(playing, false);
-    }
-    refresh();
   }
 
   // ================================================================ text
@@ -3637,7 +4495,8 @@ struct Launcher::Impl {
           const TextureStore::Entry* one = textures.get(icon.samples[n], 512);
           if (one == nullptr) continue;
           const float each = h * 0.54f;
-          const float at = cx + (static_cast<float>(n) - 1.0f) * h * 0.57f;
+          const float middle = static_cast<float>(icon.samples.size() - 1) * 0.5f;
+          const float at = cx + (static_cast<float>(n) - middle) * h * 0.57f;
           if (icon.white) {
             draw_shaded(one->texture, at, cy, each, alpha * one->fade);
           } else {
@@ -3669,12 +4528,20 @@ struct Launcher::Impl {
         gfx->draw_rounded_rect(box(cx - w * 0.5f, cy - h * 0.5f, w, h),
                                color{1.0f, 1.0f, 1.0f, 0.15f * alpha * (1.0f - shown)}, style);
         if (icon.path.empty() || textures.failed(icon.path)) {
-          draw_glyph(icon_path("categories/icon_category_game"), cx, cy, h * 0.6f, alpha * 0.6f);
+          draw_glyph(icon_path(icon.blank), cx, cy, h * 0.6f, alpha * 0.6f);
         }
       }
       if (entry != nullptr) {
-        gfx->draw_rounded_image(entry->texture, box(cx - w * 0.5f, cy - h * 0.5f, w, h),
+        // A picture of another shape stands inside the tile, never stretched.
+        const float iw = static_cast<float>(entry->texture.width());
+        const float ih = static_cast<float>(entry->texture.height());
+        const float k = std::min(w / iw, h / ih);
+        const bool fits = std::abs(iw / ih * h / w - 1.0f) < 0.04f;
+        const float tw = fits ? w : iw * k;
+        const float th = fits ? h : ih * k;
+        gfx->draw_rounded_image(entry->texture, box(cx - tw * 0.5f, cy - th * 0.5f, tw, th),
                                 color{light, light, light, alpha * shown}, 7.0f * s);
+        if (icon.film) draw_glyph(icon_path("player/play"), cx, cy, h * 0.46f, alpha * shown * 0.95f);
       }
       samples();
       return;
@@ -3942,8 +4809,10 @@ struct Launcher::Impl {
         const bool has_value = !item.value.empty();
         const bool beside_status = y > 50.0f && y < 170.0f;  // rows above the categories
         const float right = panel_t > 0.5f ? kPanelX - 30.0f
+                            : item.live    ? kValueX - 64.0f
                             : has_value    ? kValueX - 30.0f
                             : beside_status ? 1316.0f
+                            : !item.cover.empty() ? kCoverLeft - 40.0f
                             : item.title_id != 0 && (settings.big_cover != 0 || settings.game_video == 1)
                                 ? kCoverLeft - 40.0f
                                             : 1830.0f;
@@ -3962,6 +4831,7 @@ struct Launcher::Impl {
           draw_text(kSub, fit(kSub, item.value, 1830.0f - kValueX), kValueX, baseline - 1.0f,
                     label * (1.0f - panel_t));
         }
+        if (item.live) draw_bars(kValueX - 44.0f, baseline, label * (1.0f - panel_t));
         if (described && focus > 0.05f) {
           const float sub_alpha = label * smooth(focus * 2.0f - 1.0f) * 0.92f;
           if (lines != nullptr) {
@@ -4456,25 +5326,168 @@ struct Launcher::Impl {
     draw_text(kPanel, S("Назад", "Back"), x, 942.0f, t);
   }
 
+  void vertical_gradient(float y0, float y1, color top_tone, color low_tone) {
+    const std::array<vertex, 6> quad{
+        corner(0.0f, y0 * s, top_tone),        corner(0.0f, y1 * s, low_tone),
+        corner(1920.0f * s, y0 * s, top_tone), corner(1920.0f * s, y0 * s, top_tone),
+        corner(0.0f, y1 * s, low_tone),        corner(1920.0f * s, y1 * s, low_tone)};
+    gfx->draw_mesh(quad);
+  }
+
+  // Played part, a knob, and the times under both ends.
+  void draw_timeline(float x0, float x1, float y, double at, double length, float alpha) {
+    const float part = length > 0.0 ? clamp01(static_cast<float>(at / length)) : 0.0f;
+    xmb::render::rounded_rect_style bar;
+    bar.corner_radius = 3.0f * s;
+    gfx->draw_rounded_rect(box(x0, y - 3.0f, x1 - x0, 6.0f), color{1.0f, 1.0f, 1.0f, 0.28f * alpha}, bar);
+    const float x = mix(x0, x1, part);
+    if (x - x0 > 6.0f) gfx->draw_rounded_rect(box(x0, y - 3.0f, x - x0, 6.0f), ink(alpha), bar);
+    xmb::render::rounded_rect_style knob;
+    knob.corner_radius = 9.0f * s;
+    gfx->draw_rounded_rect(box(x - 9.0f, y - 9.0f, 18.0f, 18.0f), ink(alpha), knob);
+    draw_text(kSub, clock_text(at), x0, y + 42.0f, 0.85f * alpha);
+    if (length > 0.0) draw_text(kSub, clock_text(length), x1, y + 42.0f, 0.85f * alpha, Align::right);
+  }
+
+  // Button hints in one line from `x`; returns where the next one starts.
+  float draw_key(const char* button, const std::string& label, float x, float y, float alpha) {
+    if (*button == '\0') {
+      draw_glyph(icon_path("buttons/icon_button_default_down"), x + 16.0f, y, 26.0f, alpha);
+    } else {
+      draw_button(button, x + 16.0f, y, alpha);
+    }
+    draw_text(kSub, label, x + 42.0f, y + 9.0f, alpha);
+    return x + 42.0f + text_width(kSub, label) + 40.0f;
+  }
+
+  // Three bars beside the song that plays.
+  void draw_bars(float x, float y, float alpha) {
+    const float loud = paused || held ? 0.0f : clamp01(audio.level() * 1.6f);
+    for (int i = 0; i < 3; ++i) {
+      const float n = static_cast<float>(i);
+      const float beat = 0.55f + 0.45f * std::sin(static_cast<float>(time) * (7.0f + 2.3f * n) + n * 2.1f);
+      const float h = 5.0f + 19.0f * loud * beat;
+      fill(x + 8.0f * n, y - h, 5.0f, h, ink(alpha));
+    }
+  }
+
+  void draw_player() {
+    if (player_t <= 0.004f) return;
+    const float t = smooth(player_t) * ui_t * (1.0f - smooth(dialog_t)) * (1.0f - viewer_t);
+    fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, 0.24f * t});
+    // The cover
+    constexpr float kSize = 540.0f;
+    const float cx = 500.0f - 60.0f * (1.0f - t);
+    constexpr float cy = 475.0f;
+    const TextureStore::Entry* entry =
+        player_song.cover.empty() ? nullptr : textures.get(player_song.cover, 512);
+    if (entry != nullptr) {
+      const float iw = static_cast<float>(entry->texture.width());
+      const float ih = static_cast<float>(entry->texture.height());
+      const float k = kSize / std::max(iw, ih);
+      const float a = t * entry->fade;
+      soft_shadow(cx, cy, iw * k, ih * k, a);
+      if (std::abs(iw / ih - 1.0f) < 0.02f) {
+        draw_cover(&entry->texture, cx, cy, kSize, 0.0f, a);
+      } else {  // not square: as it is
+        gfx->draw_rounded_image(entry->texture, box(cx - iw * k * 0.5f, cy - ih * k * 0.5f, iw * k, ih * k),
+                                color{1.0f, 1.0f, 1.0f, a}, 4.0f * s);
+      }
+    } else if (player_song.cover.empty() || textures.failed(player_song.cover)) {
+      draw_icon(player_blank, cx, cy, kSize, t);
+    }
+    // Everything else steps back for the menu on the right.
+    const float a = t * (1.0f - panel_t);
+    if (a <= 0.004f) return;
+    const float room = kPlayerEnd - kPlayerX;
+    draw_text(kSub, S("Сейчас играет", "Now playing"), kPlayerX, 268.0f, 0.75f * a);
+    draw_text(kSub, player_place, kPlayerEnd, 268.0f, 0.75f * a, Align::right);
+    horizontal_gradient(kPlayerX, kPlayerEnd, 286.0f, 288.0f, color{1, 1, 1, 0.45f * a}, color{1, 1, 1, 0.08f * a});
+    const bool loved = favourites.contains(playing);
+    draw_label(kBig, player_song.title, kPlayerX, 356.0f, room - (loved ? 60.0f : 0.0f), a, 1.0f);
+    if (loved) draw_glyph(icon_path("xmb/star"), kPlayerEnd - 20.0f, 340.0f, 44.0f, a);
+    draw_text(kTitle, fit(kTitle, player_line, room), kPlayerX, 412.0f, 0.95f * a);
+    draw_text(kSub, fit(kSub, player_album, room), kPlayerX, 456.0f, 0.78f * a);
+    const double length = audio.duration() > 0.0 ? audio.duration() : player_song.seconds;
+    draw_timeline(kPlayerX, kPlayerEnd, kTimelineY, std::min(audio.position(), std::max(length, 1.0)), length, a);
+    const float middle = (kPlayerX + kPlayerEnd) * 0.5f;
+    const std::array<const char*, 5> icons{
+        "player/shuffle", "player/previous", paused ? "player/play" : "player/pause", "player/next",
+        settings.music_repeat == 2 ? "player/repeat_one" : "player/repeat"};
+    for (std::size_t i = 0; i < icons.size(); ++i) {
+      const bool on = i == 0 ? settings.music_shuffle != 0 : i != 4 || settings.music_repeat != 0;
+      draw_glyph(icon_path(icons[i]), middle + kControls[i], kControlsY, i == 2 ? 104.0f : 66.0f,
+                 a * (on ? 1.0f : 0.38f));
+      if (on && (i == 0 || i == 4)) {
+        xmb::render::rounded_rect_style dot;
+        dot.corner_radius = 4.0f * s;
+        gfx->draw_rounded_rect(box(middle + kControls[i] - 4.0f, kControlsY + 46.0f, 8.0f, 8.0f), ink(a), dot);
+      }
+    }
+    if (!player_next.empty()) {
+      draw_text(kSmall, S("Далее", "Next"), kPlayerX, 826.0f, 0.65f * a);
+      draw_text(kSub, fit(kSub, player_next, room), kPlayerX, 860.0f, 0.85f * a);
+    }
+    if (settings.hints == 0) return;
+    float x = 122.0f;
+    const float h = 0.85f * a * (1.0f - notice_alpha());
+    x = draw_key("B", S("К списку", "Back to list"), x, 1010.0f, h);
+    x = draw_key("A", paused ? S("Играть", "Play") : S("Пауза", "Pause"), x, 1010.0f, h);
+    x = draw_key("L", S("Назад", "Previous"), x, 1010.0f, h);
+    x = draw_key("R", S("Вперёд", "Next"), x, 1010.0f, h);
+    x = draw_key("Y", S("Вперемешку", "Shuffle"), x, 1010.0f, h);
+    x = draw_key("–", S("Повтор", "Repeat"), x, 1010.0f, h);
+    x = draw_key("", S("Очередь", "Queue"), x, 1010.0f, h);
+    draw_key("X", S("Параметры", "Options"), x, 1010.0f, h);
+  }
+
   void draw_viewer() {
     if (viewer.empty() || viewer_t <= 0.004f) return;
     fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, viewer_t});
-    const std::string& path = viewer[static_cast<std::size_t>(viewer_index)].path;
-    // The grid keeps small copies under the plain path; "//" makes a separate
-    // full-size entry for the same file.
-    std::string full = path;
-    const std::size_t slash = full.rfind('/');
-    if (slash != std::string::npos) full.insert(slash, "/");
-    const TextureStore::Entry* entry = textures.get(full, 1920);
-    const TextureStore::Entry* shown = entry != nullptr ? entry : textures.get(path, 512);
-    if (shown != nullptr) {
-      const float iw = static_cast<float>(shown->texture.width());
-      const float ih = static_cast<float>(shown->texture.height());
+    const Photo& photo = viewer[static_cast<std::size_t>(viewer_index)];
+    const auto whole = [&](float iw, float ih) {
       const float k = std::min(1920.0f / iw, 1080.0f / ih);
+      return box(960.0f - iw * k * 0.5f, 540.0f - ih * k * 0.5f, iw * k, ih * k);
+    };
+    const TextureStore::Entry* entry = photo.video ? nullptr : textures.get(full_size(photo.path), 1920);
+    const TextureStore::Entry* shown = entry != nullptr ? entry : textures.get(photo.path, 512);
+    if (shown != nullptr) {
       gfx->draw_image(shown->texture,
-                      box(960.0f - iw * k * 0.5f, 540.0f - ih * k * 0.5f, iw * k, ih * k),
+                      whole(static_cast<float>(shown->texture.width()), static_cast<float>(shown->texture.height())),
                       color{1.0f, 1.0f, 1.0f, viewer_t});
     }
+    if (photo.video && video_frame.width > 0 && video_t > 0.004f) {
+      gfx->draw_video(whole(static_cast<float>(video_frame.width), static_cast<float>(video_frame.height)),
+                      color{1.0f, 1.0f, 1.0f, video_t * viewer_t});
+    }
+    const bool still = photo.video && (video.paused() || video.ended() || video.failed());
+    const float a = viewer_t * (still ? 1.0f : 1.0f - smooth((viewer_idle - 2.6f) / 0.5f));
+    if (a <= 0.004f) return;
+    const color clear{0.0f, 0.0f, 0.0f, 0.0f};
+    const float from = photo.video ? 790.0f : 880.0f;
+    vertical_gradient(from, 1080.0f, clear, color{0.0f, 0.0f, 0.0f, 0.72f * a});
+    const float line = photo.video ? 910.0f : 1018.0f;
+    draw_text(kTitle, viewer_title, 122.0f, line, a);
+    draw_text(kSub, viewer_place, 1798.0f, line, 0.85f * a, Align::right);
+    if (!photo.video) {
+      if (settings.hints != 0) {
+        const float x = draw_key("L", S("Назад", "Previous"), 700.0f, line - 9.0f, 0.85f * a);
+        draw_key("R", S("Вперёд", "Next"), x, line - 9.0f, 0.85f * a);
+      }
+      return;
+    }
+    if (video.failed()) {
+      draw_text(kTitle, S("Видео не открылось", "Cannot play the video"), 960.0f, 552.0f, a, Align::center);
+      return;
+    }
+    if (still) draw_glyph(icon_path(video.ended() ? "player/repeat" : "player/play"), 960.0f, 540.0f, 150.0f, a);
+    draw_timeline(122.0f, 1798.0f, 950.0f, video.position(), video.duration(), a);
+    if (settings.hints == 0) return;
+    const float y = 1028.0f;
+    float x = draw_key("A", still ? S("Смотреть", "Play") : S("Пауза", "Pause"), 560.0f, y, 0.85f * a);
+    x = draw_key("L", S("Назад", "Previous"), x, y, 0.85f * a);
+    x = draw_key("R", S("Вперёд", "Next"), x, y, 0.85f * a);
+    draw_key("B", S("Закрыть", "Close"), x, y, 0.85f * a);
   }
 
   void draw_hint(float alpha) {
@@ -4540,7 +5553,8 @@ struct Launcher::Impl {
     if (targets) draw_scene();
 
     const rect screen{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
-    const float under = ui_t * (1.0f - smooth(dialog_t));
+    const float bar = ui_t * (1.0f - smooth(dialog_t));
+    const float under = bar * (1.0f - smooth(player_t));
     gfx->set_default_target();
     gfx->begin_frame(width, height, true, color{0.0f, 0.0f, 0.0f, 1.0f});
     if (targets) {
@@ -4554,7 +5568,8 @@ struct Launcher::Impl {
     }
     draw_cross(under);
     draw_big_cover(under);
-    draw_status(under * (1.0f - panel_t) * (1.0f - 0.8f * smooth(spot_t)));
+    draw_player();
+    draw_status(bar * (1.0f - panel_t) * (1.0f - 0.8f * smooth(spot_t)));
     draw_panel();
     draw_hint(under);
     draw_dialog();
@@ -4609,8 +5624,9 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   }
   d.textures.start(gfx, d.platform);
   d.platform.set_volumes(d.settings.ui_volume, d.settings.music_volume);
-  d.platform.set_mixer([video = &d.video](std::int16_t* out, std::size_t frames) {
+  d.platform.set_mixer([video = &d.video, audio = &d.audio](std::int16_t* out, std::size_t frames) {
     video->mix(out, frames);
+    audio->mix(out, frames);
   });
   d.platform.art_key(d.settings.steamgriddb_key);
   d.columns = d.build_columns();
@@ -4620,16 +5636,21 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   d.category_position = static_cast<float>(d.category);
   d.booting = d.settings.startup != 0;
   d.start_loader();
+  d.start_music();
   return true;
 }
 
 void Launcher::shutdown() {
   if (!impl_ || impl_->gfx == nullptr) return;
   Impl& d = *impl_;
+  d.music_halt = true;
   if (d.loader.joinable()) d.loader.join();
+  if (d.music_loader.joinable()) d.music_loader.join();
   if (d.unpacker.joinable()) d.unpacker.join();
   if (d.scanner.joinable()) d.scanner.join();
   d.platform.set_mixer({});
+  d.audio.stop();
+  if (d.kept_awake) d.platform.keep_awake(false);
   d.stop_video();
   d.stop_moving();
   d.gfx->destroy_texture(d.moving_now);
@@ -4684,7 +5705,8 @@ bool Launcher::settled() const {
   if (d.moving_loader.joinable() && !d.moving_done) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);
-    if (d.inbox.titles || d.inbox.tracks || d.inbox.homebrew) return false;
+    if (d.inbox.titles || d.inbox.photos || d.inbox.homebrew) return false;
+    if (d.music_started && !d.music_ready) return false;
   }
   return d.ui_t > 0.99f && std::abs(d.depth - static_cast<float>(d.stack.size())) < 0.01f;
 }
@@ -4702,7 +5724,19 @@ std::string Launcher::describe() const {
   }
   if (d.dialog_open) out += " dialog";
   if (d.cinema) out += " film";
-  if (d.viewer_open) out += " viewer=" + std::to_string(d.viewer_index);
+  if (d.viewer_open) {
+    out += " viewer=" + std::to_string(d.viewer_index);
+    if (d.watching()) {
+      out += d.video.failed() ? " video-failed" : !d.video_ready ? " video-wait" : d.video.ended() ? " video-end"
+             : d.video.paused() ? " video-paused" : " video-plays";
+    }
+  }
+  if (d.player_open) out += " player";
+  if (!d.playing.empty()) {
+    out += " song=" + d.player_song.title + " at=" + Impl::clock_text(d.audio.position()) + " place=" + d.player_place;
+    if (d.paused) out += " paused";
+    if (d.held) out += " held";
+  }
   return out;
 }
 

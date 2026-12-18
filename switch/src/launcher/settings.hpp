@@ -34,6 +34,8 @@ struct Settings {
   int ui_volume = 2;
   int music_volume = 2;
   int game_music = 1;
+  int music_shuffle = 0;
+  int music_repeat = 0;    // 0 off, 1 the queue, 2 one song
   // Games
   int sort = 0;            // 0 recent, 1 name, 2 play time, 3 publisher
   int game_view = 1;       // "All games": 0 list, 1 grid, 2 cover flow
@@ -44,8 +46,8 @@ struct Settings {
   int big_cover = 1;       // large cover of the focused game on the right
   int auto_art = 1;        // 0 never, 1 SteamGridDB, 2 all sources
   // Optional columns
-  int show_photo = 0;
-  int show_music = 0;
+  int show_photo = 1;
+  int show_music = 1;
   std::string steamgriddb_key;
   std::string active_user;
   std::string theme;       // folder of the chosen theme, "" = standard look

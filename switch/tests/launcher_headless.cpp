@@ -16,6 +16,7 @@
 //   expect TEXT           describe() must contain TEXT
 //   refute TEXT           describe() must not contain TEXT
 //   called TEXT           the console must have received TEXT since last check
+//   heard / silent        sound since the last check (or `quiet`): there was some / none
 //   fail CODE             console actions return CODE from now on ("-" = ok)
 //   type TEXT             answer for the next on-screen keyboard
 //   resize W H            change the output resolution
@@ -34,6 +35,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -174,7 +176,10 @@ class FakeConsole final : public xmb::Platform {
   bool music_playing() override { return playing_; }
   void set_mixer(std::function<void(std::int16_t*, std::size_t)> mixer) override {
     calls += mixer ? "mixer on;" : "mixer off;";
+    mixer_ = std::move(mixer);
   }
+  std::vector<std::string> album_folders() override { return {"sdmc:/Nintendo/Album", "sdmc:/nand"}; }
+  void keep_awake(bool on) override { calls += on ? "awake on;" : "awake off;"; }
   void art_key(const std::string&) override {}
   void art_search(xmb::ArtKind kind, const std::string& name) override {
     calls += "search " + std::to_string(static_cast<int>(kind)) + " " + name + ";";
@@ -219,10 +224,18 @@ class FakeConsole final : public xmb::Platform {
   std::uint64_t art_poll() override { return 0; }
 
   int sounds = 0;
+  // The sound card: takes 1/60 s of sound.
+  void listen() {
+    std::vector<std::int16_t> out(1600);
+    if (mixer_) mixer_(out.data(), 800);
+    for (const std::int16_t v : out) loudest = std::max<int>(loudest, std::abs(v));
+  }
+  int loudest = 0;
 
  private:
   int light_ = 70;
   bool playing_ = false;
+  std::function<void(std::int16_t*, std::size_t)> mixer_;
   int progress_ = 0;
   std::map<xmb::SystemOption, int> console_;
   std::vector<xmb::ArtItem> pending_;
@@ -316,6 +329,7 @@ int main(int argc, char** argv) {
       const int frames = std::max(1, static_cast<int>(seconds * 60.0 + 0.5));
       for (int i = 0; i < frames; ++i) {
         launcher.update(1.0 / 60.0);
+        console.listen();
         // Drawing requests textures, so draw now and then, not every step.
         if (i % 20 == 0) launcher.render();
       }
@@ -323,6 +337,7 @@ int main(int argc, char** argv) {
     const auto settle = [&] {
       for (int i = 0; i < 600; ++i) {
         launcher.update(1.0 / 60.0);
+        console.listen();
         if (i % 10 == 0) launcher.render();
         if (i > 70 && launcher.settled()) return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -387,6 +402,11 @@ int main(int argc, char** argv) {
         check(console.calls.find(rest) != std::string::npos,
               where + "console got \"" + rest + "\" in \"" + console.calls + "\"");
         console.calls.clear();
+      } else if (command == "heard" || command == "silent") {
+        check((console.loudest > 300) == (command == "heard"), where + command + ", loudest " + std::to_string(console.loudest));
+        console.loudest = 0;
+      } else if (command == "quiet") {
+        console.loudest = 0;
       } else if (command == "fail") {
         console.error = rest == "-" ? "" : rest;
       } else if (command == "type") {

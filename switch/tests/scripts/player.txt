@@ -1,0 +1,161 @@
+# The music player: lists, the player screen, queue, playlists, search.
+settle
+press left
+settle
+expect music:shuffle-all
+shot music
+press down
+press a
+settle
+expect music/albums:album:Neon Drive
+shot music_albums
+press right 3
+press a
+settle
+expect /music-album:sdmc:/music/Северный ветер/01.mp3
+shot music_album
+quiet
+press a
+settle
+expect player song=Первый снег
+expect place=1 / 3
+wait 1
+heard
+called awake on
+shot player
+# pause, jump, next, previous
+press a
+wait 0.5
+expect paused
+quiet
+wait 0.3
+silent
+press a
+press right
+wait 0.3
+expect at=0:0
+press r
+wait 0.5
+expect song=Долгая дорога
+press l
+wait 0.5
+expect song=Первый снег
+press l
+wait 0.3
+expect song=Огни за рекой
+# repeat one song, then off: the last song ends the music
+press minus 2
+hold right 3
+wait 16
+expect song=Огни за рекой
+press minus
+press up
+wait 0.5
+press down
+wait 0.6
+expect panel=Огни за рекой — Тихий берег
+shot player_queue
+press b
+settle
+press x
+wait 0.6
+expect panel=Queue
+shot player_options
+press b
+settle
+hold right 3
+wait 20
+refute song=
+refute player
+# a broken file is skipped
+press b
+settle
+press left
+settle
+expect Записи
+press a
+settle
+press a
+settle
+wait 2
+refute song=Битый
+expect song=Вторая песня
+press b
+settle
+press b 2
+settle
+# playlists: favourites, the .m3u, a new one
+press down 4
+settle
+expect music:playlists
+press a
+settle
+shot playlists
+type В путь
+press a
+settle
+press down 4
+settle
+press a
+settle
+shot playlist
+press b 2
+settle
+# search
+type ночь
+press down
+press a
+settle
+expect music/music-search:-
+press b
+settle
+type NIGHT
+press a
+settle
+expect music/music-search:sdmc:/music/Neon Drive/
+shot search
+press b
+settle
+# artists; from a song to its album
+press up 4
+settle
+press a
+settle
+shot artists
+press b
+settle
+press down
+press a
+settle
+press down 2
+press x
+wait 0.6
+shot song_options
+press b
+settle
+# the game list keeps quiet while the player plays
+press a
+settle
+press b
+settle
+press b
+settle
+press right
+settle
+wait 1.5
+expect game:
+expect song=
+shot game_with_music
+press left
+settle
+press up 9
+settle
+expect music:now-playing
+press x
+wait 0.5
+press up
+wait 0.3
+expect panel=Stop the music
+press a
+settle
+refute song=

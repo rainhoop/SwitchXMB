@@ -5,6 +5,7 @@
 // per frame, so neither a large library nor a grid of themes waits for them.
 
 #include "image_texture.hpp"
+#include "launcher/video.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -21,6 +22,9 @@ namespace xmb {
 
 class TextureStore {
  public:
+  // After a path: the same picture once more, in its full size.
+  static constexpr std::string_view kFull = "|full";
+
   struct Entry {
     xmb::render::texture texture;
     bool loading = false;
@@ -184,7 +188,10 @@ class TextureStore {
         queue_.pop_back();
       }
       Done done{job.path, {}};
-      if (load_image_pixels(job.path.c_str(), done.pixels)) {
+      if (job.path.ends_with(kFull)) job.path.resize(job.path.size() - kFull.size());
+      const std::string kind = job.path.substr(job.path.rfind('.') + 1);
+      const bool film = kind == "mp4" || kind == "webm" || kind == "mkv";
+      if (film ? video_still(job.path, done.pixels) : load_image_pixels(job.path.c_str(), done.pixels)) {
         shrink(done.pixels, job.max_size);
       } else {
         done.pixels = {};

@@ -46,6 +46,8 @@ constexpr Field kFields[] = {
     {"ui_volume", &Settings::ui_volume, 0, 3},
     {"music_volume", &Settings::music_volume, 0, 3},
     {"game_music", &Settings::game_music, 0, 1},
+    {"music_shuffle", &Settings::music_shuffle, 0, 1},
+    {"music_repeat", &Settings::music_repeat, 0, 2},
     {"sort", &Settings::sort, 0, 3},
     {"game_view", &Settings::game_view, 0, 2},
     {"game_art", &Settings::game_art, 0, 1},
@@ -54,8 +56,8 @@ constexpr Field kFields[] = {
     {"video_sound", &Settings::video_sound, 0, 3},
     {"big_cover", &Settings::big_cover, 0, 1},
     {"auto_art", &Settings::auto_art, 0, 2},
-    {"show_photo", &Settings::show_photo, 0, 1},
-    {"show_music", &Settings::show_music, 0, 1},
+    {"photo_tab", &Settings::show_photo, 0, 1},
+    {"music_tab", &Settings::show_music, 0, 1},
 };
 
 struct TextField {

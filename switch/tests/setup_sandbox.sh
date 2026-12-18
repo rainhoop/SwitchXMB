@@ -30,14 +30,54 @@ if [ "${XMB_WITH_MEDIA:-0}" = 1 ]; then
   for shot in 17/2026121710300000 17/2026121711300000 18/2026121809150000; do
     convert -size 1280x720 "plasma:#1f4e79-#e08e45" "$album/$shot-ABC.jpg"
   done
-  : >"$DIR/sdmc:/music/First Song.mp3"
-  : >"$DIR/sdmc:/music/Вторая песня.ogg"
+  ffmpeg -v error -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=4" -f lavfi -i sine=duration=4 \
+    -pix_fmt yuv420p -c:v libx264 -c:a aac "$album/18/2026121810000000-ABC.mp4"
+  # The album in the console's own memory
+  mkdir -p "$DIR/sdmc:/nand/2026/12/16"
+  convert -size 1280x720 "plasma:#31572c-#ecf39e" "$DIR/sdmc:/nand/2026/12/16/2026121608000000-ABC.jpg"
+  cp "$album/18/2026121810000000-ABC.mp4" "$DIR/sdmc:/nand/2026/12/16/2026121609000000-ABC.mp4"
+  # song FILE FREQUENCY COVER TAG...
+  song() {
+    local file=$1 tone=$2 cover=$3 tags=() one
+    shift 3
+    for one in "$@"; do tags+=(-metadata "$one"); done
+    mkdir -p "$(dirname "$file")"
+    if [ -n "$cover" ]; then
+      ffmpeg -v error -f lavfi -i "sine=frequency=$tone:duration=20" -i "$cover" -map 0:a -map 1:v \
+        -c:v copy -disposition:v attached_pic "${tags[@]}" "$file"
+    else
+      ffmpeg -v error -f lavfi -i "sine=frequency=$tone:duration=20" "${tags[@]}" "$file"
+    fi
+  }
+  music="$DIR/sdmc:/music"
+  convert -size 600x600 "plasma:#0f2a44-#7fb7d8" -blur 0x3 -fill none -stroke white -strokewidth 8 \
+    -draw "circle 300,300 300,140" "$DIR/north.jpg"
+  convert -size 500x500 "gradient:#ff5e62-#2b1055" -fill '#ffd166' -draw "circle 250,230 250,120" "$DIR/neon.png"
+  convert -size 800x600 "plasma:#3d2b1f-#d9a566" -blur 0x8 "$DIR/rooms.jpg"
+  i=1
+  for title in "Первый снег" "Долгая дорога" "Огни за рекой"; do
+    song "$music/Северный ветер/0$i.mp3" $((300 + i * 40)) "$DIR/north.jpg" "title=$title" \
+      "artist=Тихий берег" "album=Северный ветер" "date=2021" "genre=Инди" "track=$i/3"
+    i=$((i + 1))
+  done
+  song "$music/Neon Drive/a.flac" 500 "$DIR/neon.png" "title=Night Run" "artist=Vector Sun" \
+    "album=Neon Drive" "date=2019" "genre=Synthwave" "track=1"
+  song "$music/Neon Drive/b.flac" 520 "$DIR/neon.png" "title=Midnight Signal (Extended Mix for a Very Long Road)" \
+    "artist=Vector Sun" "album=Neon Drive" "date=2019" "genre=Synthwave" "track=2"
+  song "$music/rooms.m4a" 600 "$DIR/rooms.jpg" "title=Quiet Rooms" "artist=Anna Lind" "album=Quiet Rooms" \
+    "date=2023" "genre=Ambient"
+  song "$music/Записи/Вторая песня.ogg" 440 ""
+  song "$music/First Song.wav" 440 ""
+  : >"$music/Записи/Битый файл.mp3"
+  printf '#EXTM3U\nСеверный ветер\\02.mp3\nrooms.m4a\nmissing.mp3\n' >"$music/В дорогу.m3u"
   data="$DIR/sdmc:/switch/SwitchXMB"
   mkdir -p "$data/titles/0100000000010000" "$data/content/Эмуляторы/Мой эмулятор"
   convert -size 1920x1080 gradient:#0b3d2e-#e0b050 "$data/titles/0100000000010000/background.jpg"
   : >"$data/titles/0100000000010000/music.ogg"
   cp "$DIR/sdmc:/icons/4.png" "$data/content/Эмуляторы/Мой эмулятор/icon.png"
   : >"$data/content/Эмуляторы/Мой эмулятор/intro.mp4"
-  printf 'show_photo=1\nshow_music=1\nstatus_bar=2\nstartup_mode=0\nlanguage=2\n' >"$data/config.txt"
+  printf 'status_bar=2\nstartup_mode=0\nlanguage=2\n' >"$data/config.txt"
+else  # the other scripts count the columns without these two
+  printf 'photo_tab=0\nmusic_tab=0\n' >"$DIR/sdmc:/switch/SwitchXMB/config.txt"
 fi
 true

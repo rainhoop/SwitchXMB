@@ -7,24 +7,66 @@ press left
 settle
 expect music:
 shot music
-press a
-wait 0.3
-called music sdmc:/music/
 press left
 settle
 expect photo:album
+press a
+wait 0.3
+called album
 press down
 settle
+expect photo:videos
 shot photo
 press a
 settle
 shot photo_grid
+# A video: sound, pause, jumps, the end, again
 press a
-wait 1.0
+settle
+wait 0.6
+expect viewer=0 video-plays
+called awake on
+press a
+wait 0.3
+expect video-paused
+shot video
+press right
+wait 0.3
+press a
+settle
+wait 1
+wait 1
+press r
+settle
+expect viewer=1
+press l
+settle
 expect viewer=0
-shot viewer
 press b
 settle
+refute viewer
+called awake off
+# Pictures and a video of one day
+press b
+settle
+press down
+settle
+press a
+settle
+press right
+press a
+settle
+expect viewer=1
+shot viewer
+press left
+wait 0.3
+expect viewer=0 video-
+press r
+settle
+expect viewer=1
+press b
+settle
+expect 2026121809150000-ABC.jpg
 press b
 settle
 press right 3

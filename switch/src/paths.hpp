@@ -16,5 +16,6 @@ inline constexpr const char* kTitleDir = XMB_DATA_DIR "/titles";
 inline constexpr const char* kMusicDir = XMB_DATA_DIR "/music";
 inline constexpr const char* kContentDir = XMB_DATA_DIR "/content";
 inline constexpr const char* kThemeDir = XMB_DATA_DIR "/themes";
+inline constexpr const char* kPlaylistDir = XMB_DATA_DIR "/playlists";
 inline constexpr const char* kThumbDir = XMB_DATA_DIR "/cache/thumbs";
 }  // namespace xmb

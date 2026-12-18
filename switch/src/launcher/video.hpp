@@ -1,5 +1,7 @@
 #pragma once
 
+#include "image_texture.hpp"
+
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -9,7 +11,7 @@
 
 namespace xmb {
 
-// Looping video of a game. Pictures and sound are decoded on their own threads;
+// A film: the looping video of a game, or one the user watches. Pictures and sound are decoded on their own threads;
 // the frame loop only picks up the newest finished picture and the audio
 // callback takes sound with mix(). Sound comes from "<name>.m4a" next to the
 // film when there is one, otherwise from the film itself.
@@ -27,9 +29,15 @@ class VideoPlayer {
   static constexpr int kSampleRate = 48000;
 
   // `prepare` runs first on every decoder thread.
-  void play(const std::string& path, std::function<void()> prepare);
+  void play(const std::string& path, std::function<void()> prepare, bool loop = true);
   void stop();
   [[nodiscard]] const std::string& path() const;
+  void pause(bool on);
+  [[nodiscard]] bool paused() const;
+  void seek(double seconds);  // a film that has ended starts again
+  [[nodiscard]] double position() const;
+  [[nodiscard]] double duration() const;
+  [[nodiscard]] bool ended() const;  // only without `loop`
   // True when `out` received a new picture (its buffers are swapped, not
   // copied).
   bool take(Frame& out);
@@ -46,5 +54,8 @@ class VideoPlayer {
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
+
+// The first picture of a film, for its tile. Safe on any thread.
+bool video_still(const std::string& path, ImagePixels& out);
 
 }  // namespace xmb

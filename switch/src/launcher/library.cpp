@@ -69,6 +69,15 @@ int compare_names(const std::string& a, const std::string& b) {
   return 0;
 }
 
+bool name_contains(const std::string& text, const std::string& part) {
+  const auto letters = [](const std::string& from) {
+    std::u32string out;
+    for (std::size_t at = 0; at < from.size();) out += static_cast<char32_t>(fold(next_codepoint(from, at)));
+    return out;
+  };
+  return letters(text).find(letters(part)) != std::u32string::npos;
+}
+
 std::string Library::clean_folder_name(const std::string& name) {
   std::string out;
   for (const char c : name) {
