@@ -53,6 +53,8 @@ struct Theme {
   bool ps3 = false;     // unpacked from a .p3t file
   bool icons = false;
   bool color_icons = false;  // the icons are full-colour pictures, not white glyphs
+  std::string icon_set;      // icons of another theme folder, "standard", "" = own
+  std::string moving;        // moving background of a PS3 theme, "" = none
   bool sounds = false;
 };
 

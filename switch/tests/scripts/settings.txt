@@ -6,7 +6,7 @@ settle
 press a
 settle
 expect settings/theme:themes
-press down 2
+press down 3
 press a
 wait 0.4
 expect panel=Лента
@@ -21,6 +21,28 @@ wait 0.8
 shot wave_aurora
 press down
 wait 0.8
+shot wave_tide
+press down
+wait 0.8
+shot wave_dunes
+press down
+wait 0.8
+shot wave_grid
+press down
+wait 0.8
+shot wave_helix
+press down
+wait 0.8
+shot wave_facets
+press down
+wait 0.8
+shot wave_haze
+press down
+wait 0.8
+shot wave_petals
+press down
+wait 0.8
+expect panel=Без волн
 shot wave_none
 press a
 settle
@@ -30,7 +52,7 @@ press down
 expect theme:picture
 press up
 press a
-press up 4
+press up 11
 press a
 settle
 press down

@@ -30,7 +30,8 @@ are derived from the sources below; each keeps its own license.
 - `icons/`, `sounds/` — PS3 Icons + Sounds Pack for RetroArch (XMB Menu),
   Copyright (c) 2025 Justin Rankin (JMRDev), MIT License
   (`romfs/licenses/PS3-Icons-Sounds-MIT.txt`). `icons/xmb/` and the SwitchXMB
-  logo were drawn for this project.
+  logo were drawn for this project. `themes/*/icons/` are restyled from these
+  shapes by `switch/tools/icon_styles.cpp`, under the same license.
 - `third_party/puff/` — puff.c/puff.h, Copyright (C) 2002-2013 Mark Adler
   (zlib license, see file header).
 

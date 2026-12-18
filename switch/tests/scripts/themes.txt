@@ -56,7 +56,7 @@ expect Моя тема
 press b
 settle
 # picture
-press down 7
+press down 8
 settle
 expect theme:picture
 press a
@@ -65,3 +65,48 @@ expect picture:none
 press b
 settle
 refute picture:
+# icons of another theme, then back
+hold up 20
+settle
+press down
+settle
+expect theme:icons
+press a
+settle
+expect icons:of-theme
+shot icon_grid
+press down
+settle
+press a
+wait 1
+expect icons:romfs:/themes/neon
+press b
+settle
+shot icons_changed
+press a
+settle
+press up
+press a
+settle
+expect icons:of-theme
+press b
+settle
+# the moving background of a dynamic theme
+press up
+press a
+settle
+hold down 5
+settle
+press left
+settle
+expect Zmoving
+press a
+wait 1
+settle
+shot moving_one
+wait 0.3
+shot moving_two
+press b
+settle
+press b
+settle

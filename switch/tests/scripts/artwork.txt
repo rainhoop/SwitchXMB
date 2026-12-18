@@ -75,6 +75,25 @@ press b
 wait 0.4
 wait 3
 shot film
+# the film fills the screen and comes back
+press y
+wait 0.5
+expect film
+shot film_full
+press down
+expect film
+press b
+wait 0.6
+refute film
+press x
+wait 0.4
+press down 5
+expect panel=Watch
+press a
+wait 0.6
+expect film
+press b
+wait 0.6
 # another name, nothing found, then a failing download
 press x
 wait 0.4

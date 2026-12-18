@@ -10,3 +10,4 @@ brightness=120
 sparks=1
 panels=glass
 status=frame
+icons=color

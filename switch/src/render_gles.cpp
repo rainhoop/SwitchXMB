@@ -7,6 +7,7 @@
 module;
 
 #include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
 
 #include "image_texture.hpp"
 #include "log.hpp"
@@ -357,6 +358,7 @@ struct renderer::impl {
   // GL_MAX_SAMPLES from the current context (1 when MSAA is unavailable).
   int max_samples = 1;
   bool ready = false;
+  bool dxt = false;  // reads the PS3's compressed pictures
   bool overflow_logged = false;
   bool triangle_overflow_logged = false;
 
@@ -467,13 +469,13 @@ struct renderer::impl {
     glUniform1f(at(p, "u_aspect"), static_cast<float>(frame_width) / static_cast<float>(frame_height));
     glUniform4f(at(p, "u_shape"), look.centre, look.spread, look.amplitude, look.width);
     glUniform4f(at(p, "u_motion"), look.twist, look.curl, look.frequency, look.folds);
-    glUniform2f(at(p, "u_form"), look.flare, look.curtain ? 1.0f : 0.0f);
+    glUniform4f(at(p, "u_form"), look.flare, static_cast<float>(look.kind), look.facets, look.soft);
     glUniform3f(at(p, "u_grid"), static_cast<float>(kSilkColumns), static_cast<float>(kSilkRows),
                 static_cast<float>(look.sheets));
     glUniform3f(at(p, "u_light"), params.wave.r, params.wave.g, params.wave.b);
     glUniform4f(at(p, "u_material"), look.density, look.strength, look.hem, look.threads);
     glUniform1f(at(p, "u_gain"), params.brightness);
-    glUniform2f(at(p, "u_spark"), 0.0f, 0.0f);
+    glUniform3f(at(p, "u_spark"), 0.0f, 0.0f, 0.0f);
     glBindVertexArray(silk_vao);
     glEnable(GL_BLEND);
     // "Screen" blending: light fills what is left up to white, so crossing
@@ -482,7 +484,7 @@ struct renderer::impl {
     glDrawElementsInstanced(GL_TRIANGLES, silk_index_count, GL_UNSIGNED_SHORT, nullptr, look.sheets);
     ++draw_calls;
     if (params.sparks > 0.0f) {
-      glUniform2f(at(p, "u_spark"), 1.0f, 0.0030f);
+      glUniform3f(at(p, "u_spark"), 1.0f, 0.0030f, look.petals ? 1.0f : 0.0f);
       glUniform1f(at(p, "u_gain"), params.brightness * params.sparks);
       glDrawArraysInstanced(GL_TRIANGLES, 0, 6, kSparks);
       ++draw_calls;
@@ -624,6 +626,13 @@ struct renderer::impl {
     glDeleteShader(rounded_vertex_shader);
     if (!rounded_ok) {
       return false;
+    }
+
+    GLint extensions = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
+    for (GLint i = 0; i < extensions; ++i) {
+      const auto* name = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+      if (name != nullptr && std::strcmp(name, "GL_EXT_texture_compression_s3tc") == 0) dxt = true;
     }
 
     gradient_program = build_program(shader::kFullscreenVert, shader::kGradientFrag, "gradient");
@@ -834,6 +843,54 @@ bool renderer::create_texture(int width, int height, const std::uint8_t* rgba,
   out.width_ = width;
   out.height_ = height;
   return true;
+}
+
+bool renderer::reads_dxt() const noexcept { return impl_ && impl_->dxt; }
+
+bool renderer::update_texture(texture& out, int width, int height, int format,
+                              const std::uint8_t* data, std::size_t size) {
+  if (!impl_ || !impl_->ready || data == nullptr || (format != 0 && !impl_->dxt)) return false;
+  impl_->flush_shapes();
+  impl_->flush_batch();
+  const GLenum kind = format == 1   ? GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+                      : format == 3 ? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+                                    : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+  const bool fresh = out.id_ == 0 || out.width_ != width || out.height_ != height;
+  if (fresh) {
+    destroy_texture(out);
+    GLuint id = 0;
+    glGenTextures(1, &id);
+    out.id_ = id;
+    out.width_ = width;
+    out.height_ = height;
+  }
+  glBindTexture(GL_TEXTURE_2D, out.id_);
+  if (fresh) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  }
+  if (format != 0) {
+    const auto bytes = static_cast<GLsizei>(size);
+    if (fresh) {
+      glCompressedTexImage2D(GL_TEXTURE_2D, 0, kind, width, height, 0, bytes, data);
+    } else {
+      glCompressedTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, kind, bytes, data);
+    }
+  } else if (fresh) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+  } else {
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data);
+  }
+  glBindTexture(GL_TEXTURE_2D, 0);
+  impl_->current_texture = 0;
+  if (!fresh) return true;
+  const GLenum error = glGetError();
+  if (error == GL_NO_ERROR) return true;
+  log_line("[gfx] renderer: picture %dx%d format %d refused: 0x%04x", width, height, format, error);
+  destroy_texture(out);
+  return false;
 }
 
 bool renderer::load_texture(const char* path, texture& out) {

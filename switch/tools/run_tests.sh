@@ -50,6 +50,7 @@ fi
 (cd "$SANDBOX" && "$BUILD/launcher_tests") >"$BUILD/logs/unit.log" 2>&1
 count "$BUILD/logs/unit.log" $? "launcher_tests"
 cp "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Sample.p3t" "$BUILD/sample.p3t"  # for the themes run
+cp "$SANDBOX/sdmc:/switch/SwitchXMB/Flip.p3t" "$BUILD/moving.p3t"
 rm -rf "$BUILD/content-fixture"
 "$BUILD/maxmb_content_tests" "$BUILD/content-fixture" >"$BUILD/logs/content.log" 2>&1
 count "$BUILD/logs/content.log" $? "maxmb_content_tests"
@@ -71,6 +72,7 @@ run() {
   if [ -n "${PS3_THEME:-}" ]; then
     mkdir -p "$SANDBOX/sdmc:/switch/SwitchXMB/themes"
     cp "$BUILD/sample.p3t" "$SANDBOX/sdmc:/switch/SwitchXMB/themes/"
+    cp "$BUILD/moving.p3t" "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Zmoving.p3t"
   fi
   mkdir -p "$SHOTS/$height"
   (cd "$SANDBOX" && xvfb-run -a -s "-screen 0 1920x1080x24" "$BUILD/launcher_headless" \

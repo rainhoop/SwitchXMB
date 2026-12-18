@@ -29,6 +29,10 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 constexpr std::size_t kMaxFile = 64u << 20;
 constexpr std::size_t kMaxPart = 16u << 20;
+constexpr std::size_t kMaxScene = 160u << 20;
+constexpr std::size_t kMaxMoving = 48u << 20;  // kept in memory while the theme is on
+// Raised when the importer learns something, so old folders are redone.
+constexpr const char* kImportMark = "import=2";
 
 // Read-only view; every access is checked because the file is not trusted.
 struct View {
@@ -48,6 +52,11 @@ struct View {
     if (size < 2 || at > size - 2) return 0;
     return static_cast<std::uint32_t>(data[at]) << 8 | data[at + 1];
   }
+  // For compiled scripts, which are little-endian.
+  [[nodiscard]] std::uint32_t le32(std::size_t at) const {
+    const std::uint32_t v = u32(at);
+    return v >> 24 | (v >> 8 & 0xFF00u) | (v << 8 & 0xFF0000u) | v << 24;
+  }
   [[nodiscard]] std::string text(std::size_t at) const {
     std::string out;
     while (at < size && data[at] != 0 && out.size() < 200) {
@@ -57,6 +66,18 @@ struct View {
     return out;
   }
 };
+
+// A zlib stream; "" when it is damaged or larger than `limit`.
+Bytes unpack(View raw, std::size_t limit) {
+  if (raw.size <= 6) return {};
+  unsigned long size = 0;
+  unsigned long source = static_cast<unsigned long>(raw.size - 2);
+  if (puff(nullptr, &size, raw.data + 2, &source) != 0 || size == 0 || size > limit) return {};
+  Bytes out(size);
+  source = static_cast<unsigned long>(raw.size - 2);
+  if (puff(out.data(), &size, raw.data + 2, &source) != 0) return {};
+  return out;
+}
 
 // The file is a header, a tree of named elements, tables of ids and strings,
 // and the packed files themselves. All numbers are big-endian.
@@ -68,8 +89,8 @@ struct Archive {
     std::string name;
   };
 
-  bool open(View file) {
-    if (file.size < 0x40 || std::memcmp(file.data, "P3TF", 4) != 0) return false;
+  bool open(View file, const char* magic) {
+    if (file.size < 0x40 || std::memcmp(file.data, magic, 4) != 0) return false;
     tree = file.part(file.u32(0x08), file.u32(0x0C));
     ids = file.part(file.u32(0x10), file.u32(0x14));
     strings = file.part(file.u32(0x18), file.u32(0x1C));
@@ -108,19 +129,17 @@ struct Archive {
     if (type == 7 || type == 8) return ids.text(static_cast<std::size_t>(tree.u32(at + 4)) + 4);
     return {};
   }
+  [[nodiscard]] int number(const Element& element, std::string_view name, int fallback) const {
+    const std::size_t at = attribute(element, name);
+    return at != 0 && tree.u32(at) == 1 ? static_cast<int>(tree.u32(at + 4)) : fallback;
+  }
   // Pictures and sounds are zlib streams, photos are stored as they are.
   [[nodiscard]] Bytes file(const Element& element, std::string_view name) const {
     const std::size_t at = attribute(element, name);
     if (at == 0 || tree.u32(at) != 6) return {};
     const View raw = files.part(tree.u32(at + 4), tree.u32(at + 8));
     if (raw.size > 6 && (raw.data[0] & 0x0F) == 8 && raw.u16(0) % 31 == 0) {
-      unsigned long size = 0;
-      unsigned long source = static_cast<unsigned long>(raw.size - 2);
-      if (puff(nullptr, &size, raw.data + 2, &source) == 0 && size > 0 && size <= kMaxPart) {
-        Bytes out(size);
-        source = static_cast<unsigned long>(raw.size - 2);
-        if (puff(out.data(), &size, raw.data + 2, &source) == 0) return out;
-      }
+      if (Bytes out = unpack(raw, kMaxPart); !out.empty()) return out;
     }
     return raw.size > 0 ? Bytes(raw.data, raw.data + raw.size) : Bytes{};
   }
@@ -244,6 +263,273 @@ Bytes make_png(const Picture& picture) {
   return out;
 }
 
+// ---- the scene of a dynamic theme
+//
+// A RAF file is the same kind of tree: actors (a model with a material),
+// materials, textures and a compiled script. Most dynamic themes made from a
+// video are a pack of pictures on one flat model, switched by the script.
+// Those are turned into a MovingPicture; scenes with real 3D are not.
+
+int block_size(int format) { return format == 1 ? 8 : 16; }
+
+struct Frame {
+  int width = 0;
+  int height = 0;
+  int format = -1;
+  std::size_t pitch = 0;  // bytes between rows of blocks (or pixels), 0 = swizzled
+  View pixels;
+};
+
+Frame read_gtf(View file) {
+  Frame out;
+  if (file.size < 48 || file.data[27] != 0) return out;
+  const int kind = file.data[24] & ~0x60;
+  const bool linear = (file.data[24] & 0x20) != 0;
+  out.width = static_cast<int>(file.u16(32));
+  out.height = static_cast<int>(file.u16(34));
+  if (out.width < 16 || out.height < 16 || out.width > 2048 || out.height > 2048) return out;
+  const int format = kind == 0x86 ? 1 : kind == 0x87 ? 3 : kind == 0x88 ? 5 : kind == 0x85 ? 0 : -1;
+  if (format < 0) return out;
+  const auto w = static_cast<std::size_t>(out.width);
+  const auto h = static_cast<std::size_t>(out.height);
+  const std::size_t tight = format == 0 ? w * 4 : (w + 3) / 4 * static_cast<std::size_t>(block_size(format));
+  const std::size_t rows = format == 0 ? h : (h + 3) / 4;
+  out.pitch = linear && file.u32(40) >= tight ? file.u32(40) : format == 0 && !linear ? 0 : tight;
+  out.pixels = file.part(file.u32(16), file.u32(20));
+  const std::size_t need = out.pitch == 0 ? tight * rows : out.pitch * (rows - 1) + tight;
+  if (out.pixels.size >= need) out.format = format;
+  return out;
+}
+
+// Rows without gaps; RGBA is put in order (the PS3 keeps ARGB).
+void copy_frame(const Frame& frame, std::uint8_t* to) {
+  const auto w = static_cast<std::size_t>(frame.width);
+  const auto h = static_cast<std::size_t>(frame.height);
+  if (frame.format != 0) {
+    const std::size_t tight = (w + 3) / 4 * static_cast<std::size_t>(block_size(frame.format));
+    for (std::size_t y = 0; y < (h + 3) / 4; ++y) {
+      std::memcpy(to + y * tight, frame.pixels.data + y * frame.pitch, tight);
+    }
+    return;
+  }
+  const auto spread = [&](std::size_t x, std::size_t y) {  // Morton order
+    std::size_t out = 0;
+    int shift = 0;
+    for (std::size_t bit = 1; bit < std::max(w, h); bit <<= 1) {
+      if (bit < w) out |= ((x & bit) != 0 ? std::size_t{1} : 0) << shift++;
+      if (bit < h) out |= ((y & bit) != 0 ? std::size_t{1} : 0) << shift++;
+    }
+    return out * 4;
+  };
+  for (std::size_t y = 0; y < h; ++y) {
+    for (std::size_t x = 0; x < w; ++x) {
+      const std::size_t at = frame.pitch == 0 ? spread(x, y) : y * frame.pitch + x * 4;
+      if (at + 4 > frame.pixels.size) continue;
+      const std::uint8_t* from = frame.pixels.data + at;
+      std::uint8_t* px = to + (y * w + x) * 4;
+      px[0] = from[1];
+      px[1] = from[2];
+      px[2] = from[3];
+      px[3] = from[0];
+    }
+  }
+}
+
+// The still shown until the pictures are loaded. Transparency is dropped.
+Picture decode(int width, int height, int format, const std::uint8_t* data) {
+  Picture out;
+  out.width = static_cast<std::size_t>(width);
+  out.height = static_cast<std::size_t>(height);
+  out.rgba.assign(out.width * out.height * 4, 255);
+  if (format == 0) {
+    for (std::size_t i = 0; i < out.rgba.size(); ++i) out.rgba[i] = i % 4 == 3 ? 255 : data[i];
+    return out;
+  }
+  const auto block = static_cast<std::size_t>(block_size(format));
+  for (std::size_t by = 0; by < (out.height + 3) / 4; ++by) {
+    for (std::size_t bx = 0; bx < (out.width + 3) / 4; ++bx) {
+      const std::uint8_t* b = data + (by * ((out.width + 3) / 4) + bx) * block + (block - 8);
+      const int first = b[0] | b[1] << 8;
+      const int second = b[2] | b[3] << 8;
+      std::array<std::array<int, 3>, 4> colour{};
+      const auto expand = [](int v) {
+        return std::array<int, 3>{(v >> 11 & 31) * 255 / 31, (v >> 5 & 63) * 255 / 63, (v & 31) * 255 / 31};
+      };
+      colour[0] = expand(first);
+      colour[1] = expand(second);
+      const bool four = format != 1 || first > second;
+      for (std::size_t c = 0; c < 3; ++c) {
+        const int p = colour[0][c];
+        const int q = colour[1][c];
+        colour[2][c] = four ? (2 * p + q) / 3 : (p + q) / 2;
+        colour[3][c] = four ? (p + 2 * q) / 3 : 0;
+      }
+      for (std::size_t i = 0; i < 16; ++i) {
+        const std::size_t x = bx * 4 + i % 4;
+        const std::size_t y = by * 4 + i / 4;
+        if (x >= out.width || y >= out.height) continue;
+        const auto pick = static_cast<std::size_t>(b[4 + i / 4] >> (2 * (i % 4)) & 3);
+        for (std::size_t c = 0; c < 3; ++c) {
+          out.rgba[(y * out.width + x) * 4 + c] = static_cast<std::uint8_t>(colour[pick][c]);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// Finds "name = number" in the compiled script (VSMX): the name is pushed by
+// its index and followed by the constant. Nothing is run. < 0 = not there.
+float script_number(View script, std::string_view name) {
+  if (script.size < 52 || std::memcmp(script.data, "VSMX", 4) != 0) return -1.0f;
+  const View code = script.part(script.le32(8), script.le32(12));
+  const View names = script.part(script.le32(40), script.le32(44));
+  std::uint32_t index = 0;
+  bool known = false;
+  for (std::size_t at = 0; at < names.size && !known; ++index) {
+    const std::string entry = names.text(at);
+    known = entry == name;
+    at += entry.size() + 1;
+  }
+  if (!known) return -1.0f;
+  --index;
+  for (std::size_t at = 0; at + 16 <= code.size; at += 8) {
+    if ((code.le32(at) & 0xFF) != 0x2E || code.le32(at + 4) != index) continue;
+    const std::uint32_t kind = code.le32(at + 8) & 0xFF;
+    const std::uint32_t bits = code.le32(at + 12);
+    float value = -1.0f;
+    if (kind == 0x26) {
+      value = static_cast<float>(bits);
+    } else if (kind == 0x27) {
+      std::memcpy(&value, &bits, sizeof(value));
+    } else {
+      continue;
+    }
+    return value >= 0.0f && value < 3600.0f ? value : -1.0f;
+  }
+  return -1.0f;
+}
+
+void put_le(std::FILE* file, int value) {
+  for (int i = 0; i < 4; ++i) std::fputc(value >> (8 * i) & 255, file);
+}
+
+// Writes background.anim and the first picture as background.png. Returns ""
+// or why the scene cannot be shown.
+std::string import_scene(const Bytes& packed, const std::string& folder) {
+  Bytes raw;
+  if (packed.size() > 16 && std::memcmp(packed.data(), "_RAF", 4) == 0) {
+    raw = unpack({packed.data() + 8, packed.size() - 8}, kMaxScene);
+  } else {
+    raw = packed;
+  }
+  Archive scene;
+  if (!scene.open({raw.data(), raw.size()}, "RAFO")) return "scene not readable";
+  const std::vector<Archive::Element> elements = scene.elements();
+  using Links = std::vector<std::pair<std::string, int>>;
+  const auto named = [](const Links& list, const std::string& id) {
+    const auto found = std::find_if(list.begin(), list.end(), [&](const auto& e) { return e.first == id; });
+    return found != list.end() ? found->second : -1;
+  };
+  Links materials;  // id -> file of its first texture
+  Links textures;   // id -> file
+  std::vector<const Archive::Element*> files;
+  std::vector<std::pair<std::string, std::string>> uses;  // material -> texture id
+  struct Actor {
+    std::string model, material;
+  };
+  std::vector<Actor> actors;
+  int script = -1;
+  std::string material;
+  for (const Archive::Element& e : elements) {
+    if (e.name == "actor") actors.push_back({scene.text(e, "model"), scene.text(e, "material")});
+    if (e.name == "script") script = scene.number(e, "fileindex", -1);
+    if (e.name == "material") material = scene.text(e, "id");
+    if (e.name == "_texture") uses.emplace_back(material, scene.text(e, "texref"));
+    if (e.name == "texture") textures.emplace_back(scene.text(e, "id"), scene.number(e, "fileindex", -1));
+    if (e.name == "file") files.push_back(&e);
+  }
+  for (const auto& [id, texture] : uses) {
+    if (named(materials, id) < 0) materials.emplace_back(id, named(textures, texture));
+  }
+  const auto content = [&](int index) -> View {
+    if (index < 0 || index >= static_cast<int>(files.size())) return {};
+    const std::size_t at = scene.attribute(*files[static_cast<std::size_t>(index)], "src");
+    if (at == 0 || scene.tree.u32(at) != 6) return {};
+    return scene.files.part(scene.tree.u32(at + 4), scene.tree.u32(at + 8));
+  };
+  // The model most actors share carries the pictures.
+  std::string model;
+  std::ptrdiff_t most = 0;
+  for (const Actor& actor : actors) {
+    const auto same = std::count_if(actors.begin(), actors.end(),
+                                    [&](const Actor& a) { return a.model == actor.model; });
+    if (same > most) {
+      most = same;
+      model = actor.model;
+    }
+    if (most * 2 > static_cast<std::ptrdiff_t>(actors.size())) break;
+  }
+  std::vector<Frame> frames;
+  for (const Actor& actor : actors) {
+    if (actor.model != model) continue;
+    const Frame frame = read_gtf(content(named(materials, actor.material)));
+    if (frame.format < 0 || frame.width < 256 || frame.height < 128) continue;
+    if (!frames.empty() && (frame.width != frames[0].width || frame.height != frames[0].height ||
+                            frame.format != frames[0].format)) {
+      continue;
+    }
+    frames.push_back(frame);
+  }
+  if (frames.empty() || frames.size() * 10 < actors.size() * 6) return "3D scene is not supported";
+
+  MovingPicture moving;
+  moving.width = frames[0].width;
+  moving.height = frames[0].height;
+  moving.format = frames[0].format;
+  const std::size_t size = moving.frame_size();
+  const View code = content(script);
+  const bool slides = frames.size() <= 12;
+  float seconds = script_number(code, "duration");
+  float fade = script_number(code, "switch_time");
+  if (seconds <= 0.0f) seconds = slides ? 6.0f : 0.1f;
+  if (fade < 0.0f) fade = slides ? 1.0f : 0.0f;
+  std::size_t step = 1;  // a very long film loses every second picture
+  while (size * ((frames.size() + step - 1) / step) > kMaxMoving) step *= 2;
+  moving.frames = static_cast<int>((frames.size() + step - 1) / step);
+  moving.frame_ms = static_cast<int>(std::clamp(seconds * 1000.0f, 16.0f, 120000.0f)) * static_cast<int>(step);
+  moving.fade_ms =
+      static_cast<int>(std::clamp(fade * 1000.0f, 0.0f, static_cast<float>(moving.frame_ms) * 0.5f));
+
+  Bytes one(size);
+  copy_frame(frames[0], one.data());
+  if (!write_file(folder + "/background.png",
+                  make_png(decode(moving.width, moving.height, moving.format, one.data())))) {
+    return "cannot write";
+  }
+  if (moving.frames < 2) return {};
+  const std::string path = folder + kMovingFile;
+  std::FILE* file = std::fopen(path.c_str(), "wb");
+  if (file == nullptr) return "cannot write";
+  std::fwrite("XMBA", 1, 4, file);
+  for (const int v : {moving.width, moving.height, moving.format, moving.frames, moving.frame_ms, moving.fade_ms}) {
+    put_le(file, v);
+  }
+  bool ok = true;
+  for (std::size_t i = 0; ok && i < frames.size(); i += step) {
+    copy_frame(frames[i], one.data());
+    ok = std::fwrite(one.data(), 1, size, file) == size;
+  }
+  ok = std::fclose(file) == 0 && ok;
+  if (!ok) {
+    std::remove(path.c_str());
+    return "cannot write";
+  }
+  log_line("[theme] moving background: %d pictures %dx%d, %d ms each", moving.frames, moving.width,
+           moving.height, moving.frame_ms);
+  return {};
+}
+
 // PlayStation ADPCM: blocks of 16 bytes hold 28 samples.
 std::vector<std::int16_t> read_vag(const Bytes& bytes, std::uint32_t& rate) {
   static constexpr std::array<std::array<int, 2>, 5> kFilter{
@@ -347,15 +633,23 @@ Rgb average(const Picture& picture, float from, float to) {
   return out;
 }
 
-bool is_there(const std::string& path) {
-  struct stat info{};
-  return stat(path.c_str(), &info) == 0;
-}
-
 struct Found {
   std::string file;
   std::string folder;
+  bool again = false;
 };
+
+// 0 = no theme there, 1 = unpacked by an older version, 2 = up to date. A
+// folder made by hand counts as up to date.
+int folder_state(const std::string& folder) {
+  std::FILE* file = std::fopen((folder + "/theme.txt").c_str(), "r");
+  if (file == nullptr) return 0;
+  std::array<char, 2048> text{};
+  const std::size_t size = std::fread(text.data(), 1, text.size(), file);
+  std::fclose(file);
+  const std::string_view view(text.data(), size);
+  return view.find("source=ps3") != view.npos && view.find(kImportMark) == view.npos ? 1 : 2;
+}
 
 std::vector<Found> unpacked_files() {
   std::vector<Found> out;
@@ -371,7 +665,9 @@ std::vector<Found> unpacked_files() {
     if (ext != ".p3t") continue;
     const std::string folder =
         std::string(kThemeDir) + "/" + Library::clean_folder_name(name.substr(0, dot));
-    if (!is_there(folder + "/theme.txt")) out.push_back({std::string(kThemeDir) + "/" + name, folder});
+    if (const int state = folder_state(folder); state < 2) {
+      out.push_back({std::string(kThemeDir) + "/" + name, folder, state == 1});
+    }
   }
   closedir(dir);
   return out;
@@ -394,7 +690,7 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
     if (!ok) return "cannot read";
   }
   Archive archive;
-  if (!archive.open({bytes.data(), bytes.size()})) return "not a PS3 theme";
+  if (!archive.open({bytes.data(), bytes.size()}, "P3TF")) return "not a PS3 theme";
   const std::vector<Archive::Element> elements = archive.elements();
 
   mkdir(kThemeDir, 0777);
@@ -405,7 +701,7 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
   Rgb top{0.10f, 0.11f, 0.13f};
   Rgb bottom{0.42f, 0.44f, 0.48f};
   bool background = false;
-  bool animated = false;
+  std::string moving;  // why the moving background is missing
   int icons = 0;
   int sounds = 0;
   for (const Archive::Element& element : elements) {
@@ -420,7 +716,6 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
     } else if (element.name == "localizedinfo") {
       if (archive.text(element, "locale") == "ru") name_ru = archive.text(element, "name");
     } else if (element.name == "bgimage") {
-      animated = animated || archive.attribute(element, "anim") != 0;
       for (const char* size : {"hd", "sd"}) {
         if (background) break;
         const Bytes picture = archive.file(element, size);
@@ -429,6 +724,10 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
         if (!png && (picture[0] != 0xFF || picture[1] != 0xD8)) continue;
         background = write_file(folder + (png ? "/background.png" : "/background.jpg"), picture);
         if (!background) return "cannot write";
+      }
+      if (!background && archive.attribute(element, "anim") != 0) {
+        moving = import_scene(archive.file(element, "anim"), folder);
+        background = moving.empty();
       }
     } else if (element.name == "icon") {
       const std::string id = archive.text(element, "id");
@@ -475,18 +774,55 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
   std::fprintf(file, "name=%s\n", name.c_str());
   if (!name_ru.empty()) std::fprintf(file, "name_ru=%s\n", name_ru.c_str());
   if (!author.empty()) std::fprintf(file, "author=%s\n", author.c_str());
-  std::fprintf(file, "source=ps3\n");
+  std::fprintf(file, "source=ps3\n%s\n", kImportMark);
   hex("top", top, 0.5f);
   hex("bottom", bottom, 0.9f);
   // Pictures of PS3 themes are shown without the wave, as the PS3 does.
   std::fprintf(file, "waves=%s\nsparks=%d\nstatus=frame\n", background ? "none" : "ribbon",
                background ? 0 : 1);
   if (icons > 0) std::fprintf(file, "icons=color\n");
-  if (animated && !background) std::fprintf(file, "# the animated PS3 scene is not supported\n");
   if (std::fclose(file) != 0) return "cannot write";
-  log_line("[theme] %s: background %s, %d icons, %d sounds%s", path.c_str(),
-           background ? "yes" : "no", icons, sounds, animated ? ", animated scene skipped" : "");
+  log_line("[theme] %s: background %s, %d icons, %d sounds%s%s", path.c_str(),
+           background ? "yes" : "no", icons, sounds, moving.empty() ? "" : ", ", moving.c_str());
   return {};
+}
+
+std::size_t MovingPicture::frame_size() const {
+  const auto w = static_cast<std::size_t>(width);
+  const auto h = static_cast<std::size_t>(height);
+  return format == 0 ? w * h * 4
+                     : (w + 3) / 4 * ((h + 3) / 4) * static_cast<std::size_t>(block_size(format));
+}
+
+bool load_moving(const std::string& path, MovingPicture& out, const std::atomic<bool>& stop) {
+  std::FILE* file = std::fopen(path.c_str(), "rb");
+  if (file == nullptr) return false;
+  std::array<std::uint8_t, 28> head{};
+  bool ok = std::fread(head.data(), 1, head.size(), file) == head.size() &&
+            std::memcmp(head.data(), "XMBA", 4) == 0;
+  const View view{head.data(), head.size()};
+  std::array<int, 6> v{};
+  for (std::size_t i = 0; i < v.size(); ++i) v[i] = static_cast<int>(view.le32(4 + i * 4));
+  ok = ok && v[0] > 0 && v[1] > 0 && v[0] <= 2048 && v[1] <= 2048 && v[3] > 0 && v[3] < 100000 &&
+       v[4] > 0 && v[5] >= 0 && v[5] < v[4] && (v[2] == 0 || v[2] == 1 || v[2] == 3 || v[2] == 5);
+  if (ok) {
+    out.width = v[0];
+    out.height = v[1];
+    out.format = v[2];
+    out.frames = v[3];
+    out.frame_ms = v[4];
+    out.fade_ms = v[5];
+    const std::size_t size = out.frame_size() * static_cast<std::size_t>(out.frames);
+    ok = size <= kMaxMoving;
+    if (ok) out.data.resize(size);
+    for (std::size_t at = 0; ok && at < size;) {
+      const std::size_t part = std::min<std::size_t>(size - at, 256u << 10);
+      ok = !stop && std::fread(out.data.data() + at, 1, part, file) == part;
+      at += part;
+    }
+  }
+  std::fclose(file);
+  return ok;
 }
 
 bool new_p3t_files() { return !unpacked_files().empty(); }
@@ -496,7 +832,11 @@ P3tImport import_new_p3t() {
   for (const Found& found : unpacked_files()) {
     const std::string problem = import_p3t(found.file, found.folder);
     if (problem.empty()) {
-      ++out.added;
+      if (found.again) {
+        out.renewed.push_back(found.folder);
+      } else {
+        ++out.added;
+      }
       continue;
     }
     log_line("[theme] %s: %s", found.file.c_str(), problem.c_str());

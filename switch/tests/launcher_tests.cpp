@@ -7,6 +7,7 @@
 #include "launcher/theme.hpp"
 #include "sample_p3t.hpp"
 
+#include <atomic>
 #include <cmath>
 #include "paths.hpp"
 
@@ -32,7 +33,7 @@ void write(const std::string& path, const std::string& text) {
   std::ofstream(path, std::ios::binary) << text;
 }
 
-std::string read(const std::string& path) {
+std::string contents(const std::string& path) {
   std::ostringstream out;
   out << std::ifstream(path, std::ios::binary).rdbuf();
   return out.str();
@@ -62,7 +63,7 @@ int main() {
   Settings settings;
   load_settings(settings);
   check(settings.steamgriddb_key == "old-key", "key comes over from the old folder");
-  check(!read(std::string(kLegacyDir) + "/config.txt").empty(), "the old file is kept");
+  check(!contents(std::string(kLegacyDir) + "/config.txt").empty(), "the old file is kept");
 
   settings.color = 7;
   settings.status_style = 2;
@@ -95,10 +96,12 @@ int main() {
   made.sparks = 0;
   made.panels = 1;
   made.status = 2;
+  made.icon_set = "romfs:/themes/neon";
   const std::string folder = save_theme(made);
   const Theme read = load_theme(folder, true);
   check(read.name == made.name && read.has_colors && !read.has_wave, "theme is written and read");
-  check(read.waves == 2 && read.speed == 50 && read.panels == 1 && read.status == 2,
+  check(read.waves == 2 && read.speed == 50 && read.panels == 1 && read.status == 2 &&
+            read.icon_set == made.icon_set,
         "theme keeps its settings");
   check(std::abs(read.bottom[1] - 0.6f) < 0.01f, "theme keeps its colours");
   write(folder + "/theme.txt", "top=#12\nbottom=red\nwaves=lava\nspeed=9999\n=\n");
@@ -107,7 +110,7 @@ int main() {
   check(load_theme("sdmc:/nowhere", true).path.empty(), "a missing theme is no theme");
 
   {
-    const std::string jpeg = ::read("sdmc:/art/0.jpg");
+    const std::string jpeg = contents("sdmc:/art/0.jpg");
     const sample::Bytes whole = sample::theme({jpeg.begin(), jpeg.end()});
     const auto store = [](const std::string& path, const sample::Bytes& bytes) {
       write(path, std::string(bytes.begin(), bytes.end()));
@@ -120,16 +123,39 @@ int main() {
     check(ps3.name == "Образец" && ps3.author == "Tester" && ps3.ps3, "PS3 theme: names");
     check(ps3.color_icons && ps3.waves == 4 && ps3.sparks == 0, "PS3 theme: look");
     check(ps3.has_colors && std::abs(ps3.bottom[2] - 0.75f * 0.9f) < 0.02f, "PS3 theme: colours of the preview");
-    check(::read(at + "/background.jpg") == jpeg, "PS3 theme: picture");
-    check(::read(at + "/icons/categories/icon_category_game.png").starts_with("\x89PNG"), "PS3 theme: icons");
-    check(::read(at + "/preview.png").starts_with("\x89PNG"), "PS3 theme: preview");
-    const std::string click = ::read(at + "/sounds/up.wav");
+    check(contents(at + "/background.jpg") == jpeg, "PS3 theme: picture");
+    check(contents(at + "/icons/categories/icon_category_game.png").starts_with("\x89PNG"), "PS3 theme: icons");
+    check(contents(at + "/preview.png").starts_with("\x89PNG"), "PS3 theme: preview");
+    const std::string click = contents(at + "/sounds/up.wav");
     check(click.starts_with("RIFF") && click.size() == 44 + 64 * 28 * 4, "PS3 theme: sounds");
     store("sdmc:/moving.p3t", sample::theme({}));
     check(import_p3t("sdmc:/moving.p3t", std::string(kThemeDir) + "/Moving").empty(), "a moving theme opens");
     const Theme moving = load_theme(std::string(kThemeDir) + "/Moving", false);
     check(moving.name == "Sample" && moving.picture.empty() && moving.waves == 0,
           "a moving theme gets the wave instead of its scene");
+    const auto scene_to = [&](const char* name, const sample::Bytes& scene) {
+      store("sdmc:/scene.p3t", sample::theme({}, scene));
+      const std::string folder = std::string(kThemeDir) + "/" + name;
+      check(import_p3t("sdmc:/scene.p3t", folder).empty(), "a dynamic theme opens");
+      return load_theme(folder, false);
+    };
+    const Theme flip = scene_to("Flip", sample::packed_scene(sample::scene()));
+    check(!flip.moving.empty() && !flip.picture.empty() && flip.waves == 4, "pictures of a scene become a background");
+    MovingPicture film;
+    const std::atomic<bool> go{false};
+    check(load_moving(flip.moving, film, go), "a moving background is read");
+    check(film.width == 256 && film.height == 128 && film.format == 1 && film.frames == 3 &&
+              film.data.size() == 3 * 16384 && film.data[16384] == 0xE0,
+          "its pictures are in order");
+    check(film.frame_ms == 250 && film.fade_ms == 100, "its speed comes from the script");
+    const Theme solid = scene_to("Solid", sample::packed_scene(sample::scene(true)));
+    check(solid.moving.empty() && solid.waves == 0, "a 3D scene is left out");
+    write(std::string(kThemeDir) + "/Sample/theme.txt", "name=Old\nsource=ps3\n");
+    check(new_p3t_files(), "a theme of an older version is noticed");
+    const P3tImport again = import_new_p3t();
+    check(again.added == 0 && again.renewed.size() == 1 && !new_p3t_files(), "and unpacked once more");
+    write(std::string(kThemeDir) + "/Flip/background.anim", "XMBA");
+    check(!load_moving(flip.moving, film, go), "a damaged background is refused");
     store("sdmc:/bad.p3t", {'n', 'o'});
     check(!import_p3t("sdmc:/bad.p3t", std::string(kThemeDir) + "/Bad").empty(), "another file is refused");
     // Damaged files may fail, but must not crash or hang.
@@ -144,6 +170,18 @@ int main() {
       import_p3t("sdmc:/hurt.p3t", std::string(kThemeDir) + "/Hurt");
     }
     check(true, "400 damaged PS3 themes are survived");
+    const sample::Bytes good = sample::scene();
+    for (int round = 0; round < 200; ++round) {
+      sample::Bytes hurt = good;
+      for (int i = 0; i < 10; ++i) hurt[next() % (i < 7 ? 1800 : hurt.size())] = static_cast<std::uint8_t>(next());
+      if (round % 4 == 0) hurt.resize(next() % hurt.size());
+      store("sdmc:/hurt.p3t", sample::theme({}, round % 2 == 0 ? hurt : sample::packed_scene(hurt)));
+      import_p3t("sdmc:/hurt.p3t", std::string(kThemeDir) + "/Hurt");
+    }
+    check(true, "200 damaged scenes are survived");
+    write(std::string(kThemeDir) + "/Moving.p3t", "");
+    store("sdmc:/switch/SwitchXMB/Flip.p3t", sample::theme({}, sample::packed_scene(good)));
+    std::remove((std::string(kThemeDir) + "/Moving.p3t").c_str());
   }
 
   Library library;

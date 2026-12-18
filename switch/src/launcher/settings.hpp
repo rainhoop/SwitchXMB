@@ -10,7 +10,8 @@ struct Settings {
   // Theme
   int language = 0;        // 0 system, 1 Russian, 2 English
   int color = -1;          // -1 follows the month, 0..17 fixed, 100 from the theme
-  int waves = 0;           // 0 ribbon, 1 silk, 2 threads, 3 aurora, 4 none
+  int waves = 0;           // 0 ribbon, 1 silk, 2 threads, 3 aurora, 4 none, 5 tide, 6 dunes, 7 grid,
+                           // 8 helix, 9 facets, 10 smoke, 11 petals
   int waves_over = 1;      // waves in front of pictures
   int picture = 0;         // 1 = picture under the waves, see `wallpaper`
   int panels = 0;          // 0 frosted glass, 1 classic
@@ -37,7 +38,8 @@ struct Settings {
   int sort = 0;            // 0 recent, 1 name, 2 play time, 3 publisher
   int game_view = 1;       // "All games": 0 list, 1 grid, 2 cover flow
   int game_art = 1;
-  int game_video = 1;      // 0 off, 1 in place of the cover, 2 behind the menu
+  int game_video = 1;      // 0 off, 1 on the right, 2 behind the menu
+  int focus_blur = 1;      // everything around the focused game loses focus
   int video_sound = 2;     // 0..3
   int big_cover = 1;       // large cover of the focused game on the right
   int auto_art = 1;        // 0 never, 1 SteamGridDB, 2 all sources
@@ -47,6 +49,7 @@ struct Settings {
   std::string steamgriddb_key;
   std::string active_user;
   std::string theme;       // folder of the chosen theme, "" = standard look
+  std::string icons;       // "" = of the theme, "standard", or a theme folder
   std::string wallpaper;   // picture file, "" = background.png in the data folder
 };
 

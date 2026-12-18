@@ -123,7 +123,10 @@ struct wave_look {
   float strength = 1.0f;
   float hem = 0.0f;
   float threads = 0.0f;    // > 0: draw this many threads instead of cloth
-  bool curtain = false;    // hangs and folds sideways, like an aurora
+  int kind = 0;            // 0 cloth, 1 curtain, 2 swell (filled to the bottom), 3 plane with a grid
+  float facets = 0.0f;     // > 0: flat pieces, this many along the cloth
+  float soft = 0.0f;       // 0 = crisp edge, 1 = melts away
+  bool petals = false;     // falling petals instead of dust
 };
 
 struct background_params {
@@ -214,6 +217,13 @@ class renderer {
   // driver, so the caller may release them immediately.
   bool create_texture(int width, int height, const std::uint8_t* rgba,
                       texture& out);
+
+  // One picture of a moving background: DXT1/3/5 blocks or RGBA8 (format 0).
+  // Reuses the texture when the size stays. Without mipmaps.
+  bool update_texture(texture& out, int width, int height, int format, const std::uint8_t* data,
+                      std::size_t size);
+  // The GPU reads DXT pictures.
+  [[nodiscard]] bool reads_dxt() const noexcept;
 
   // PNG loading through SDL2_image (the same decoder used by step 4).
   bool load_texture(const char* path, texture& out);

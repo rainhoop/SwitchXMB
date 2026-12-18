@@ -26,7 +26,7 @@ struct Field {
 constexpr Field kFields[] = {
     {"language", &Settings::language, 0, 2},
     {"color", &Settings::color, -1, 100},
-    {"waves", &Settings::waves, 0, 4},
+    {"waves", &Settings::waves, 0, 11},
     {"waves_over", &Settings::waves_over, 0, 1},
     {"picture", &Settings::picture, 0, 1},
     {"panels", &Settings::panels, 0, 1},
@@ -50,6 +50,7 @@ constexpr Field kFields[] = {
     {"game_view", &Settings::game_view, 0, 2},
     {"game_art", &Settings::game_art, 0, 1},
     {"game_video", &Settings::game_video, 0, 2},
+    {"focus_blur", &Settings::focus_blur, 0, 1},
     {"video_sound", &Settings::video_sound, 0, 3},
     {"big_cover", &Settings::big_cover, 0, 1},
     {"auto_art", &Settings::auto_art, 0, 2},
@@ -66,6 +67,7 @@ constexpr TextField kTextFields[] = {
     {"steamgriddb_key", &Settings::steamgriddb_key},
     {"active_user", &Settings::active_user},
     {"theme", &Settings::theme},
+    {"icons", &Settings::icons},
     {"wallpaper", &Settings::wallpaper},
 };
 

@@ -2,6 +2,8 @@
 // Writes a small .p3t of our own making, so the importer can be tested without
 // any file of a real theme.
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -20,15 +22,22 @@ inline void pad(Bytes& out, std::size_t step) {
   while (out.size() % step != 0) out.push_back(0);
 }
 
-// zlib stream with one stored block; `data` is below 64 KiB.
+// zlib stream of stored blocks.
 inline Bytes packed(const Bytes& data) {
-  Bytes out{0x78, 0x01, 1};
-  const auto n = static_cast<std::uint32_t>(data.size());
-  for (const std::uint32_t v : {n, ~n}) {
-    out.push_back(static_cast<std::uint8_t>(v));
-    out.push_back(static_cast<std::uint8_t>(v >> 8));
-  }
-  out.insert(out.end(), data.begin(), data.end());
+  Bytes out{0x78, 0x01};
+  std::size_t at = 0;
+  do {
+    const std::size_t part = std::min<std::size_t>(data.size() - at, 60000);
+    out.push_back(at + part == data.size() ? 1 : 0);
+    const auto n = static_cast<std::uint32_t>(part);
+    for (const std::uint32_t v : {n, ~n}) {
+      out.push_back(static_cast<std::uint8_t>(v));
+      out.push_back(static_cast<std::uint8_t>(v >> 8));
+    }
+    out.insert(out.end(), data.begin() + static_cast<std::ptrdiff_t>(at),
+               data.begin() + static_cast<std::ptrdiff_t>(at + part));
+    at += part;
+  } while (at < data.size());
   put(out, 0, 4);  // the importer does not need the checksum
   return out;
 }
@@ -77,14 +86,15 @@ struct Node {
   std::vector<std::pair<std::string, Bytes>> files;
   std::string id;
   std::vector<Node> children;
+  std::vector<std::pair<std::string, std::uint32_t>> numbers = {};
 };
 
 class Writer {
  public:
-  Bytes write(const Node& root) {
+  Bytes write(const Node& root, const char* magic = "P3TF") {
     node(root, 0xFFFFFFFFu);
     Bytes out;
-    word(out, "P3TF");
+    word(out, magic);
     put(out, 0x110, 4);
     std::uint32_t at = 0x40;
     for (const Bytes* part : {&tree_, &ids_, &strings_, &none_, &none_, &files_}) {
@@ -114,12 +124,16 @@ class Writer {
   std::uint32_t node(const Node& n, std::uint32_t parent) {
     const auto at = static_cast<std::uint32_t>(tree_.size());
     put(tree_, text(n.name), 4);
-    put(tree_, static_cast<std::uint32_t>(n.texts.size() + n.files.size() + (n.id.empty() ? 0 : 1)), 4);
+    put(tree_, static_cast<std::uint32_t>(n.texts.size() + n.numbers.size() + n.files.size() + (n.id.empty() ? 0 : 1)), 4);
     put(tree_, parent, 4);
     for (int i = 0; i < 4; ++i) put(tree_, 0xFFFFFFFFu, 4);
     for (const auto& [key, value] : n.texts) {
       put(tree_, text(key), 4); put(tree_, 3, 4);
       put(tree_, text(value), 4); put(tree_, static_cast<std::uint32_t>(value.size()), 4);
+    }
+    for (const auto& [key, value] : n.numbers) {
+      put(tree_, text(key), 4); put(tree_, 1, 4);
+      put(tree_, value, 4); put(tree_, 0, 4);
     }
     for (const auto& [key, value] : n.files) {
       put(tree_, text(key), 4); put(tree_, 6, 4);
@@ -149,15 +163,76 @@ class Writer {
   std::map<std::string, std::uint32_t> known_;
 };
 
-// `picture` is a JPEG or PNG file; without one the theme only has an
-// animated scene, which SwitchXMB cannot show.
-inline Bytes theme(const Bytes& picture) {
+// A DXT1 texture of one RGB565 colour, 256x128.
+inline Bytes gtf(std::uint32_t colour) {
+  Bytes out;
+  put(out, 0x02020000u, 4); put(out, 16384, 4); put(out, 1, 4); put(out, 0, 4);
+  put(out, 0x80, 4); put(out, 16384, 4);
+  out.push_back(0xA6); out.push_back(1); out.push_back(2); out.push_back(0);
+  put(out, 0xAAE4, 4);
+  put(out, 256, 2); put(out, 128, 2); put(out, 1, 2); put(out, 0, 2);
+  put(out, 512, 4);
+  while (out.size() < 0x80) out.push_back(0);
+  for (int block = 0; block < 64 * 32; ++block) {
+    out.push_back(static_cast<std::uint8_t>(colour));
+    out.push_back(static_cast<std::uint8_t>(colour >> 8));
+    for (int i = 0; i < 6; ++i) out.push_back(0);
+  }
+  return out;
+}
+
+// A compiled script that only sets duration = 0.25 and switch_time = 0.1.
+inline Bytes script() {
+  Bytes out;
+  const auto le = [&](std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+  };
+  word(out, "VSMX");
+  const std::string names = std::string("other") + '\0' + "duration" + '\0' + "switch_time" + '\0';
+  for (const std::uint32_t v : {0x10000u, 52u, 32u, 0u, 0u, 0u, 0u, 0u, 0u, 84u,
+                                static_cast<std::uint32_t>(names.size()), 3u}) le(v);
+  for (const std::uint32_t v : {0x2Eu, 1u, 0x27u, 0x3E800000u, 0x2Eu, 2u, 0x27u, 0x3DCCCCCDu}) le(v);
+  word(out, names);
+  return out;
+}
+
+// The scene of a dynamic theme: pictures on one model, switched by a script.
+// With `solid` every actor has its own model, as in a real 3D scene.
+inline Bytes scene(bool solid = false) {
+  Node actors{"scene", {}, {}, {}, {}};
+  Node materials{"materialtable", {}, {}, {}, {}};
+  Node textures{"texturetable", {}, {}, {}, {}};
+  Node files{"filetable", {}, {}, {}, {}};
+  std::uint32_t n = 0;
+  for (const std::uint32_t colour : {0xF800u, 0x07E0u, 0x001Fu}) {
+    const std::string id = std::to_string(n);
+    actors.children.push_back({"actor", {{"model", solid ? "mdl_" + id : "mdl"}, {"material", "mtrl_" + id}}, {}, {}, {}});
+    materials.children.push_back({"material", {}, {}, "mtrl_" + id, {{"_texture", {{"texref", id + ".gtf"}}, {}, {}, {}}}});
+    textures.children.push_back({"texture", {}, {}, id + ".gtf", {}, {{"fileindex", n}}});
+    files.children.push_back({"file", {}, {{"src", gtf(colour)}}, {}, {}});
+    ++n;
+  }
+  actors.children.push_back({"script", {}, {}, {}, {}, {{"fileindex", n}}});
+  files.children.push_back({"file", {}, {{"src", script()}}, {}, {}});
+  return Writer().write({"raf", {}, {}, {}, {actors, materials, textures, files}}, "RAFO");
+}
+inline Bytes packed_scene(const Bytes& raw) {
+  Bytes out;
+  word(out, "_RAF");
+  put(out, static_cast<std::uint32_t>(raw.size()), 4);
+  const Bytes body = packed(raw);
+  out.insert(out.end(), body.begin(), body.end());
+  return out;
+}
+
+// `picture` is a JPEG or PNG file; without one the theme has a moving scene.
+inline Bytes theme(const Bytes& picture, const Bytes& moving = Bytes(32, 1)) {
   Node info{"info", {{"name", "Sample"}, {"author", "Tester"}},
             {{"preview", packed(gim(48, 27, 0x2060C0FFu))}}, {}, {}};
   info.children.push_back({"localizedinfo", {{"locale", "ru"}, {"name", "Образец"}}, {}, {}, {}});
   const Bytes icon = packed(gim(30, 30, 0xFFC040FFu));
   Node image{"bgimage", {}, {}, {}, {}};
-  image.files.emplace_back(picture.empty() ? "anim" : "hd", picture.empty() ? Bytes(32, 1) : picture);
+  image.files.emplace_back(picture.empty() ? "anim" : "hd", picture.empty() ? moving : picture);
   return Writer().write(
       {"theme", {}, {}, {}, {
           {"infotable", {}, {}, {}, {info}},
