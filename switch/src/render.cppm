@@ -273,6 +273,9 @@ class renderer {
   void draw_blur(const render_target& source, render_target& destination,
                  int axis, int radius);
 
+  // Smooths stair steps of `source` into `destination` (same size).
+  void draw_smooth(const render_target& source, render_target& destination);
+
   // Fullscreen gradient and cloth. Draws into the current target.
   void draw_background(const background_params& params);
 

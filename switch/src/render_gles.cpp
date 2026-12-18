@@ -328,6 +328,7 @@ struct renderer::impl {
   GLuint gradient_program = 0;
   GLuint silk_program = 0;
   GLuint blur_program = 0;
+  GLuint smooth_program = 0;
   GLuint glass_program = 0;
   GLuint video_program = 0;
   GLuint silk_vao = 0;
@@ -638,10 +639,11 @@ struct renderer::impl {
     gradient_program = build_program(shader::kFullscreenVert, shader::kGradientFrag, "gradient");
     silk_program = build_program(shader::kSilkVert, shader::kSilkFrag, "silk");
     blur_program = build_program(shader::kFullscreenVert, shader::kBlurFrag, "blur");
+    smooth_program = build_program(shader::kFullscreenVert, shader::kSmoothFrag, "smooth");
     glass_program = build_program(shader::kQuadVert, shader::kGlassFrag, "glass");
     video_program = build_program(shader::kQuadVert, shader::kVideoFrag, "video");
     return gradient_program != 0 && silk_program != 0 && blur_program != 0 &&
-           glass_program != 0 && video_program != 0;
+           smooth_program != 0 && glass_program != 0 && video_program != 0;
   }
 
   bool initialize_buffers() {
@@ -732,10 +734,11 @@ struct renderer::impl {
       white_texture = 0;
     }
     for (const GLuint program :
-         {gradient_program, silk_program, blur_program, glass_program, video_program}) {
+         {gradient_program, silk_program, blur_program, smooth_program, glass_program, video_program}) {
       if (program != 0) glDeleteProgram(program);
     }
-    gradient_program = silk_program = blur_program = glass_program = video_program = 0;
+    gradient_program = silk_program = blur_program = smooth_program = 0;
+    glass_program = video_program = 0;
     if (silk_vao != 0) glDeleteVertexArrays(1, &silk_vao);
     if (silk_indices != 0) glDeleteBuffers(1, &silk_indices);
     silk_vao = silk_indices = 0;
@@ -1163,6 +1166,33 @@ void renderer::draw_blur(const render_target& source, render_target& destination
   glUniform2f(impl::at(p, "u_step"), axis == 0 ? 1.0f / static_cast<float>(source.width_) : 0.0f,
               axis == 0 ? 0.0f : 1.0f / static_cast<float>(source.height_));
   glUniform1f(impl::at(p, "u_radius"), static_cast<float>(radius));
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, source.texture_);
+  glBindVertexArray(impl_->fullscreen_vao);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glBindVertexArray(0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  impl_->current_texture = 0;
+  ++impl_->draw_calls;
+}
+
+void renderer::draw_smooth(const render_target& source, render_target& destination) {
+  if (!impl_ || !impl_->ready || !source.valid() || !destination.valid() ||
+      source.texture_ == destination.texture_) {
+    return;
+  }
+  impl_->flush_shapes();
+  impl_->flush_batch();
+  glBindFramebuffer(GL_FRAMEBUFFER, destination.framebuffer_);
+  impl_->current_framebuffer = destination.framebuffer_;
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_BLEND);
+  glViewport(0, 0, destination.width_, destination.height_);
+  const GLuint p = impl_->smooth_program;
+  glUseProgram(p);
+  glUniform1i(impl::at(p, "u_texture"), 0);
+  glUniform2f(impl::at(p, "u_step"), 1.0f / static_cast<float>(source.width_),
+              1.0f / static_cast<float>(source.height_));
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, source.texture_);
   glBindVertexArray(impl_->fullscreen_vao);

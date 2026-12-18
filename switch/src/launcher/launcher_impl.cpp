@@ -571,11 +571,12 @@ struct Launcher::Impl {
   // ---------------------------------------------------------- GL objects
   render_target scene;
   render_target scene_msaa;
+  render_target scene_raw;  // resolved, its edges not smoothed yet
   render_target blur_a;
   render_target blur_b;
   float scene_scale = 0.0f;
   bool scene_aa = false;
-  float auto_scale = 1.0f;
+  float auto_scale = 1.5f;  // of the waves, see best_scale()
   int slow_seconds = 0;
   int calm_seconds = 0;
   bool raised = false;      // the size went up again once
@@ -896,7 +897,13 @@ struct Launcher::Impl {
 
   void run_action(SystemAction action, const std::string& argument = {}) {
     const std::string error = platform.run(action, argument);
-    if (!error.empty()) {
+    if (!error.empty() && action == SystemAction::home_menu) {
+      message(S("Нажмите HOME на контроллере", "Press HOME on the controller"),
+              S("Система не дала открыть меню HOME из приложения. Нажмите кнопку HOME, "
+                "затем выберите «Системные настройки». SwitchXMB останется открытым.",
+                "The system did not let the app open the HOME menu. Press the HOME button, "
+                "then choose System Settings. SwitchXMB stays open."));
+    } else if (!error.empty()) {
       std::string hint = S("Код ошибки: ", "Error code: ") + error;
       if (!platform.application_mode()) {
         hint += S("\nСейчас SwitchXMB запущен в режиме апплета. Запустите его, "
@@ -1422,11 +1429,11 @@ struct Launcher::Impl {
                            "Opens the console's controller window."),
                          badge("xmb/controller"),
                          [this] { run_action(SystemAction::controllers); }));
-    out.push_back(action("switch", S("Меню HOME", "HOME Menu"),
-                         S("Остальное — обновление прошивки, родительский контроль, перенос "
-                           "данных, экран телевизора — есть только в системных настройках.",
-                           "The rest (system update, parental controls, data transfer, TV output) "
-                           "exists only in the system settings."),
+    out.push_back(action("switch", S("Системные настройки", "System Settings"),
+                         S("Открывает меню HOME, там выберите «Системные настройки»: обновление прошивки, родительский контроль, перенос "
+                           "данных и экран телевизора есть только там.",
+                           "Opens the HOME menu; choose System Settings there. System update, "
+                           "parental controls, data transfer and TV output exist only there."),
                          sys("items/icon_switch_settings"),
                          [this] { run_action(SystemAction::home_menu); }));
     out.push_back(action("system", S("Сведения о системе", "System Information"),
@@ -4574,9 +4581,13 @@ struct Launcher::Impl {
   }
 
   // ============================================================== scene
+  // On the small screen the waves are drawn larger and scaled down, which
+  // smooths their outlines. A television has the pixels already.
+  float best_scale() const { return height <= 720 && settings.antialias != 0 ? 1.5f : 1.0f; }
+
   bool sync_targets() {
     const float scale =
-        settings.render_scale == 0 ? auto_scale : static_cast<float>(settings.render_scale) / 100.0f;
+        settings.render_scale == 0 ? std::min(auto_scale, best_scale()) : static_cast<float>(settings.render_scale) / 100.0f;
     const int w = std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * scale)));
     const int h = std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * scale)));
     const bool aa = settings.antialias != 0 && gfx->max_samples() >= 4;
@@ -4587,6 +4598,7 @@ struct Launcher::Impl {
       gfx->destroy_render_target(scene_msaa);
       log_line("[xmb] anti-aliasing target unavailable, drawing without it");
     }
+    if (aa) (void)gfx->create_render_target(w, h, scene_raw);
     const int bw = std::max(8, width / 4);
     const int bh = std::max(8, height / 4);
     (void)gfx->create_render_target(bw, bh, blur_a);
@@ -4598,6 +4610,7 @@ struct Launcher::Impl {
 
   void release_targets() {
     gfx->destroy_render_target(scene);
+    gfx->destroy_render_target(scene_raw);
     gfx->destroy_render_target(scene_msaa);
     gfx->destroy_render_target(blur_a);
     gfx->destroy_render_target(blur_b);
@@ -4685,7 +4698,9 @@ struct Launcher::Impl {
       video_ready = gfx->upload_video(planes);
     }
     const bool film = settings.game_video == 2 && video_t > 0.004f && video_frame.width > 0;
-    if (wallpaper_now.empty() && art_shown.empty() && !film) {
+    // Pictures stay as they are; only the bare waves need their edges smoothed.
+    const bool bare = wallpaper_now.empty() && art_shown.empty() && !film;
+    if (bare) {
       gfx->draw_background(params);
     } else {
       const wave_look look = params.look;
@@ -4715,7 +4730,9 @@ struct Launcher::Impl {
       gfx->draw_background(params);
     }
     gfx->end_frame();
-    if (msaa) gfx->resolve_target(scene_msaa, scene);
+    const bool soften = msaa && bare && scene_raw.valid();
+    if (msaa) gfx->resolve_target(scene_msaa, soften ? scene_raw : scene);
+    if (soften) gfx->draw_smooth(scene_raw, scene);
 
     own_t = std::max(art_t, film ? video_t : 0.0f);
     if ((blur_t > 0.004f || spot_t > 0.004f || glass()) && blur_a.valid() && blur_b.valid()) {
@@ -5680,9 +5697,10 @@ void Launcher::report_frame_time(double average_ms, double late) {
   d.slow_seconds = slow ? d.slow_seconds + 1 : 0;
   d.calm_seconds = late < 0.05 ? d.calm_seconds + 1 : 0;
   if (d.slow_seconds >= 3 && d.auto_scale > 0.5f) {
+    d.auto_scale = std::min(d.auto_scale, d.best_scale());
     d.keep_scale = d.raised;  // full size was too much after all
     d.auto_scale -= 0.25f;
-  } else if (d.calm_seconds >= 30 && d.auto_scale < 1.0f && !d.keep_scale) {
+  } else if (d.calm_seconds >= 30 && d.auto_scale < d.best_scale() && !d.keep_scale) {
     d.raised = true;
     d.auto_scale += 0.25f;
   } else {
@@ -5695,7 +5713,7 @@ void Launcher::report_frame_time(double average_ms, double late) {
 
 int Launcher::background_percent() const {
   return impl_->settings.render_scale == 0
-             ? static_cast<int>(std::lround(impl_->auto_scale * 100.0f))
+             ? static_cast<int>(std::lround(std::min(impl_->auto_scale, impl_->best_scale()) * 100.0f))
              : impl_->settings.render_scale;
 }
 

@@ -1,3 +1,6 @@
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1  // fileno()
+#endif
 #include "log.hpp"
 
 #include "paths.hpp"
@@ -47,6 +50,7 @@ bool log_file_open() {
 void log_flush() {
   if (g_log != nullptr) {
     std::fflush(g_log);
+    fsync(fileno(g_log));  // survives being closed from the HOME menu
   }
 }
 

@@ -327,6 +327,8 @@ class SwitchPlatform final : public Platform {
   }
 
   std::string run(SystemAction action, const std::string& argument) override {
+    log_line("[xmb] system action %d", static_cast<int>(action));
+    log_flush();
     switch (action) {
       case SystemAction::shutdown:
         return power("shutdown", application_ ? appletRequestToShutdown() : appletStartShutdownSequence(), false);
@@ -339,10 +341,14 @@ class SwitchPlatform final : public Platform {
       case SystemAction::controllers: {
         HidLaControllerSupportArg options;
         hidLaCreateControllerSupportArg(&options);
-        const Result result = hidLaShowControllerSupport(nullptr, &options);
+        // The ordinary call only opens a window when the console thinks one is
+        // needed; this one always does, as the HOME menu's own button.
+        const u64 opened = armGetSystemTick();
+        const Result result = hidLaShowControllerSupportForSystem(nullptr, &options, true);
+        const bool shown = armTicksToNs(armGetSystemTick() - opened) > 700'000'000ULL;
         // Closing the window without pairing anything is reported as an error.
-        log_line("[xmb] controllers -> 0x%08x", result);
-        return {};
+        log_line("[xmb] controllers -> 0x%08x, window %s", result, shown ? "shown" : "not shown");
+        return R_SUCCEEDED(result) || shown ? std::string{} : error_code(result);
       }
       case SystemAction::create_user:
         return report("create user", pselShowUserCreator());
@@ -353,11 +359,7 @@ class SwitchPlatform final : public Platform {
       case SystemAction::browser:
         return browse(argument);
       case SystemAction::home_menu:
-        return report("home menu",
-                      appletGetAppletType() == AppletType_LibraryApplet
-                          ? libappletRequestHomeMenu()
-                          : appletPerformSystemButtonPressingIfInFocus(
-                                AppletSystemButtonType_HomeButtonShortPressing));
+        return home_menu();
       case SystemAction::internet:
         return internet();
       case SystemAction::mii:
@@ -901,6 +903,23 @@ class SwitchPlatform final : public Platform {
       spsmExit();
     }
     return report("spsmShutdown", fallback);
+  }
+
+  // Presses HOME for the user. The system may accept the request and still do
+  // nothing, so success is measured: while the HOME menu is shown this app is
+  // suspended and the short sleep takes much longer.
+  static std::string home_menu() {
+    if (appletGetAppletType() == AppletType_LibraryApplet) {
+      return report("home menu", libappletRequestHomeMenu());
+    }
+    const u64 asked = armGetSystemTick();
+    const Result result =
+        appletPerformSystemButtonPressingIfInFocus(AppletSystemButtonType_HomeButtonShortPressing);
+    svcSleepThread(700'000'000);
+    const bool left = armTicksToNs(armGetSystemTick() - asked) > 1'000'000'000ULL;
+    log_line("[xmb] home menu -> 0x%08x, %s", result, left ? "shown" : "not shown");
+    if (left) return {};
+    return R_FAILED(result) ? error_code(result) : std::string("HOME");
   }
 
   static std::string browse(const std::string& url) {

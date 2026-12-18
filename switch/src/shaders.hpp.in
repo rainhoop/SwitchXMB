@@ -12,5 +12,6 @@ inline constexpr const char* kRoundedRectVert = R"GLSL(@ROUNDED_RECT_VERTEX_SHAD
 inline constexpr const char* kRoundedRectFrag = R"GLSL(@ROUNDED_RECT_FRAGMENT_SHADER@)GLSL";
 inline constexpr const char* kGlassFrag = R"GLSL(@GLASS_FRAGMENT_SHADER@)GLSL";
 inline constexpr const char* kBlurFrag = R"GLSL(@BLUR_FRAGMENT_SHADER@)GLSL";
+inline constexpr const char* kSmoothFrag = R"GLSL(@SMOOTH_FRAGMENT_SHADER@)GLSL";
 inline constexpr const char* kVideoFrag = R"GLSL(@VIDEO_FRAGMENT_SHADER@)GLSL";
 }  // namespace xmb::shader

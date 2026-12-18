@@ -6,7 +6,7 @@ set(XMB_VERSION "1.5.0")
 # Every shader is compiled into the binary as a string constant.
 foreach(shader
     fullscreen.vert gradient.frag silk.vert silk.frag quad.vert texture.frag
-    text.frag rounded_rect.vert rounded_rect.frag glass.frag blur.frag video.frag)
+    text.frag rounded_rect.vert rounded_rect.frag glass.frag blur.frag smooth.frag video.frag)
   string(REPLACE ".vert" "_VERTEX_SHADER" name "${shader}")
   string(REPLACE ".frag" "_FRAGMENT_SHADER" name "${name}")
   string(TOUPPER "${name}" name)
