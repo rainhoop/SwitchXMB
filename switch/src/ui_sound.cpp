@@ -1,8 +1,9 @@
 // PSP/PS3 style XMB interface sounds from the bundled icon+sound pack.
 //
-// The chunks are decoded once at startup and live for the whole session. The
-// music player owns Mix_OpenAudio()/Mix_Quit(), so this module never touches
-// the device state or calls Mix_Init() itself.
+// The chunks are decoded once at startup and live for the whole session. Step 6
+// retired the music rail from the app shell, so this module now owns the
+// SDL_mixer device for the interface sounds (Mix_Init/Mix_OpenAudio here,
+// Mix_CloseAudio/Mix_Quit in ui_sounds_shutdown).
 
 #include "ui_sound.hpp"
 
@@ -30,6 +31,7 @@ constexpr std::array<const char*, kSoundCount> kSoundPaths{{
 
 std::array<Mix_Chunk*, kSoundCount> g_chunks{};
 bool g_ready = false;
+bool g_audio_open = false;
 
 std::size_t index_of(ui_sound sound) {
   return static_cast<std::size_t>(sound);
@@ -40,6 +42,14 @@ std::size_t index_of(ui_sound sound) {
 void ui_sounds_initialize() {
   if (g_ready) {
     return;
+  }
+  // OGG is the interface-sound format; Mix_Init loads the decoder, and
+  // Mix_LoadWAV needs an open device before it can decode chunks.
+  (void)Mix_Init(MIX_INIT_OGG);
+  if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 4096) != 0) {
+    log_line("[OpenXMB] ui sound: Mix_OpenAudio failed: %s", Mix_GetError());
+  } else {
+    g_audio_open = true;
   }
   int loaded = 0;
   for (std::size_t index = 0; index < kSoundCount; ++index) {
@@ -76,6 +86,11 @@ void ui_sounds_shutdown() {
       Mix_FreeChunk(chunk);
       chunk = nullptr;
     }
+  }
+  if (g_audio_open) {
+    Mix_CloseAudio();
+    Mix_Quit();
+    g_audio_open = false;
   }
   g_ready = false;
 }

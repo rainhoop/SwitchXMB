@@ -1,14 +1,16 @@
-// OpenXMB Nintendo Switch port - step 5c-1.
+// MaXMB Switch port - Step 6: root XMB screen on the MaXMB view.
 // SDL2 + OpenGL ES 3.x context. The app shell owns window/context setup,
-// input, the GPU frame timer, memory sampling and logging. The XMB crossbar,
-// item rail and transitions live in openxmb.switch_xmb_screen and draw only
-// through the backend-neutral openxmb.switch_render interface.
+// input, the GPU frame timer, memory sampling and logging. The background,
+// theme, boot overlay and status bar are the Stage A/B/V shell; the XMB
+// crossbar, category row and item rail are drawn by openxmb.switch_maxmb_app
+// (maxmb::xmb_app_screen: xmb_navigator + xmb_view) instead of the legacy
+// xmb_screen. Legacy settings/context menus, title media and the music rail
+// are deferred to their MaXMB subsystems (see PORTING_NOTES.md).
 //
-// Step 5c-1 keeps the desktop 1920x1080 logical canvas, normalises it to the
-// current drawable (720p handheld / 1080p dock) and uses flat quads, text,
-// clipping and scaling only. Glass, blur, rounded rectangles, the captured
-// wave and the monthly background were stubs in 5c-1 and are implemented in
-// stages A/B; the remaining root-screen stubs are tracked in PORTING_NOTES.md.
+// Stage 6 keeps the desktop 1920x1080 logical canvas and normalises it to the
+// current drawable (720p handheld / 1080p dock). The MaXMB view draws icons,
+// labels, the grid highlight and the content-information panel; glass/blur/
+// MSAA targets stay in the shell for the background and status bar.
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -19,14 +21,10 @@
 #include "gpu_timer.hpp"
 #include "log.hpp"
 #include "memory_stats.hpp"
-#include "music_library.hpp"
-#include "music_player.hpp"
+#include "maxmb/xmb_layout.hpp"
+#include "maxmb/xmb_model.hpp"
 #include "ui_sound.hpp"
-#include "steamgriddb.hpp"
 #include "theme_order.hpp"
-#include "title_media.hpp"
-#include "title_provider.hpp"
-#include "xmb_layout.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,16 +35,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <string>
 #include <string_view>
 #include <unistd.h>
-#include <utility>
 
 import openxmb.switch_boot;
+import openxmb.switch_maxmb_app;
 import openxmb.switch_render;
 import openxmb.switch_scene;
 import openxmb.switch_status_bar;
 import openxmb.switch_theme;
-import openxmb.switch_xmb_screen;
 
 namespace {
 
@@ -57,42 +55,16 @@ using openxmb::render::render_target;
 using openxmb::render::renderer;
 using openxmb::switch_port::boot_milestones;
 using openxmb::switch_port::boot_overlay;
-using openxmb::switch_port::item_action;
-using openxmb::switch_port::kGamesCategoryIndex;
-using openxmb::switch_port::kMusicCategoryIndex;
-using openxmb::switch_port::kSettingsCategoryIndex;
-using openxmb::switch_port::kThemeCategoryIndex;
-using openxmb::switch_port::action_option_count;
-using openxmb::switch_port::item_action_has_value;
-using openxmb::switch_port::kItemActionCount;
-using openxmb::switch_port::load_music_tracks;
-using openxmb::switch_port::music_initialize;
-using openxmb::switch_port::music_play;
-using openxmb::switch_port::music_shutdown;
-using openxmb::switch_port::music_stop;
+using openxmb::switch_port::sample_boot;
+using openxmb::switch_port::set_ui_language;
+using openxmb::switch_port::status_bar;
+using openxmb::switch_port::theme_gradient;
+using openxmb::switch_port::theme_order_self_test;
+using openxmb::switch_port::ui_language;
 using openxmb::switch_port::ui_sound;
 using openxmb::switch_port::ui_sounds_initialize;
 using openxmb::switch_port::ui_sounds_play;
 using openxmb::switch_port::ui_sounds_shutdown;
-using openxmb::switch_port::resolve_steamgriddb_art;
-using openxmb::switch_port::resolve_title_background;
-using openxmb::switch_port::resolve_title_music;
-using openxmb::switch_port::set_ui_language;
-using openxmb::switch_port::steamgriddb_initialize;
-using openxmb::switch_port::steamgriddb_request;
-using openxmb::switch_port::steamgriddb_shutdown;
-using openxmb::switch_port::steamgriddb_take_ready;
-using openxmb::switch_port::ui_language;
-using openxmb::switch_port::sample_boot;
-using openxmb::switch_port::status_bar;
-using openxmb::switch_port::theme_gradient;
-using openxmb::switch_port::theme_order_self_test;
-using openxmb::switch_port::xmb_background;
-using openxmb::switch_port::xmb_effect;
-using openxmb::switch_port::xmb_render_stage;
-using openxmb::switch_port::xmb_layout_self_test;
-using openxmb::switch_port::xmb_nav;
-using openxmb::switch_port::xmb_screen;
 
 constexpr int kWindowWidth = 1280;
 constexpr int kWindowHeight = 720;
@@ -228,22 +200,35 @@ void log_gl_info() {
   }
 }
 
-// Background layer order cycled by physical Y. Captured wave and monthly
-// background are real passes since stage B3 (procedural, no captured geometry).
-// the monthly asset mode are reported by the debug overlay now so the hotkey
-// layout does not change when those passes land.
-const char* background_mode_name(xmb_background mode) {
+// Background layer order cycled by physical Y. The persisted app_config
+// background_choice is the single mode enum used by the shell; captured wave
+// and monthly background are internal passes kept for shader parity and are
+// migrated to original when read from config.
+const char* background_mode_name(background_choice mode) {
   switch (mode) {
-    case xmb_background::wave:
+    case background_choice::wave:
       return "waves (PSP-style layered bands over the month gradient)";
-    case xmb_background::original:
+    case background_choice::original:
       return "original (month gradient + ribbons)";
-    case xmb_background::captured_wave:
+    case background_choice::captured_wave:
       return "captured wave (silk ribbon)";
-    case xmb_background::monthly:
+    case background_choice::monthly:
       return "monthly background (clean gradient)";
   }
   return "(unknown)";
+}
+
+// Saved configs of the retired modes fall back to Original.
+background_choice effective_background_choice(background_choice choice) {
+  switch (choice) {
+    case background_choice::wave:
+      return background_choice::wave;
+    case background_choice::original:
+    case background_choice::captured_wave:
+    case background_choice::monthly:
+      return background_choice::original;
+  }
+  return background_choice::original;
 }
 
 // Current-month palette from the console clock. The desktop calls this
@@ -269,36 +254,6 @@ theme_gradient sample_theme_gradient(int month_override,
       month_override >= 0 && month_override < 12 ? month_override
                                                  : local_time.tm_mon;
   return openxmb::switch_port::month_gradient(month, effective_hour);
-}
-
-// The config stores the background as an enum with a different declaration
-// order than xmb_background (config lists original first for the default), so
-// the mapping is explicit.
-xmb_background to_xmb_background(background_choice choice) {
-  switch (choice) {
-    case background_choice::original:
-      return xmb_background::original;
-    case background_choice::wave:
-      return xmb_background::wave;
-    // The old modes are no longer offered; migrate saved configs to Original.
-    case background_choice::captured_wave:
-    case background_choice::monthly:
-      return xmb_background::original;
-  }
-  return xmb_background::original;
-}
-
-background_choice to_background_choice(xmb_background mode) {
-  switch (mode) {
-    case xmb_background::original:
-      return background_choice::original;
-    case xmb_background::wave:
-      return background_choice::wave;
-    case xmb_background::captured_wave:
-    case xmb_background::monthly:
-      return background_choice::original;
-  }
-  return background_choice::original;
 }
 
 struct RenderScale {
@@ -413,15 +368,6 @@ void install_fatal_signal_handlers() {
   }
 }
 
-// Stage V7: which source currently owns the Game background texture. User
-// files are authoritative; a finished SteamGridDB download may replace the
-// procedural background, but never a user image.
-enum class title_art_source {
-  none = 0,
-  user,
-  steamgriddb,
-};
-
 class App {
  public:
   ~App() { shutdown(); }
@@ -451,8 +397,8 @@ class App {
 
   bool init() {
     open_log();
-    log_line("[OpenXMB] step 5c-2c-0: SDL2 + GLES/EGL, minimal XMB with "
-             "per-effect switches and per-pass GPU timing, 1920x1080 layout");
+    log_line("[OpenXMB] step 6: SDL2 + GLES/EGL, MaXMB XMB view, background/"
+             "theme/boot/status bar shell, 1920x1080 layout");
     log_line("[OpenXMB] file log: %s", log_file_open() ? "open" : "unavailable");
 
     nxlink_fd_ = nxlinkStdio();
@@ -470,16 +416,13 @@ class App {
     sdl_initialized_ = true;
     log_line("[OpenXMB] SDL video driver: %s", SDL_GetCurrentVideoDriver());
 
-    // PNG for the port's own assets; JPG for the NACP icons cached from the
-    // console in title_provider.cpp.
+    // PNG for the port's own assets (romfs icons, status bar glyphs).
     const int image_flags = IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
     image_initialized_ = (image_flags & (IMG_INIT_PNG | IMG_INIT_JPG)) != 0;
     log_line("[OpenXMB] IMG_Init(png|jpg): flags=0x%x, ok=%s", image_flags,
              image_initialized_ ? "yes" : "no");
 
-    // Stage V5: per-game music is optional; failure leaves the launcher silent.
-    music_initialize();
-    // V10: short UI sounds share the mixer opened above.
+    // Short UI sounds share the mixer; a failure leaves the launcher silent.
     ui_sounds_initialize();
 
     const ContextRequest requests[] = {
@@ -538,13 +481,13 @@ class App {
     }
     log_line("[OpenXMB] drawable size: %dx%d", drawable_width_,
              drawable_height_);
-    (void)xmb_layout_self_test();
 
     // Stage B1/B3: the persisted config is read once, before the palette and
     // the first frame. It selects the blur quality, the background mode and an
     // optional fixed month (month=auto follows the console clock).
     load_app_config(config_);
-    background_mode_ = to_xmb_background(config_.background);
+    background_mode_ = effective_background_choice(config_.background);
+    config_.background = background_mode_;
 
     // Stage V3: pick the string table before initialize_text() shapes labels.
     set_ui_language(detect_system_language());
@@ -566,10 +509,8 @@ class App {
 
     // The default background is the desktop Original path: current month
     // gradient plus the procedural ribbon/dust layer. The theme anchor drives
-    // the window clear, the status bar tint and the glass icon tint.
+    // the window clear, the background and the status bar palette.
     theme_ = sample_theme_gradient(config_.month, config_.day_night);
-    xmb_screen_.set_icon_tint(
-        openxmb::switch_port::icon_colour(theme_.top));
     log_line("[OpenXMB] theme: month=%s anchor=rgb(%.3f, %.3f, %.3f), "
              "gradient top=rgb(%.3f, %.3f, %.3f) bottom=rgb(%.3f, %.3f, %.3f), "
              "night=%.2f",
@@ -577,65 +518,38 @@ class App {
              theme_.top[0], theme_.top[1], theme_.top[2], theme_.top[0],
              theme_.top[1], theme_.top[2], theme_.bottom[0], theme_.bottom[1],
              theme_.bottom[2], theme_.night_day_blend);
-    log_icon_tint();
-
-    // Stage V4: the Game rail is the real installed-application board. The
-    // catalogue must be filled before xmb_screen::initialize() shapes every
-    // label and loads the cached NACP icons.
-    const std::size_t installed_titles =
-        openxmb::switch_port::load_installed_titles();
-    log_line("[OpenXMB] titles: real installed catalogue, %zu entries",
-             installed_titles);
-
-    // Stage V6: the Music rail is the user's SD-card folder. Scan it before
-    // xmb_screen::initialize() shapes the labels and loads the icons.
-    const std::size_t music_tracks = load_music_tracks();
-    log_line("[OpenXMB] music: SD-card catalogue, %zu entries", music_tracks);
-
-    ensure_account();
 
     log_line("[OpenXMB] applet type: %d (0=application, 1=system, "
              "2=library, 3=overlay, 4=system application)",
              static_cast<int>(appletGetAppletType()));
 
-    // Stage V7: optional SteamGridDB artwork. The key is user-supplied; an
-    // empty key keeps the provider off. The API and image downloads run on a
-    // background worker, never on the render thread.
-    steamgriddb_initialize(config_.steamgriddb_key);
-
-    xmb_screen_.set_effect(xmb_effect::blur,
-                           config_.blur != blur_quality::off);
     log_line("[OpenXMB] background mode: %s (physical Y cycles, persisted)",
              background_mode_name(background_mode_));
 
-    // The offscreen target is created on demand by sync_render_target(): glass
-    // is on by default, so the background FBO is the normal path; at scale 1.0
-    // with glass and blur explicitly off the background renders straight into
-    // the drawable and no FBO exists.
-    if (!xmb_screen_.initialize(renderer_, drawable_width_, drawable_height_)) {
-      log_line("[OpenXMB] xmb: overlay initialization failed; background "
-               "will still render");
+    // Step 6: the root XMB crossbar is the MaXMB navigator + renderer-backed
+    // view, seeded from the base column descriptors. The background FBO is
+    // created on demand by sync_render_target() (render scale, blur, or the
+    // status-bar glass frame need it); no allocation happens in a frame.
+    if (!app_screen_.initialize(renderer_, drawable_width_, drawable_height_)) {
+      log_line("[OpenXMB] xmb app: view initialization failed");
+      return false;
     }
+    maxmb::base_columns_options column_options;
+    column_options.logged_in_once = true;
+    app_screen_.set_columns(maxmb::build_base_columns(column_options));
     sync_render_target();
     log_line("[OpenXMB] blur: %s (ZL cycles off/simplified/full; radius 20 px "
              "at 1080p, scaled by target height)",
              blur_quality_name(config_.blur));
-    if (xmb_screen_.effect_enabled(xmb_effect::glass)) {
-      xmb_screen_.prepare_glass(renderer_);
-    }
 
-    status_bar_.set_enabled(
-        xmb_screen_.effect_enabled(xmb_effect::status_bar));
+    status_bar_enabled_ = true;
+    status_bar_.set_enabled(status_bar_enabled_);
     status_bar_.set_style(static_cast<int>(config_.status_style));
     if (!status_bar_.initialize(renderer_, drawable_width_,
                                 drawable_height_)) {
       log_line("[OpenXMB] status bar initialization failed; frame, clock and "
                "button glyphs are disabled");
     }
-    xmb_screen_.set_background_mode(background_mode_);
-    sync_context_menu();
-    log_line("[OpenXMB] fx debug overlay: %s (- hold / Tab)",
-             xmb_screen_.debug_overlay() ? "on" : "off");
 
     // Desktop startup intro: identity, photosensitivity warning, then the
     // one-second UI reveal. The overlay is initialized here (text shaped once)
@@ -691,23 +605,21 @@ class App {
     log_line("[OpenXMB] quality: %s (auto reduces 1.0 -> 0.75 -> 0.5 after "
              "two 1 s windows above 20 ms; quality= in config.txt)",
              config_.auto_quality ? "auto" : "fixed");
-    log_line("[OpenXMB] fx state: %.*s (L3 = rounded, R3 = additive, "
-             "- tap = glass, - hold = fx debug, ZL = blur quality, ZR = status "
-             "bar)",
-             static_cast<int>(xmb_screen_.fx_state_name().size()),
-             xmb_screen_.fx_state_name().data());
-    log_line("[OpenXMB] controls: d-pad/left stick = navigate, A = select, "
+    log_line("[OpenXMB] controls: d-pad/left stick = navigate (up/down rows, "
+             "left/right categories in a picture grid), A = select/drill, "
              "B = back, L/R = category, physical X = render scale, physical "
-             "Y = background mode, L3 = rounded, R3 = additive, - tap = glass, "
-             "- hold = fx debug overlay, ZL = blur quality, ZR = status bar, "
-             "+ tap = context panel, + hold = exit, N/M = day-night/month "
-             "(keyboard)");
+             "Y = background mode, ZL = blur quality, ZR tap = status bar, "
+             "ZR hold / - hold / + tap = hints, - tap = status bar, + hold = "
+             "exit, N/M = day-night/month (keyboard). Options panel, title "
+             "media and music rail are deferred to their MaXMB subsystems");
+    log_line("[OpenXMB] xmb: MaXMB view + navigator, base columns=%zu",
+             app_screen_.navigator().columns().size());
     log_line("[OpenXMB] theme: anchor=rgb(%.3f, %.3f, %.3f), brightness=%.2f",
              theme_.top[0], theme_.top[1], theme_.top[2], kDefaultBrightness);
 
     const GLenum setup_error = glGetError();
     if (setup_error != GL_NO_ERROR) {
-      log_line("[OpenXMB] glGetError after step 5c-2b setup: 0x%04x",
+      log_line("[OpenXMB] glGetError after step 6 setup: 0x%04x",
                setup_error);
     }
     return true;
@@ -730,7 +642,6 @@ class App {
       const uint64_t elapsed_ticks = SDL_GetTicks64() - start_ticks_;
       const float elapsed_seconds =
           static_cast<float>(elapsed_ticks) / 1000.0f;
-      xmb_screen_.set_time(static_cast<double>(elapsed_seconds));
       update_wave_state(static_cast<double>(elapsed_seconds));
       const double boot_elapsed = boot_elapsed_seconds();
       if (boot_active() &&
@@ -758,12 +669,9 @@ class App {
                   key == SDLK_SPACE) {
                 dismiss_boot();
               }
-            } else if (key == SDLK_TAB) {
-              // Keyboard twin of holding '-' on the pad; used by the Linux
-              // preview build, harmless on the console.
-              const bool visible = xmb_screen_.toggle_debug_overlay();
-              log_line("[OpenXMB] fx debug overlay -> %s",
-                       visible ? "on" : "off");
+            } else if (key == SDLK_ESCAPE) {
+              exit_reason_ = "keyboard escape";
+              running = false;
             } else if (key == SDLK_h) {
               toggle_hints();
             } else if (key == SDLK_m) {
@@ -800,7 +708,7 @@ class App {
                 if (held_ms >= kDebugHoldMs) {
                   toggle_hints();
                 } else {
-                  toggle_effect(xmb_effect::status_bar);
+                  toggle_status_bar();
                 }
               }
             } else if (event.caxis.axis ==
@@ -836,40 +744,34 @@ class App {
             } else if (event.cbutton.button == kPhysicalY) {
               cycle_background_mode();
             } else if (event.cbutton.button ==
-                       SDL_CONTROLLER_BUTTON_LEFTSTICK) {
-              toggle_effect(xmb_effect::rounded);
-            } else if (event.cbutton.button ==
-                       SDL_CONTROLLER_BUTTON_RIGHTSTICK) {
-              toggle_effect(xmb_effect::additive);
-            } else if (event.cbutton.button ==
                        SDL_CONTROLLER_BUTTON_BACK) {
-              // '-' is overloaded: a short tap toggles glass, a hold
-              // (kDebugHoldMs) shows the FX debug overlay. The decision is
-              // made on release, so a hold never toggles glass first.
+              // '-' tap toggles the status bar, a hold (kDebugHoldMs) toggles
+              // the bottom hints. The decision is made on release, so a hold
+              // never toggles the bar first.
               back_pressed_ = true;
               back_pressed_ticks_ = SDL_GetTicks64();
             } else if (event.cbutton.button ==
                        SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
-              handle_horizontal(-1);
+              nav_category(-1);
             } else if (event.cbutton.button ==
                        SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
-              handle_horizontal(1);
+              nav_category(1);
             } else if (event.cbutton.button ==
                        SDL_CONTROLLER_BUTTON_DPAD_UP) {
-              handle_nav(xmb_nav::item_previous);
+              nav_vertical(-1, 0);
             } else if (event.cbutton.button ==
                        SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
-              handle_nav(xmb_nav::item_next);
+              nav_vertical(1, 0);
             } else if (event.cbutton.button ==
                        SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
-              handle_nav(xmb_nav::category_previous);
+              nav_category(-1);
             } else if (event.cbutton.button ==
                        SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-              handle_nav(xmb_nav::category_next);
+              nav_category(1);
             } else if (event.cbutton.button == kPhysicalA) {
-              handle_nav(xmb_nav::activate);
+              activate_selected();
             } else if (event.cbutton.button == kPhysicalB) {
-              handle_nav(xmb_nav::back);
+              nav_back();
             }
             break;
           case SDL_CONTROLLERBUTTONUP:
@@ -878,27 +780,25 @@ class App {
               const uint64_t held_ms =
                   SDL_GetTicks64() - start_pressed_ticks_;
               start_pressed_ = false;
-              if (held_ms >= kExitHoldMs) {
-                log_line("[OpenXMB] '+' held for %llu ms, exiting",
-                         static_cast<unsigned long long>(held_ms));
-                exit_reason_ = "controller plus hold";
-                running = false;
-              } else {
-                toggle_context_menu();
-              }
-            } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK &&
+                if (held_ms >= kExitHoldMs) {
+                  log_line("[OpenXMB] '+' held for %llu ms, exiting",
+                           static_cast<unsigned long long>(held_ms));
+                  exit_reason_ = "controller plus hold";
+                  running = false;
+                } else {
+                  // The Game/options context panel is deferred to the MaXMB
+                  // settings subsystem; a short '+' shows the button hints.
+                  toggle_hints();
+                }
+              } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK &&
                 back_pressed_) {
               const uint64_t held_ms =
                   SDL_GetTicks64() - back_pressed_ticks_;
               back_pressed_ = false;
               if (held_ms >= kDebugHoldMs) {
-                const bool visible = xmb_screen_.toggle_debug_overlay();
-                log_line("[OpenXMB] fx debug overlay -> %s (held - for %llu "
-                         "ms)",
-                         visible ? "on" : "off",
-                         static_cast<unsigned long long>(held_ms));
+                toggle_hints();
               } else {
-                toggle_effect(xmb_effect::glass);
+                toggle_status_bar();
               }
             }
             break;
@@ -930,7 +830,7 @@ class App {
 
       update_stick(static_cast<double>(elapsed_seconds));
       update_drawable_size();
-      update_title_media();
+      prepare_screen();
 
       const bool offscreen = render_target_.valid();
       const int render_width = offscreen ? render_target_.width() : drawable_width_;
@@ -943,25 +843,18 @@ class App {
 
       background_params background;
       switch (background_mode_) {
-        case xmb_background::wave:
+        case background_choice::wave:
           background.mode = background_mode::wave;
           break;
-        case xmb_background::original:
+        case background_choice::original:
           background.mode = background_mode::original;
           break;
-        case xmb_background::captured_wave:
+        case background_choice::captured_wave:
           background.mode = background_mode::captured_wave;
           break;
-        case xmb_background::monthly:
+        case background_choice::monthly:
           background.mode = background_mode::monthly;
           break;
-      }
-      // Stage V5: a highlighted Game with a user image replaces the procedural
-      // background. `background` is rebuilt each frame, so leaving the rail
-      // restores the configured mode automatically.
-      if (title_background_active_ && title_background_.valid()) {
-        background.mode = background_mode::image;
-        background.image = &title_background_;
       }
       // Desktop shell.cpp passes boot.wave_boot_time_seconds to the procedural
       // wave, and BootTimeline::sample() derives it from the raw elapsed
@@ -1053,11 +946,6 @@ class App {
         renderer_.draw_background(background);
         gpu_timer_.end_stage(gpu_stage::background);
 
-        // The halos belong to the scene the glass refracts. Drawing them into
-        // the offscreen target keeps the glass tile continuous with its
-        // surroundings; on the default framebuffer the opaque tile cut a dark
-        // seam through the halo.
-        draw_effects_into(render_width, render_height);
         renderer_.end_frame();
         if (msaa_bg_.valid()) {
           gpu_timer_.begin_stage(gpu_stage::blit);
@@ -1122,7 +1010,7 @@ class App {
           renderer_.push_clip({0.0f, 0.0f,
                                static_cast<float>(drawable_width_),
                                static_cast<float>(drawable_height_)});
-          draw_overlay();
+          draw_overlay(static_cast<double>(elapsed_seconds));
           renderer_.pop_clip();
           renderer_.end_frame();
           gpu_timer_.begin_stage(gpu_stage::blit);
@@ -1142,7 +1030,7 @@ class App {
           renderer_.push_clip({0.0f, 0.0f,
                                static_cast<float>(drawable_width_),
                                static_cast<float>(drawable_height_)});
-          draw_overlay();
+          draw_overlay(static_cast<double>(elapsed_seconds));
           renderer_.pop_clip();
           renderer_.end_frame();
         }
@@ -1154,11 +1042,10 @@ class App {
           gpu_timer_.begin_stage(gpu_stage::background);
           renderer_.draw_background(background);
           gpu_timer_.end_stage(gpu_stage::background);
-          draw_effects_into(drawable_width_, drawable_height_);
           renderer_.push_clip({0.0f, 0.0f,
                                static_cast<float>(drawable_width_),
                                static_cast<float>(drawable_height_)});
-          draw_overlay();
+          draw_overlay(static_cast<double>(elapsed_seconds));
           renderer_.pop_clip();
           renderer_.end_frame();
           gpu_timer_.begin_stage(gpu_stage::blit);
@@ -1173,11 +1060,10 @@ class App {
           gpu_timer_.begin_stage(gpu_stage::background);
           renderer_.draw_background(background);
           gpu_timer_.end_stage(gpu_stage::background);
-          draw_effects_into(drawable_width_, drawable_height_);
           renderer_.push_clip({0.0f, 0.0f,
                                static_cast<float>(drawable_width_),
                                static_cast<float>(drawable_height_)});
-          draw_overlay();
+          draw_overlay(static_cast<double>(elapsed_seconds));
           renderer_.pop_clip();
           renderer_.end_frame();
         }
@@ -1236,7 +1122,6 @@ class App {
 
         status_bar_.update();
         const GpuTimer::Report gpu = gpu_timer_.take_report();
-        record_effect_gpu(gpu);
         char gpu_text[160];
         if (gpu.have_samples) {
           std::snprintf(gpu_text, sizeof(gpu_text),
@@ -1256,18 +1141,17 @@ class App {
         log_line(
             "[OpenXMB] fps: %.1f (frames=%llu, frame ms avg/min/max="
             "%.2f/%.2f/%.2f, render ms avg/min/max=%.2f/%.2f/%.2f, %s, "
-            "mode=%s, fx=%.*s, scale=%s, target=%dx%d, drawable=%dx%d, "
-            "time=%.2fs)",
+            "mode=%s, xmb=%s level=%zu row=%d/%d, scale=%s, target=%dx%d, "
+            "drawable=%dx%d, time=%.2fs)",
             fps, static_cast<unsigned long long>(frames),
             frame_ms_sum * inverse_frames, frame_ms_min, frame_ms_max,
             render_ms_sum * inverse_frames, render_ms_min, render_ms_max,
             gpu_text, background_mode_name(background_mode_),
-            static_cast<int>(xmb_screen_.fx_state_name().size()),
-            xmb_screen_.fx_state_name().data(),
+            xmb_category_id(), app_screen_.level_count(),
+            app_screen_.selected_row() + 1, app_screen_.row_count(),
             kRenderScales[scale_index_].label, render_width, render_height,
             drawable_width_, drawable_height_, elapsed_seconds);
         log_pass_gpu(gpu);
-        log_effect_gpu();
         update_auto_quality(frame_ms_sum * inverse_frames);
 
         if (memory_stats_sample(memory_)) {
@@ -1291,20 +1175,11 @@ class App {
       }
     }
 
-    // V10.10: a staged preview commits on exit, so the state the user was
-    // looking at is what the next launch restores.
-    if (settings_dirty_ && settings_snapshot_valid_) {
-      save_app_config(config_);
-      settings_dirty_ = false;
-      log_line("[OpenXMB] options: pending settings saved on exit");
-    }
-
     log_line("[OpenXMB] exit after %llu frames, gl errors: %llu "
              "(reason: %s, log lines flushed per line)",
              static_cast<unsigned long long>(total_frames),
              static_cast<unsigned long long>(gl_error_count), exit_reason_);
     log_pass_gpu(gpu_timer_.take_report());
-    log_effect_gpu();
     log_flush();
   }
 
@@ -1320,20 +1195,11 @@ class App {
     }
     theme_ = next;
     background_fade_start_seconds_ = current_elapsed_seconds();
-    xmb_screen_.set_icon_tint(openxmb::switch_port::icon_colour(theme_.top));
     log_line("[OpenXMB] theme: month=%s anchor=rgb(%.3f, %.3f, %.3f), "
              "night=%.2f",
              openxmb::switch_port::month_name(theme_.month).data(),
              theme_.top[0], theme_.top[1], theme_.top[2],
              theme_.night_day_blend);
-    log_icon_tint();
-  }
-
-  void log_icon_tint() const {
-    const auto &tint = xmb_screen_.icon_tint();
-    log_line("[OpenXMB] theme: icon tint=rgb(%.3f, %.3f, %.3f) "
-             "(utils::xmb_icon_colour parity)",
-             tint[0], tint[1], tint[2]);
   }
 
   float current_scale() const {
@@ -1417,18 +1283,14 @@ class App {
         break;
     }
     save_app_config(config_);
-    xmb_screen_.set_effect(xmb_effect::blur,
-                           config_.blur != blur_quality::off);
     sync_render_target();
     const int radius =
         std::clamp(static_cast<int>(std::lround(
                        20.0 * static_cast<double>(drawable_height_) / 1080.0)),
                    0, 64);
     log_line("[OpenXMB] blur -> %s (ZL cycles off/simplified/full; %d px at "
-             "%dp; fx state %.*s)",
-             blur_quality_name(config_.blur), radius, drawable_height_,
-             static_cast<int>(xmb_screen_.fx_state_name().size()),
-             xmb_screen_.fx_state_name().data());
+             "%dp)",
+             blur_quality_name(config_.blur), radius, drawable_height_);
   }
 
   double current_elapsed_seconds() const {
@@ -1483,21 +1345,20 @@ class App {
 
   void cycle_background_mode() {
     switch (background_mode_) {
-      case xmb_background::original:
-        background_mode_ = xmb_background::wave;
+      case background_choice::original:
+        background_mode_ = background_choice::wave;
         break;
-      case xmb_background::wave:
-        background_mode_ = xmb_background::original;
+      case background_choice::wave:
+        background_mode_ = background_choice::original;
         break;
-      case xmb_background::captured_wave:
-      case xmb_background::monthly:
-        background_mode_ = xmb_background::original;
+      case background_choice::captured_wave:
+      case background_choice::monthly:
+        background_mode_ = background_choice::original;
         break;
     }
     background_fade_start_seconds_ = current_elapsed_seconds();
-    config_.background = to_background_choice(background_mode_);
+    config_.background = background_mode_;
     save_app_config(config_);
-    xmb_screen_.set_background_mode(background_mode_);
     log_line("[OpenXMB] background mode -> %s (saved to config, fade %.0f ms)",
              background_mode_name(background_mode_),
              kBackgroundFadeSeconds * 1000.0);
@@ -1510,14 +1371,11 @@ class App {
     config_.month = next;
     save_app_config(config_);
     theme_ = sample_theme_gradient(config_.month, config_.day_night);
-    xmb_screen_.set_icon_tint(
-        openxmb::switch_port::icon_colour(theme_.top));
     background_fade_start_seconds_ = current_elapsed_seconds();
     log_line("[OpenXMB] theme month -> %s (M cycles 12 fixed months; "
              "config month=%d)",
              openxmb::switch_port::month_name(theme_.month).data(),
              config_.month + 1);
-    log_icon_tint();
   }
 
   // N cycles the desktop Day/Night enum. The effective hour samples the same
@@ -1547,14 +1405,11 @@ class App {
     }
     save_app_config(config_);
     theme_ = sample_theme_gradient(config_.month, config_.day_night);
-    xmb_screen_.set_icon_tint(
-        openxmb::switch_port::icon_colour(theme_.top));
     background_fade_start_seconds_ = current_elapsed_seconds();
     log_line("[OpenXMB] day/night -> %s (N cycles auto/day/morning/dusk/"
              "evening/night; night blend=%.2f)",
              day_night_choice_name(config_.day_night),
              theme_.night_day_blend);
-    log_icon_tint();
   }
 
   [[nodiscard]] double boot_elapsed_seconds() const {
@@ -1598,539 +1453,24 @@ class App {
     }
   }
 
-  // Stage V8: right-side Options menu. It is never ambient: '+' opens it
-  // anywhere, and in Settings A opens the values for the selected row. Value
-  // rows preview in memory while the list moves; A writes config.txt and
-  // closes, B restores the snapshot taken when the list opened.
-  bool settings_category_active() const {
-    const std::size_t category = xmb_screen_.active_category_index();
-    // Settings and the V10.7 Theme Settings rail both use the options panel:
-    // Up/Down moves rows and A opens that row's values.
-    return category == kSettingsCategoryIndex || category == kThemeCategoryIndex;
-  }
-
-  static bool is_value_action(item_action action) {
-    return item_action_has_value(action);
-  }
-
-  // Index of the currently stored value inside the option list of `action`.
-  std::size_t current_option_index(item_action action) const {
-    switch (action) {
-      case item_action::cycle_background:
-        return background_mode_ == xmb_background::wave ? std::size_t{1}
-                                                        : std::size_t{0};
-      case item_action::cycle_blur:
-        return static_cast<std::size_t>(config_.blur);
-      case item_action::cycle_day_night:
-        return static_cast<std::size_t>(config_.day_night);
-      case item_action::cycle_render_scale:
-        return static_cast<std::size_t>(scale_index_);
-      case item_action::cycle_month:
-        return config_.month < 0 ? 0
-                                 : static_cast<std::size_t>(config_.month + 1);
-      case item_action::toggle_status_bar:
-        return xmb_screen_.effect_enabled(xmb_effect::status_bar) ? 0 : 1;
-      case item_action::toggle_hints:
-        return status_bar_.hints_enabled() ? 0 : 1;
-      case item_action::toggle_glass:
-        return xmb_screen_.effect_enabled(xmb_effect::glass) ? 0 : 1;
-      case item_action::toggle_motion:
-        return config_.reduced_motion ? 1 : 0;
-      case item_action::cycle_wave_speed:
-        if (config_.wave_speed <= 0.60f) {
-          return 0;
-        }
-        if (config_.wave_speed <= 0.85f) {
-          return 1;
-        }
-        if (config_.wave_speed <= 1.10f) {
-          return 2;
-        }
-        return config_.wave_speed <= 1.35f ? 3 : 4;
-      case item_action::cycle_wave_amplitude:
-        if (config_.wave_amplitude <= 0.70f) {
-          return 0;
-        }
-        if (config_.wave_amplitude <= 0.90f) {
-          return 1;
-        }
-        if (config_.wave_amplitude <= 1.10f) {
-          return 2;
-        }
-        return config_.wave_amplitude <= 1.30f ? 3 : 4;
-      case item_action::cycle_wave_layers:
-        return static_cast<std::size_t>(
-            std::clamp(config_.wave_layers, 2, 4) - 2);
-      case item_action::toggle_steamgriddb:
-        return config_.steamgriddb_artwork ? 0 : 1;
-      case item_action::toggle_original_ribbon:
-        return config_.original_ribbon ? 0 : 1;
-      case item_action::toggle_original_sparkles:
-        return config_.original_sparkles ? 0 : 1;
-      case item_action::cycle_original_glow:
-        if (config_.original_glow <= 0.50f) {
-          return 0;
-        }
-        if (config_.original_glow <= 0.70f) {
-          return 1;
-        }
-        if (config_.original_glow <= 0.90f) {
-          return 2;
-        }
-        return config_.original_glow <= 1.10f ? 3 : 4;
-      case item_action::cycle_original_speed:
-        if (config_.original_speed <= 0.60f) {
-          return 0;
-        }
-        if (config_.original_speed <= 0.85f) {
-          return 1;
-        }
-        if (config_.original_speed <= 1.10f) {
-          return 2;
-        }
-        return config_.original_speed <= 1.35f ? 3 : 4;
-      case item_action::cycle_status_style:
-        return static_cast<std::size_t>(config_.status_style);
-      default:
-        return 0;
-    }
-  }
-
-  void apply_menu_value(item_action action, std::size_t index) {
-    switch (action) {
-      case item_action::cycle_background: {
-        const xmb_background mode =
-            index == 0 ? xmb_background::original : xmb_background::wave;
-        if (mode == background_mode_) {
-          return;
-        }
-        background_mode_ = mode;
-        background_fade_start_seconds_ = current_elapsed_seconds();
-        config_.background = to_background_choice(mode);
-        xmb_screen_.set_background_mode(mode);
-        log_line("[OpenXMB] background mode -> %s (options menu)",
-                 background_mode_name(mode));
-        break;
-      }
-      case item_action::cycle_blur: {
-        const auto quality = static_cast<blur_quality>(index % 3);
-        if (quality == config_.blur) {
-          return;
-        }
-        config_.blur = quality;
-        xmb_screen_.set_effect(xmb_effect::blur,
-                               config_.blur != blur_quality::off);
-        sync_render_target();
-        log_line("[OpenXMB] blur -> %s (options menu)",
-                 blur_quality_name(config_.blur));
-        break;
-      }
-      case item_action::cycle_day_night: {
-        const auto choice = static_cast<day_night_choice>(index % 6);
-        if (choice == config_.day_night) {
-          return;
-        }
-        config_.day_night = choice;
-        theme_ = sample_theme_gradient(config_.month, config_.day_night);
-        xmb_screen_.set_icon_tint(
-            openxmb::switch_port::icon_colour(theme_.top));
-        background_fade_start_seconds_ = current_elapsed_seconds();
-        log_line("[OpenXMB] day/night -> %s (options menu)",
-                 day_night_choice_name(config_.day_night));
-        break;
-      }
-      case item_action::cycle_render_scale: {
-        const auto next = static_cast<int>(
-            index % static_cast<std::size_t>(kRenderScaleCount));
-        if (next == scale_index_) {
-          return;
-        }
-        if (config_.auto_quality) {
-          config_.auto_quality = false;
-          log_line("[OpenXMB] auto quality disabled (options render scale)");
-        }
-        scale_index_ = next;
-        sync_render_target();
-        log_line("[OpenXMB] render scale -> %s (options menu)",
-                 kRenderScales[scale_index_].label);
-        break;
-      }
-      case item_action::cycle_month: {
-        const int month = index == 0 ? -1 : static_cast<int>(index) - 1;
-        if (month == config_.month) {
-          return;
-        }
-        config_.month = month;
-        theme_ = sample_theme_gradient(config_.month, config_.day_night);
-        xmb_screen_.set_icon_tint(
-            openxmb::switch_port::icon_colour(theme_.top));
-        background_fade_start_seconds_ = current_elapsed_seconds();
-        log_line("[OpenXMB] theme month -> %s (options menu, config month=%d)",
-                 openxmb::switch_port::month_name(theme_.month).data(),
-                 config_.month + 1);
-        break;
-      }
-      case item_action::toggle_status_bar: {
-        const bool want = index == 0;
-        if (xmb_screen_.effect_enabled(xmb_effect::status_bar) != want) {
-          toggle_effect(xmb_effect::status_bar);
-        }
-        break;
-      }
-      case item_action::toggle_hints: {
-        const bool want = index == 0;
-        if (status_bar_.hints_enabled() != want) {
-          toggle_hints();
-        }
-        break;
-      }
-      case item_action::toggle_glass: {
-        const bool want = index == 0;
-        if (xmb_screen_.effect_enabled(xmb_effect::glass) != want) {
-          toggle_effect(xmb_effect::glass);
-        }
-        break;
-      }
-      case item_action::toggle_motion: {
-        const bool want = index != 0;
-        if (config_.reduced_motion == want) {
-          return;
-        }
-        config_.reduced_motion = want;
-        log_line("[OpenXMB] motion -> %s (options menu)",
-                 want ? "reduced" : "normal");
-        break;
-      }
-      case item_action::cycle_wave_speed: {
-        static constexpr std::array<float, 5> kValues{
-            0.5f, 0.75f, 1.0f, 1.25f, 1.5f};
-        config_.wave_speed = kValues[index % kValues.size()];
-        log_line("[OpenXMB] wave speed -> %.2f (options menu)",
-                 static_cast<double>(config_.wave_speed));
-        break;
-      }
-      case item_action::cycle_wave_amplitude: {
-        static constexpr std::array<float, 5> kValues{
-            0.6f, 0.8f, 1.0f, 1.2f, 1.4f};
-        config_.wave_amplitude = kValues[index % kValues.size()];
-        log_line("[OpenXMB] wave amplitude -> %.2f (options menu)",
-                 static_cast<double>(config_.wave_amplitude));
-        break;
-      }
-      case item_action::cycle_wave_layers: {
-        config_.wave_layers = 2 + static_cast<int>(index % 3);
-        log_line("[OpenXMB] wave layers -> %d (options menu)",
-                 config_.wave_layers);
-        break;
-      }
-      case item_action::toggle_steamgriddb: {
-        const bool want = index == 0;
-        if (config_.steamgriddb_artwork == want) {
-          return;
-        }
-        config_.steamgriddb_artwork = want;
-        log_line("[OpenXMB] steamgriddb artwork -> %s (options menu)",
-                 want ? "on" : "off");
-        break;
-      }
-      case item_action::toggle_original_ribbon: {
-        const bool want = index == 0;
-        if (config_.original_ribbon == want) {
-          return;
-        }
-        config_.original_ribbon = want;
-        log_line("[OpenXMB] original ribbon -> %s (options menu)",
-                 want ? "on" : "off");
-        break;
-      }
-      case item_action::toggle_original_sparkles: {
-        const bool want = index == 0;
-        if (config_.original_sparkles == want) {
-          return;
-        }
-        config_.original_sparkles = want;
-        log_line("[OpenXMB] original sparkles -> %s (options menu)",
-                 want ? "on" : "off");
-        break;
-      }
-      case item_action::cycle_original_glow: {
-        static constexpr std::array<float, 5> kValues{
-            0.4f, 0.6f, 0.8f, 1.0f, 1.2f};
-        config_.original_glow = kValues[index % kValues.size()];
-        log_line("[OpenXMB] original glow -> %.2f (options menu)",
-                 static_cast<double>(config_.original_glow));
-        break;
-      }
-      case item_action::cycle_original_speed: {
-        static constexpr std::array<float, 5> kValues{
-            0.5f, 0.75f, 1.0f, 1.25f, 1.5f};
-        config_.original_speed = kValues[index % kValues.size()];
-        log_line("[OpenXMB] original speed -> %.2f (options menu)",
-                 static_cast<double>(config_.original_speed));
-        break;
-      }
-      case item_action::cycle_status_style: {
-        const auto style = static_cast<status_bar_style>(index % 5);
-        if (style == config_.status_style) {
-          return;
-        }
-        config_.status_style = style;
-        status_bar_.set_style(static_cast<int>(style));
-        log_line("[OpenXMB] status style -> %s (options menu)",
-                 status_bar_style_name(style));
-        break;
-      }
-      default:
-        break;
-    }
-  }
-
-  void refresh_menu_selection() {
-    menu_selected_ = static_cast<int>(
-        current_option_index(xmb_screen_.selected_item_action()));
-  }
-
-  // V10.8: push the applied value of every setting into the screen so each row
-  // can print it right-aligned like the PS3 XMB. Cheap enough to run once per
-  // frame: pure switch lookups, no allocation.
-  void refresh_action_values() {
-    for (std::size_t action = 0; action < kItemActionCount; ++action) {
-      const auto typed = static_cast<item_action>(action);
-      if (item_action_has_value(typed)) {
-        xmb_screen_.set_action_option_index(typed,
-                                            current_option_index(typed));
-      }
-    }
-  }
-
-  // Pushes the derived open/selected state into the screen. The panel is only
-  // visible while the user has opened it; it never appears on its own.
-  void sync_context_menu() {
-    const std::size_t count =
-        action_option_count(xmb_screen_.selected_item_action());
-    const bool open = count > 0 && menu_open_;
-    int selected = menu_selected_;
-    if (count == 0) {
-      selected = 0;
-    } else if (selected < 0 ||
-               static_cast<std::size_t>(selected) >= count) {
-      selected = static_cast<int>(count) - 1;
-    }
-    menu_selected_ = selected;
-    xmb_screen_.set_context_menu(open, selected);
-    // V10.10: value rows preview in memory, so the footer shows the pending
-    // state while the list is open.
-    xmb_screen_.set_context_menu_pending(
-        open && settings_dirty_ &&
-        is_value_action(xmb_screen_.selected_item_action()));
-  }
-
-  // V10.10: everything a settings preview can change. `config_` covers the
-  // persisted values; the mirror fields cover the session-only toggles that
-  // live outside app_config.
-  struct settings_snapshot {
-    app_config config{};
-    int scale_index = 0;
-    bool status_bar = true;
-    bool hints = false;
-    bool glass = true;
-  };
-
-  void capture_settings_snapshot() {
-    settings_snapshot_.config = config_;
-    settings_snapshot_.scale_index = scale_index_;
-    settings_snapshot_.status_bar =
-        xmb_screen_.effect_enabled(xmb_effect::status_bar);
-    settings_snapshot_.hints = status_bar_.hints_enabled();
-    settings_snapshot_.glass = xmb_screen_.effect_enabled(xmb_effect::glass);
-    settings_snapshot_valid_ = true;
-    settings_dirty_ = false;
-  }
-
-  // B / closing the column drops the live preview and returns every mirrored
-  // piece of state to the snapshot taken when the list was opened.
-  void restore_settings_snapshot() {
-    if (!settings_snapshot_valid_) {
-      settings_dirty_ = false;
-      return;
-    }
-    config_ = settings_snapshot_.config;
-    background_mode_ = to_xmb_background(config_.background);
-    xmb_screen_.set_background_mode(background_mode_);
-    background_fade_start_seconds_ = current_elapsed_seconds();
-    theme_ = sample_theme_gradient(config_.month, config_.day_night);
-    xmb_screen_.set_icon_tint(
-        openxmb::switch_port::icon_colour(theme_.top));
-    xmb_screen_.set_effect(xmb_effect::blur,
-                           config_.blur != blur_quality::off);
-    xmb_screen_.set_effect(xmb_effect::status_bar,
-                           settings_snapshot_.status_bar);
-    status_bar_.set_enabled(settings_snapshot_.status_bar);
-    status_bar_.set_hints_enabled(settings_snapshot_.hints);
-    const bool glass_now = xmb_screen_.effect_enabled(xmb_effect::glass);
-    xmb_screen_.set_effect(xmb_effect::glass, settings_snapshot_.glass);
-    if (!glass_now && settings_snapshot_.glass) {
-      xmb_screen_.prepare_glass(renderer_);
-    }
-    status_bar_.set_style(static_cast<int>(config_.status_style));
-    scale_index_ = settings_snapshot_.scale_index;
-    sync_render_target();
-    settings_dirty_ = false;
-    log_line("[OpenXMB] options menu -> preview discarded");
-  }
-
-  void open_context_menu() {
-    const item_action action = xmb_screen_.selected_item_action();
-    if (action_option_count(action) == 0) {
-      return;
-    }
-    if (is_value_action(action)) {
-      capture_settings_snapshot();
-    }
-    ui_sounds_play(ui_sound::notice);
-    menu_open_ = true;
-    refresh_menu_selection();
-    sync_context_menu();
-    log_line("[OpenXMB] options menu -> open, category=%zu item=%zu",
-             xmb_screen_.active_category_index() + 1,
-             xmb_screen_.selected_item_index() + 1);
-  }
-
-  void close_context_menu() {
-    // B discards a staged preview; a menu with no edits just closes.
-    if (settings_dirty_) {
-      restore_settings_snapshot();
-    }
-    settings_snapshot_valid_ = false;
-    ui_sounds_play(ui_sound::notice_back);
-    menu_open_ = false;
-    sync_context_menu();
-    log_line("[OpenXMB] options menu -> closed");
-  }
-
-  void toggle_context_menu() {
-    if (menu_open_) {
-      close_context_menu();
-      return;
-    }
-    // In Settings the options list belongs to the focused row, so it is only
-    // invoked with A there. '+' opens it in the other categories.
-    if (settings_category_active()) {
-      log_line("[OpenXMB] options menu -> use A in Settings");
-      return;
-    }
-    open_context_menu();
-  }
-
-  // Moves the highlighted option. Value rows preview the change in memory; the
-  // write happens when A is pressed, so browsing the list is cheap and B can
-  // roll the preview back.
-  void menu_step(int delta) {
-    const item_action action = xmb_screen_.selected_item_action();
-    const std::size_t count = action_option_count(action);
-    if (count == 0) {
-      return;
-    }
-    ui_sounds_play(delta < 0 ? ui_sound::up : ui_sound::down);
-    int next = menu_selected_ + delta;
-    if (next < 0) {
-      next = static_cast<int>(count) - 1;
-    } else if (next >= static_cast<int>(count)) {
-      next = 0;
-    }
-    menu_selected_ = next;
-    if (is_value_action(action)) {
-      apply_menu_value(action, static_cast<std::size_t>(next));
-      settings_dirty_ = true;
-    }
-    sync_context_menu();
-    log_line("[OpenXMB] options: option %d/%zu category=%zu item=%zu",
-             next + 1, count, xmb_screen_.active_category_index() + 1,
-             xmb_screen_.selected_item_index() + 1);
-  }
-
-  // A on the focused option: committed value rows write config.txt now and
-  // close; one-shot verbs dispatch after closing.
-  void menu_activate() {
-    const item_action action = xmb_screen_.selected_item_action();
-    const std::size_t count = action_option_count(action);
-    if (count == 0) {
-      return;
-    }
-    ui_sounds_play(sound_for_action(action));
-    const std::size_t index = static_cast<std::size_t>(
-        std::clamp(menu_selected_, 0, static_cast<int>(count) - 1));
-    if (is_value_action(action)) {
-      if (settings_dirty_ && settings_snapshot_valid_) {
-        save_app_config(config_);
-        log_line("[OpenXMB] options: A applied %zu/%zu (pending settings saved)",
-                 index + 1, count);
-      } else {
-        log_line("[OpenXMB] options: A closed %zu/%zu", index + 1, count);
-      }
-      settings_dirty_ = false;
-      settings_snapshot_valid_ = false;
-      menu_open_ = false;
-      sync_context_menu();
-      return;
-    }
-    menu_open_ = false;
-    sync_context_menu();
-    log_line("[OpenXMB] options: A activate action=%d",
-             static_cast<int>(action));
-    dispatch_item_action(action);
-  }
+  // Step 6: the legacy Settings/Theme rail options panel is deferred to the
+  // MaXMB settings subsystem. '+' short (and hold ZR / hold '-') show the
+  // bottom button hints; there is no ambient options column yet.
 
   void toggle_hints() {
     const bool enabled = status_bar_.toggle_hints();
     log_line("[OpenXMB] hints -> %s (H key / hold ZR)", enabled ? "on" : "off");
   }
 
-  void toggle_effect(xmb_effect effect) {
-    const bool enabled = xmb_screen_.toggle_effect(effect);
-    if (effect == xmb_effect::glass) {
-      // Turning glass on needs the offscreen target (it is the refraction
-      // source) and its material textures; both are created here, never in
-      // the render loop.
-      sync_render_target();
-      if (enabled) {
-        xmb_screen_.prepare_glass(renderer_);
-      }
-    } else if (effect == xmb_effect::status_bar) {
-      status_bar_.set_enabled(enabled);
-    }
-    log_line("[OpenXMB] fx %s -> %s (state %.*s, - tap = glass, - hold = "
-             "debug overlay, ZL = blur, ZR tap = status bar, ZR hold = hints, "
-             "L3 = rounded, R3 = additive)",
-             effect_name(effect), enabled ? "on" : "off",
-             static_cast<int>(xmb_screen_.fx_state_name().size()),
-             xmb_screen_.fx_state_name().data());
-  }
-
-  static const char* effect_name(xmb_effect effect) {
-    switch (effect) {
-      case xmb_effect::rounded:
-        return "rounded";
-      case xmb_effect::additive:
-        return "additive";
-      case xmb_effect::glass:
-        return "glass";
-      case xmb_effect::status_bar:
-        return "status_bar";
-      case xmb_effect::blur:
-        return "blur";
-    }
-    return "unknown";
-  }
-
-  void record_effect_gpu(const GpuTimer::Report& report) {
-    if (!report.have_samples) {
-      return;
-    }
-    auto& accumulator =
-        effect_gpu_[static_cast<std::size_t>(xmb_screen_.fx_state_index())];
-    accumulator.sum_ms += report.total_ms * static_cast<double>(report.samples);
-    accumulator.samples += report.samples;
+  void toggle_status_bar() {
+    status_bar_enabled_ = !status_bar_enabled_;
+    status_bar_.set_enabled(status_bar_enabled_);
+    // The status bar's glass frame refracts the offscreen background FBO;
+    // create or release it now, outside the render loop.
+    sync_render_target();
+    log_line("[OpenXMB] status bar -> %s (ZR tap / - tap, offscreen=%s)",
+             status_bar_enabled_ ? "on" : "off",
+             want_offscreen() ? "yes" : "no");
   }
 
   // Per-pass cost of the last second. The frame total is the sum of the four
@@ -2169,39 +1509,6 @@ class App {
     log_line("%s", text);
   }
 
-  void log_effect_gpu() const {
-    char text[1024];
-    int used = std::snprintf(text, sizeof(text),
-                             "[OpenXMB] fx gpu avg ms:");
-    bool any = false;
-    for (std::size_t index = 0; index < effect_gpu_.size(); ++index) {
-      const auto& accumulator = effect_gpu_[index];
-      if (accumulator.samples == 0) {
-        continue;
-      }
-      if (used <= 0 || static_cast<std::size_t>(used) >= sizeof(text)) {
-        break;
-      }
-      const std::string_view name = openxmb::switch_port::fx_state_name_for(static_cast<int>(index));
-      const int remaining = static_cast<int>(sizeof(text)) - used;
-      if (remaining <= 1) {
-        break;
-      }
-      used += std::snprintf(
-          text + used, static_cast<std::size_t>(remaining), " %.*s=%.2fms(n=%llu)",
-          static_cast<int>(name.size()), name.data(),
-          accumulator.sum_ms / static_cast<double>(accumulator.samples),
-          static_cast<unsigned long long>(accumulator.samples));
-      any = true;
-    }
-    if (!any) {
-      std::snprintf(text + (used > 0 ? used : 0),
-                    sizeof(text) - static_cast<std::size_t>(used > 0 ? used : 0),
-                    " n/a");
-    }
-    log_line("%s", text);
-  }
-
   void update_drawable_size() {
     int width = 0;
     int height = 0;
@@ -2218,10 +1525,10 @@ class App {
     drawable_width_ = width;
     drawable_height_ = height;
     sync_render_target();
-    xmb_screen_.resize(width, height);
+    app_screen_.resize(width, height);
     status_bar_.resize(width, height);
     log_line("[OpenXMB] drawable size changed: %dx%d -> %dx%d (scale=%s, "
-             "target=%dx%d, offscreen=%s, xmb layout updated)",
+             "target=%dx%d, offscreen=%s, xmb view resized)",
              old_width, old_height, drawable_width_, drawable_height_,
              kRenderScales[scale_index_].label,
              scaled_dimension(drawable_width_, current_scale()),
@@ -2248,19 +1555,16 @@ class App {
     return true;
   }
 
-  bool glass_enabled() const {
-    return xmb_screen_.effect_enabled(xmb_effect::glass);
-  }
-
   bool blur_enabled() const { return config_.blur != blur_quality::off; }
 
   // Offscreen rendering is only needed when the background has to be resampled
-  // or post-processed: render scale below 1.0, the glass shader that refracts
-  // the background FBO, or the blur passes. At scale 1.0 with both effects off
-  // the background goes straight into the drawable and the full-screen blit
-  // disappears.
+  // or post-processed: render scale below 1.0, the status bar's glass frame
+  // (which refracts the background FBO), or the blur passes. At scale 1.0 with
+  // blur off and the status bar disabled the background goes straight into
+  // the drawable and the full-screen blit disappears.
   bool want_offscreen() const {
-    return current_scale() != 1.0f || glass_enabled() || blur_enabled();
+    return current_scale() != 1.0f ||
+           (status_bar_enabled_ && status_bar_.initialized()) || blur_enabled();
   }
 
   // Creates or releases the offscreen target outside the render loop, so a mode
@@ -2285,17 +1589,14 @@ class App {
       sync_blur_targets();
       return;
     }
-    // The FBO is the glass refraction source from the moment it exists. Bind
-    // it before prepare_glass() can run in the same toggle; otherwise
-    // glass_ready() is false and the icon materials are never prepared.
-    renderer_.set_glass_background(render_target_);
-    if (render_target_.width() != old_width ||
-        render_target_.height() != old_height) {
-      log_line("[OpenXMB] offscreen FBO %dx%d ready (scale=%s, glass=%s, "
-               "blur=%s)",
+    if (render_target_.valid() &&
+        (render_target_.width() != old_width ||
+         render_target_.height() != old_height)) {
+      log_line("[OpenXMB] offscreen FBO %dx%d ready (scale=%s, status bar "
+               "glass=%s, blur=%s)",
                render_target_.width(), render_target_.height(),
                kRenderScales[scale_index_].label,
-               glass_enabled() ? "on" : "off",
+               (status_bar_enabled_ && status_bar_.initialized()) ? "on" : "off",
                blur_quality_name(config_.blur));
     }
     sync_msaa_targets();
@@ -2413,538 +1714,196 @@ class App {
              needs_b ? "x2 (upscale on blit)" : "(full resolution)");
   }
 
-  // Stage V6: account service is only needed for the profile applets. It stays
-  // initialised for the session; a failure is logged once and the Users items
-  // simply report the same error instead of silently doing nothing.
-  bool ensure_account() {
-    if (account_ready_) {
-      return true;
+  // Opens the Nintendo Switch web applet at `url` (Internet Browser / YouTube
+  // rows). Runs on the input path, never in the render loop.
+  void open_browser(const char* url) {
+    WebCommonConfig web;
+    WebCommonReply reply;
+    Result result = webPageCreate(&web, url);
+    if (R_SUCCEEDED(result)) {
+      result = webConfigSetWhitelist(&web, "^http*");
     }
-    const Result result = accountInitialize(AccountServiceType_Application);
-    account_ready_ =
-        R_SUCCEEDED(result) ||
-        result == MAKERESULT(Module_Libnx, LibnxError_AlreadyInitialized);
-    log_line("[OpenXMB] accountInitialize: 0x%08x (%s)", result,
-             account_ready_ ? "ready" : "failed");
-    return account_ready_;
+    if (R_SUCCEEDED(result)) {
+      result = webConfigShow(&web, &reply);
+    }
+    WebExitReason reason = WebExitReason_UnknownE;
+    if (R_SUCCEEDED(result)) {
+      const Result reply_result = webReplyGetExitReason(&reply, &reason);
+      log_line("[OpenXMB] browser: %s exit reason 0x%x (read 0x%08x)", url,
+               static_cast<unsigned>(reason), reply_result);
+    } else {
+      log_line("[OpenXMB] browser: %s web applet -> 0x%08x", url, result);
+    }
   }
 
-  // The profile applets need a concrete AccountUid. The preselected user is the
-  // one the launcher flow started with; the last-opened user is the fallback.
-  bool current_account_user(AccountUid *out) {
-    if (out == nullptr || !ensure_account()) {
-      return false;
+  // Step 6 platform actions for the MaXMB base column rows (build_base_columns
+  // fixed action ids). Rows whose subsystem has not landed yet (Settings tree,
+  // media libraries, game launch, PSN) stay placeholders in the model and are
+  // logged as deferred.
+  void dispatch_action(const std::string& action) {
+    if (action == "turnoff") {
+      // Homebrew has no public power-off API; Turn Off System is the legacy
+      // Power menu exit, leaving the launcher to the home menu.
+      log_line("[OpenXMB] xmb: Turn Off System -> exit (home menu)");
+      exit_reason_ = "Turn Off System";
+      exit_requested_ = true;
+    } else if (action == "photo_gallery") {
+      const Result result = albumLaShowAllAlbumFiles();
+      log_line("[OpenXMB] xmb: photo_gallery -> ShowAllAlbumFiles 0x%08x",
+               result);
+    } else if (action == "inet_browser") {
+      open_browser("https://www.nintendo.com/");
+    } else if (action == "youtube") {
+      // No YouTube application is bundled with the console; the row uses the
+      // web applet like the desktop browser action.
+      open_browser("https://www.youtube.com/");
+    } else if (action == "inet_search") {
+      open_browser("https://www.google.com/");
+    } else {
+      log_line("[OpenXMB] xmb: action \"%s\" deferred (no platform handler)",
+               action.c_str());
     }
-    *out = {};
-    if (R_SUCCEEDED(accountGetPreselectedUser(out)) &&
-        accountUidIsValid(out)) {
-      return true;
-    }
-    *out = {};
-    if (R_SUCCEEDED(accountGetLastOpenedUser(out)) && accountUidIsValid(out)) {
-      return true;
-    }
-    log_line("[OpenXMB] account: no selectable user");
-    return false;
   }
 
-  // Stage V5/V6: background and music follow the highlighted Game or Music row.
-  // Called once per input pass, so the expensive work (texture upload, music
-  // decode) happens only when the selection or rail actually changes. Game
-  // changes deliberately do not restart the background fade: the screen must
-  // never darken while the user browses titles.
-  void update_title_media() {
-    const std::size_t category = xmb_screen_.active_category_index();
-    const bool on_game = category == kGamesCategoryIndex;
-    const bool on_music = category == kMusicCategoryIndex;
-    const std::uint64_t application_id =
-        on_game ? xmb_screen_.selected_application_id() : 0;
-    const std::string_view track =
-        on_music ? xmb_screen_.selected_track_path() : std::string_view{};
+  void select_user() {
+    AccountUid selected{};
+    PselUserSelectionSettings settings{};
+    const Result result = pselShowUserSelector(&selected, &settings);
+    log_line("[OpenXMB] users: selector -> 0x%08x uid=%016llx%016llx", result,
+             static_cast<unsigned long long>(selected.uid[0]),
+             static_cast<unsigned long long>(selected.uid[1]));
+  }
 
-    // Stage V7: a background download may finish after the selection changed.
-    // Apply it only while the same Game row is still highlighted, and never
-    // over a user-supplied background.
-    std::uint64_t ready_id = 0;
-    char ready_path[512] = {};
-    if (steamgriddb_take_ready(ready_id, ready_path, sizeof(ready_path))) {
-      if (on_game && application_id != 0 && ready_id == application_id &&
-          config_.steamgriddb_artwork &&
-          title_art_source_ != title_art_source::user) {
-        openxmb::render::texture ready_texture{};
-        if (renderer_.load_texture(ready_path, ready_texture)) {
-          renderer_.destroy_texture(title_background_);
-          title_background_ = std::move(ready_texture);
-          title_background_active_ = true;
-          title_art_source_ = title_art_source::steamgriddb;
-          log_line("[OpenXMB] media: SteamGridDB art %016llx -> %s",
-                   static_cast<unsigned long long>(application_id),
-                   ready_path);
-        } else {
-          log_line("[OpenXMB] media: SteamGridDB art failed to load: %s",
-                   ready_path);
-        }
-      }
+  void create_user() {
+    const Result result = pselShowUserCreator();
+    log_line("[OpenXMB] users: creator -> 0x%08x", result);
+  }
+
+  static ui_sound sound_for_action(const std::string& action) {
+    if (action == "turnoff") {
+      return ui_sound::cancel;
     }
+    if (action == "photo_gallery" || action == "inet_browser" ||
+        action == "youtube" || action == "inet_search") {
+      return ui_sound::launch;
+    }
+    return ui_sound::ok;
+  }
 
-    if (on_game == title_media_on_game_ &&
-        on_music == title_media_on_music_ &&
-        application_id == title_media_id_ && track == title_media_track_) {
+  const char* xmb_category_id() const {
+    const maxmb::xmb_column* column = app_screen_.current_column();
+    return column != nullptr ? column->id.c_str() : "?";
+  }
+
+  void log_selection(const char* reason) const {
+    const maxmb::xmb_item* item = app_screen_.selected_item();
+    const std::string_view title =
+        item != nullptr ? std::string_view(item->title) : std::string_view{};
+    log_line("[OpenXMB] xmb: %s category=%d id=%s level=%zu row=%d/%d "
+             "\"%.*s\"",
+             reason, app_screen_.selected_category() + 1, xmb_category_id(),
+             app_screen_.level_count(), app_screen_.selected_row() + 1,
+             app_screen_.row_count(), static_cast<int>(title.size()),
+             title.empty() ? "" : title.data());
+  }
+
+  // Prepares the MaXMB display list when navigation or the viewport changed.
+  // Called at the frame boundary, before any render pass, so icon decode and
+  // text shaping never run inside a frame.
+  void prepare_screen() {
+    if (app_screen_.prepare(renderer_)) {
+      prepare_failure_logged_ = false;
       return;
     }
-    title_media_on_game_ = on_game;
-    title_media_on_music_ = on_music;
-    title_media_id_ = application_id;
-    title_media_track_ = track;
-
-    if ((!on_game || application_id == 0) && title_background_active_) {
-      title_background_active_ = false;
-      title_art_source_ = title_art_source::none;
-      renderer_.destroy_texture(title_background_);
-      log_line("[OpenXMB] media: left Game, configured background restored");
+    if (!prepare_failure_logged_) {
+      prepare_failure_logged_ = true;
+      log_line("[OpenXMB] xmb app: scene prepare failed; the view stays empty "
+               "until the renderer/view is ready");
     }
+  }
 
-    if (on_game && application_id != 0) {
-      char path[512] = {};
-      renderer_.destroy_texture(title_background_);
-      title_background_active_ = false;
-      title_art_source_ = title_art_source::none;
-
-      // A user image is authoritative; otherwise cached SteamGridDB hero
-      // artwork. The square NACP icon / fake cover is no longer scaled up to
-      // fill the frame, so the wave background stays clean when no wide art is
-      // available.
-      bool user_art = false;
-      if (resolve_title_background(application_id, path, sizeof(path))) {
-        user_art = true;
-        if (renderer_.load_texture(path, title_background_)) {
-          title_background_active_ = true;
-          title_art_source_ = title_art_source::user;
-          log_line("[OpenXMB] media: background %016llx -> %s",
-                   static_cast<unsigned long long>(application_id), path);
-        } else {
-          log_line("[OpenXMB] media: background failed to load: %s", path);
-        }
-      }
-      if (!title_background_active_ && config_.steamgriddb_artwork &&
-          resolve_steamgriddb_art(application_id, path, sizeof(path))) {
-        if (renderer_.load_texture(path, title_background_)) {
-          title_background_active_ = true;
-          title_art_source_ = title_art_source::steamgriddb;
-          log_line("[OpenXMB] media: SteamGridDB cache %016llx -> %s",
-                   static_cast<unsigned long long>(application_id), path);
-        } else {
-          log_line("[OpenXMB] media: SteamGridDB cache failed: %s", path);
-        }
-      }
-      if (!user_art && config_.steamgriddb_artwork) {
-        const std::string_view title = xmb_screen_.selected_item_label();
-        char title_name[256] = {};
-        std::snprintf(title_name, sizeof(title_name), "%.*s",
-                      static_cast<int>(title.size()), title.data());
-        steamgriddb_request(application_id, title_name);
-      }
-
-      if (resolve_title_music(application_id, path, sizeof(path))) {
-        music_play(path);
-      } else {
-        music_stop();
-      }
+  void nav_vertical(int direction, int repeat_count) {
+    const auto result = app_screen_.navigate(
+        direction < 0 ? maxmb::app_nav::vertical_previous
+                      : maxmb::app_nav::vertical_next,
+        repeat_count);
+    if (!result.changed) {
       return;
     }
-
-    if (on_music) {
-      if (!track.empty()) {
-        char path[512] = {};
-        std::snprintf(path, sizeof(path), "%.*s",
-                      static_cast<int>(track.size()), track.data());
-        music_play(path);
-      } else {
-        music_stop();
-      }
-      return;
-    }
-
-    music_stop();
+    ui_sounds_play(direction < 0 ? ui_sound::up : ui_sound::down);
+    log_selection("item");
   }
 
-  // One short UI cue per confirmed action. Launch-like verbs use the longer
-  // "launch" cue; leaving the app uses the cancel cue, everything else "ok".
-  static ui_sound sound_for_action(item_action action) {
-    switch (action) {
-      case item_action::launch_title:
-      case item_action::open_album:
-      case item_action::open_controller_settings:
-      case item_action::launch_home:
-      case item_action::select_user:
-      case item_action::create_user:
-      case item_action::edit_user_icon:
-      case item_action::edit_user_nickname:
-      case item_action::play_track:
-      case item_action::open_browser:
-        return ui_sound::launch;
-      case item_action::exit_app:
-        return ui_sound::cancel;
-      default:
-        return ui_sound::ok;
-    }
-  }
-
-  // Stage V2: menu items now carry a real action. The cycles reuse the same
-  // helpers as the controller hotkeys, so a menu press and a shortcut press
-  // behave identically and both persist the option.
-  void dispatch_item_action(item_action action) {
-    switch (action) {
-      case item_action::none:
-        break;
-      case item_action::cycle_background:
-        cycle_background_mode();
-        break;
-      case item_action::cycle_blur:
-        cycle_blur_quality();
-        break;
-      case item_action::cycle_day_night:
-        cycle_day_night();
-        break;
-      case item_action::cycle_render_scale:
-        cycle_render_scale();
-        break;
-      case item_action::cycle_month:
-        cycle_month();
-        break;
-      // V10.6: these are value actions; the options panel applies them through
-      // apply_menu_value(). They never reach the one-shot dispatch path.
-      case item_action::cycle_wave_speed:
-      case item_action::cycle_wave_amplitude:
-      case item_action::cycle_wave_layers:
-      case item_action::toggle_steamgriddb:
-      case item_action::cycle_original_glow:
-      case item_action::cycle_original_speed:
-      case item_action::toggle_original_ribbon:
-      case item_action::toggle_original_sparkles:
-      case item_action::cycle_status_style:
-        break;
-      case item_action::open_theme_settings: {
-        if (xmb_screen_.select_category(kThemeCategoryIndex)) {
-          refresh_menu_selection();
-          sync_context_menu();
-          ui_sounds_play(ui_sound::notice);
-          log_line("[OpenXMB] XMB settings -> Theme Settings rail");
-        }
-        break;
-      }
-      case item_action::toggle_status_bar:
-        toggle_effect(xmb_effect::status_bar);
-        break;
-      case item_action::toggle_hints:
-        toggle_hints();
-        break;
-      case item_action::toggle_glass:
-        toggle_effect(xmb_effect::glass);
-        break;
-      case item_action::toggle_motion:
-        config_.reduced_motion = !config_.reduced_motion;
-        save_app_config(config_);
-        log_line("[OpenXMB] motion -> %s",
-                 config_.reduced_motion ? "reduced" : "normal");
-        break;
-      case item_action::launch_title: {
-        const std::uint64_t application_id =
-            xmb_screen_.selected_application_id();
-        if (application_id == 0) {
-          log_line("[OpenXMB] launch: selected row has no application id");
-          break;
-        }
-        // Stage V4: only available with AppletType_*Application, or
-        // AppletType_LibraryApplet on 5.0.0+ (hbmenu runs as a library applet).
-        const Result launch =
-            appletRequestLaunchApplication(application_id, nullptr);
-        log_line("[OpenXMB] launch: %016llx -> 0x%08x",
-                 static_cast<unsigned long long>(application_id), launch);
-        if (R_SUCCEEDED(launch)) {
-          exit_reason_ = "launch title";
-          exit_requested_ = true;
-        }
-        break;
-      }
-      case item_action::open_album: {
-        const Result result = albumLaShowAllAlbumFiles();
-        log_line("[OpenXMB] album: ShowAllAlbumFiles -> 0x%08x", result);
-        break;
-      }
-      case item_action::open_controller_settings: {
-        HidLaControllerSupportArg arg;
-        hidLaCreateControllerSupportArg(&arg);
-        const Result result = hidLaShowControllerSupport(nullptr, &arg);
-        log_line("[OpenXMB] controller: ShowControllerSupport -> 0x%08x",
-                 result);
-        break;
-      }
-      case item_action::launch_home: {
-        // There is no public "open System Settings" applet on retail: the
-        // settings UI lives inside qlaunch (HOME). appletRequestLaunchApplication
-        // cannot start qlaunch because qlaunch is a system applet, not an
-        // application. The correct route depends on how hbmenu started us:
-        //   * Album/hbmenu applet mode -> library applet: qlaunch accepts the
-        //     RequestHomeMenu command through the general channel.
-        //   * title-takeover application mode -> ask AM to press HOME.
-        const AppletType applet_type = appletGetAppletType();
-        Result result = 0;
-        const char* route = "";
-        if (applet_type == AppletType_LibraryApplet) {
-          route = "libappletRequestHomeMenu";
-          result = libappletRequestHomeMenu();
-        } else {
-          route = "appletPerformSystemButtonPressingIfInFocus(HOME)";
-          result = appletPerformSystemButtonPressingIfInFocus(
-              AppletSystemButtonType_HomeButtonShortPressing);
-        }
-        log_line("[OpenXMB] home: %s -> 0x%08x (applet type %d)", route,
-                 result, static_cast<int>(applet_type));
-        // Do not exit here: HOME is an overlay/suspend transition. Exiting the
-        // process while qlaunch opens would race the transition and can drop
-        // the user back into hbmenu instead of HOME.
-        break;
-      }
-      case item_action::select_user: {
-        AccountUid selected{};
-        PselUserSelectionSettings settings{};
-        const Result result = pselShowUserSelector(&selected, &settings);
-        log_line("[OpenXMB] users: selector -> 0x%08x uid=%016llx%016llx",
-                 result, static_cast<unsigned long long>(selected.uid[0]),
-                 static_cast<unsigned long long>(selected.uid[1]));
-        if (R_SUCCEEDED(result) && accountUidIsValid(&selected)) {
-          active_user_ = selected;
-        }
-        break;
-      }
-      case item_action::create_user: {
-        const Result result = pselShowUserCreator();
-        log_line("[OpenXMB] users: creator -> 0x%08x", result);
-        break;
-      }
-      case item_action::edit_user_icon: {
-        AccountUid user{};
-        if (current_account_user(&user)) {
-          const Result result = pselShowUserIconEditor(user);
-          log_line("[OpenXMB] users: icon editor -> 0x%08x", result);
-        }
-        break;
-      }
-      case item_action::edit_user_nickname: {
-        AccountUid user{};
-        if (current_account_user(&user)) {
-          const Result result = pselShowUserNicknameEditor(user);
-          log_line("[OpenXMB] users: nickname editor -> 0x%08x", result);
-        }
-        break;
-      }
-      case item_action::play_track: {
-        const std::string_view track = xmb_screen_.selected_track_path();
-        if (track.empty()) {
-          log_line("[OpenXMB] music: selected row has no track");
-          break;
-        }
-        char path[512] = {};
-        std::snprintf(path, sizeof(path), "%.*s", static_cast<int>(track.size()),
-                      track.data());
-        music_play(path);
-        log_line("[OpenXMB] music: play %s", path);
-        break;
-      }
-      case item_action::open_browser: {
-        WebCommonConfig config;
-        WebCommonReply reply;
-        Result result = webPageCreate(&config, "https://www.nintendo.com/");
-        if (R_SUCCEEDED(result)) {
-          result = webConfigSetWhitelist(&config, "^http*");
-        }
-        if (R_SUCCEEDED(result)) {
-          result = webConfigShow(&config, &reply);
-        }
-        WebExitReason reason = WebExitReason_UnknownE;
-        if (R_SUCCEEDED(result)) {
-          const Result reply_result = webReplyGetExitReason(&reply, &reason);
-          log_line("[OpenXMB] browser: exit reason 0x%x (read 0x%08x)",
-                   static_cast<unsigned>(reason), reply_result);
-        } else {
-          log_line("[OpenXMB] browser: web applet -> 0x%08x", result);
-        }
-        break;
-      }
-      case item_action::set_steamgriddb_key: {
-        // The API needs a personal key; typing it on the console is the only
-        // practical way to enable the provider without removing the SD card.
-        // The software keyboard is a system applet, so this runs on the input
-        // path, never in the render loop.
-        char entered[sizeof(config_.steamgriddb_key)] = {};
-        SwkbdConfig keyboard;
-        Result result = swkbdCreate(&keyboard, 0);
-        if (R_SUCCEEDED(result)) {
-          swkbdConfigMakePresetDefault(&keyboard);
-          swkbdConfigSetHeaderText(&keyboard, "SteamGridDB API key");
-          swkbdConfigSetGuideText(
-              &keyboard,
-              "steamgriddb.com > Profile > Preferences > API key");
-          swkbdConfigSetInitialText(&keyboard, config_.steamgriddb_key);
-          swkbdConfigSetStringLenMax(
-              &keyboard,
-              static_cast<u32>(sizeof(config_.steamgriddb_key) - 1));
-          result = swkbdShow(&keyboard, entered, sizeof(entered));
-          swkbdClose(&keyboard);
-        }
-        log_line("[OpenXMB] steamgriddb: key entry -> 0x%08x", result);
-        if (R_SUCCEEDED(result)) {
-          std::snprintf(config_.steamgriddb_key,
-                        sizeof(config_.steamgriddb_key), "%s", entered);
-          save_app_config(config_);
-          steamgriddb_shutdown();
-          steamgriddb_initialize(config_.steamgriddb_key);
-        }
-        break;
-      }
-      case item_action::exit_app:
-        exit_reason_ = "menu exit";
-        exit_requested_ = true;
-        log_line("[OpenXMB] exit requested from the Power menu");
-        break;
-    }
-  }
-
-  void handle_nav(xmb_nav action) {
-    // While the options panel is open it owns the D-pad and A/B: Up/Down move
-    // between values, Left/Right also step values, A confirms, B closes.
-    if (menu_open_ && xmb_screen_.context_menu_open()) {
-      switch (action) {
-        case xmb_nav::item_previous:
-        case xmb_nav::category_previous:
-          menu_step(-1);
-          return;
-        case xmb_nav::item_next:
-        case xmb_nav::category_next:
-          menu_step(1);
-          return;
-        case xmb_nav::activate:
-          menu_activate();
-          return;
-        case xmb_nav::back:
-          close_context_menu();
-          return;
-      }
-    }
-
-    // Settings: Up/Down move between rows, A opens the values for the focused
-    // row, Left/Right (or the bumpers) change category. Nothing is ambient.
-    if (settings_category_active()) {
-      switch (action) {
-        case xmb_nav::item_previous:
-        case xmb_nav::item_next: {
-          const bool changed = xmb_screen_.navigate(action);
-          if (changed) {
-            ui_sounds_play(action == xmb_nav::item_previous ? ui_sound::up
-                                                            : ui_sound::down);
-            refresh_menu_selection();
-            const auto label = xmb_screen_.selected_item_label();
-            log_line("[OpenXMB] xmb: item %zu/%zu \"%.*s\"",
-                     xmb_screen_.selected_item_index() + 1,
-                     xmb_screen_.item_count(), static_cast<int>(label.size()),
-                     label.data());
-          }
-          return;
-        }
-        case xmb_nav::activate: {
-          const item_action selected = xmb_screen_.selected_item_action();
-          // One-shot rows (XMB Settings, Controller Settings) act on the first
-          // A; value rows open their options column.
-          if (!is_value_action(selected) &&
-              action_option_count(selected) == 1) {
-            ui_sounds_play(sound_for_action(selected));
-            dispatch_item_action(selected);
-            return;
-          }
-          open_context_menu();
-          return;
-        }
-        case xmb_nav::back:
-          ui_sounds_play(ui_sound::cancel);
-          log_line("[OpenXMB] xmb: B back at root (category=%zu item=%zu)",
-                   xmb_screen_.active_category_index() + 1,
-                   xmb_screen_.selected_item_index() + 1);
-          return;
-        case xmb_nav::category_previous:
-        case xmb_nav::category_next:
-          break;
-      }
-    }
-
-    const bool changed = xmb_screen_.navigate(action);
-    if (changed) {
-      refresh_menu_selection();
-    }
-    sync_context_menu();
-    switch (action) {
-      case xmb_nav::category_previous:
-      case xmb_nav::category_next:
-        if (changed) {
-          ui_sounds_play(action == xmb_nav::category_previous ? ui_sound::up
-                                                              : ui_sound::down);
-          wave_pulse_start_seconds_ = current_elapsed_seconds();
-          const auto label = xmb_screen_.active_category_label();
-          log_line("[OpenXMB] xmb: category %zu/%zu \"%.*s\"",
-                   xmb_screen_.active_category_index() + 1,
-                   xmb_screen_.category_count(), static_cast<int>(label.size()),
-                   label.data());
-        }
-        break;
-      case xmb_nav::item_previous:
-      case xmb_nav::item_next:
-        if (changed) {
-          ui_sounds_play(action == xmb_nav::item_previous ? ui_sound::up
-                                                          : ui_sound::down);
-          const auto label = xmb_screen_.selected_item_label();
-          log_line("[OpenXMB] xmb: item %zu/%zu \"%.*s\"",
-                   xmb_screen_.selected_item_index() + 1,
-                   xmb_screen_.item_count(), static_cast<int>(label.size()),
-                   label.data());
-        }
-        break;
-      case xmb_nav::activate: {
-        const auto action = xmb_screen_.selected_item_action();
-        const auto label = xmb_screen_.selected_item_label();
-        ui_sounds_play(sound_for_action(action));
-        log_line("[OpenXMB] xmb: A select category=%zu item=%zu \"%.*s\" "
-                 "action=%d",
-                 xmb_screen_.active_category_index() + 1,
-                 xmb_screen_.selected_item_index() + 1,
-                 static_cast<int>(label.size()), label.data(),
-                 static_cast<int>(action));
-        dispatch_item_action(action);
-        break;
-      }
-      case xmb_nav::back:
-        ui_sounds_play(ui_sound::cancel);
-        log_line("[OpenXMB] xmb: B back at root (category=%zu item=%zu)",
-                 xmb_screen_.active_category_index() + 1,
-                 xmb_screen_.selected_item_index() + 1);
-        break;
-    }
-  }
-
-  // D-pad left/right (and the stick) changes the value while the options panel
-  // is open and moves between categories everywhere else.
-  void handle_horizontal(int direction) {
+  void nav_category(int direction) {
     if (direction == 0) {
       return;
     }
-    if (menu_open_ && xmb_screen_.context_menu_open()) {
-      menu_step(direction < 0 ? -1 : 1);
-    } else if (direction < 0) {
-      handle_nav(xmb_nav::category_previous);
+    const auto result = app_screen_.navigate(direction < 0
+                                                 ? maxmb::app_nav::category_previous
+                                                 : maxmb::app_nav::category_next);
+    if (!result.changed) {
+      return;
+    }
+    ui_sounds_play(direction < 0 ? ui_sound::up : ui_sound::down);
+    wave_pulse_start_seconds_ = current_elapsed_seconds();
+    log_selection("category");
+  }
+
+  void nav_back() {
+    ui_sounds_play(ui_sound::cancel);
+    const auto result = app_screen_.navigate(maxmb::app_nav::back);
+    if (result.changed) {
+      log_selection("back");
     } else {
-      handle_nav(xmb_nav::category_next);
+      log_line("[OpenXMB] xmb: B back at root (category=%d id=%s row=%d/%d)",
+               app_screen_.selected_category() + 1, xmb_category_id(),
+               app_screen_.selected_row() + 1, app_screen_.row_count());
     }
   }
 
+  // A: drill into a folder, run an action row, or hand a profile row to the
+  // libnx profile applets. State changes only; prepare_screen() rebuilds the
+  // scene at the frame boundary.
+  void activate_selected() {
+    const maxmb::xmb_item* before = app_screen_.selected_item();
+    const std::string title = before != nullptr ? before->title : "";
+    const maxmb::app_nav_result result =
+        app_screen_.navigate(maxmb::app_nav::activate);
+    if (result.drilled) {
+      ui_sounds_play(ui_sound::launch);
+      log_selection("drill");
+      return;
+    }
+    if (result.has_action) {
+      ui_sounds_play(sound_for_action(result.action));
+      log_line("[OpenXMB] xmb: A \"%s\" category=%d row=%d action=%s",
+               title.c_str(), app_screen_.selected_category() + 1,
+               app_screen_.selected_row() + 1, result.action.c_str());
+      dispatch_action(result.action);
+      return;
+    }
+    if (result.user_row) {
+      ui_sounds_play(ui_sound::launch);
+      log_line("[OpenXMB] xmb: A user row \"%s\" -> profile selector",
+               title.c_str());
+      select_user();
+      return;
+    }
+    if (result.new_user_row) {
+      ui_sounds_play(ui_sound::launch);
+      log_line("[OpenXMB] xmb: A \"%s\" -> profile creator", title.c_str());
+      create_user();
+      return;
+    }
+    ui_sounds_play(ui_sound::ok);
+    log_line("[OpenXMB] xmb: A \"%s\" has no action yet (placeholder row)",
+             title.c_str());
+  }
+
+  // Left stick: dominant axis only so a diagonal push cannot skip two levels.
+  // Up is negative in SDL; down moves to the next row. Held vertical repeats
+  // feed the navigator's smooth-list counter (1/2/4/10 rows at 45/90/150
+  // repeats), matching MaXMB _smoothN with the desktop repeat timing.
   void update_stick(double now_seconds) {
     constexpr int kStickDeadzone = 16000;
     int horizontal = 0;
@@ -2955,9 +1914,6 @@ class App {
     if (std::abs(static_cast<int>(stick_y_)) >= kStickDeadzone) {
       vertical = stick_y_ > 0 ? 1 : -1;
     }
-
-    // Use only the dominant axis so a diagonal push cannot skip two levels at
-    // once. Up is negative in SDL; down moves to the next item.
     if (horizontal != 0 && vertical != 0) {
       if (std::abs(static_cast<int>(stick_x_)) >=
           std::abs(static_cast<int>(stick_y_))) {
@@ -2971,11 +1927,10 @@ class App {
       if ((horizontal != 0 || vertical != 0) &&
           now_seconds >= stick_next_repeat_seconds_) {
         if (horizontal != 0) {
-          handle_horizontal(horizontal);
-        } else if (vertical < 0) {
-          handle_nav(xmb_nav::item_previous);
+          nav_category(horizontal);
         } else {
-          handle_nav(xmb_nav::item_next);
+          ++vertical_repeat_count_;
+          nav_vertical(vertical < 0 ? -1 : 1, vertical_repeat_count_);
         }
         stick_next_repeat_seconds_ =
             now_seconds + kNavigationRepeatIntervalSeconds;
@@ -2985,65 +1940,37 @@ class App {
 
     stick_direction_x_ = horizontal;
     stick_direction_y_ = vertical;
+    vertical_repeat_count_ = 0;
     if (horizontal != 0) {
-      handle_horizontal(horizontal);
-    } else if (vertical < 0) {
-      handle_nav(xmb_nav::item_previous);
-    } else if (vertical > 0) {
-      handle_nav(xmb_nav::item_next);
+      nav_category(horizontal);
+    } else if (vertical != 0) {
+      nav_vertical(vertical < 0 ? -1 : 1, 0);
     }
     stick_next_repeat_seconds_ =
         now_seconds + kNavigationRepeatInitialDelaySeconds;
   }
 
-  // Additive halos into the current target (offscreen FBO when the render
-  // scale path is active, so the glass shader refracts them as well). The XMB
-  // layout follows the target size for the duration of the pass.
-  void draw_effects_into(int target_width, int target_height) {
-    if (boot_ui_hidden()) {
-      // The desktop menu is multiplied by startup ui_reveal (zero here), so
-      // its halos are invisible too.
-      return;
-    }
-    xmb_screen_.resize(target_width, target_height);
-    gpu_timer_.begin_stage(gpu_stage::effects);
-    xmb_screen_.render(xmb_render_stage::effects, renderer_);
-    gpu_timer_.end_stage(gpu_stage::effects);
-    xmb_screen_.resize(drawable_width_, drawable_height_);
-  }
-
-  void draw_overlay() {
-    // Two passes on the default framebuffer, each timed by its own GPU query.
-    // The status-bar glass frame is rounded-pass work; its clock, battery and
-    // button glyphs are UI work. Startup identity/warning hide both, matching
-    // the desktop menu alpha (ui_reveal == 0).
+  // Overlay pass at drawable resolution: status-bar glass frame, the MaXMB
+  // XMB view (category row, rows/grid, anchors, content panel) and the button
+  // hints / clock; the boot overlay stays topmost while the intro runs.
+  void draw_overlay(double time_seconds) {
     const bool ui_hidden = boot_ui_hidden();
-    // Inline row values mirror the saved config; refresh before any pass reads
-    // the snapshot (the effects pass draws the focused-row glow only).
-    refresh_action_values();
-    // PS3 XMB hides the top-right clock while the Options column is open, so
-    // the whole status-bar layer stays out of the way of the menu band.
-    const bool menu_open = xmb_screen_.context_menu_open();
-    // Bottom-right pill: the PS3 XMB prints the focused row's context action.
-    // The full legend, when enabled, already carries it, so the pill is hidden
-    // then (status_bar::render_content picks one or the other).
-    status_bar_.set_context_hint(
-        action_option_count(xmb_screen_.selected_item_action()) > 0);
+    const maxmb::xmb_item* selected = app_screen_.selected_item();
+    const bool context_hint =
+        selected != nullptr &&
+        selected->kind == maxmb::xmb_item_kind::action &&
+        !selected->action.empty();
+    status_bar_.set_context_hint(context_hint);
     gpu_timer_.begin_stage(gpu_stage::rounded);
     if (!ui_hidden) {
-      if (!menu_open) {
-        status_bar_.render_frame(renderer_);
-      }
-      xmb_screen_.render(xmb_render_stage::rounded, renderer_);
+      status_bar_.render_frame(renderer_);
     }
     gpu_timer_.end_stage(gpu_stage::rounded);
 
     gpu_timer_.begin_stage(gpu_stage::ui);
     if (!ui_hidden) {
-      xmb_screen_.render(xmb_render_stage::ui, renderer_);
-      if (!menu_open) {
-        status_bar_.render_content(renderer_);
-      }
+      app_screen_.render(renderer_, time_seconds);
+      status_bar_.render_content(renderer_);
     }
     if (boot_active()) {
       // Topmost layer: the desktop startup_overlay draws after the root scene.
@@ -3062,7 +1989,7 @@ class App {
       gpu_timer_.shutdown();
       status_bar_.shutdown(renderer_);
       boot_overlay_.shutdown(renderer_);
-      xmb_screen_.shutdown(renderer_);
+      app_screen_.shutdown(renderer_);
       renderer_.destroy_render_target(blur_a_);
       renderer_.destroy_render_target(blur_b_);
       renderer_.destroy_render_target(msaa_bg_);
@@ -3076,13 +2003,7 @@ class App {
       IMG_Quit();
       image_initialized_ = false;
     }
-    steamgriddb_shutdown();
     ui_sounds_shutdown();
-    music_shutdown();
-    if (account_ready_) {
-      accountExit();
-      account_ready_ = false;
-    }
     if (romfs_initialized_) {
       romfsExit();
       romfs_initialized_ = false;
@@ -3112,9 +2033,8 @@ class App {
   SDL_GameController* controller_ = nullptr;
   renderer renderer_{};
   status_bar status_bar_{};
-  xmb_screen xmb_screen_{};
+  maxmb::xmb_app_screen app_screen_{};
   GpuTimer gpu_timer_{};
-  std::array<EffectGpuAccumulator, 32> effect_gpu_{};
   const char* exit_reason_ = "unknown";
   bool exit_requested_ = false;
   MemoryStats memory_{};
@@ -3131,6 +2051,7 @@ class App {
   bool start_pressed_ = false;
   uint64_t start_pressed_ticks_ = 0;
   double stick_next_repeat_seconds_ = 0.0;
+  int vertical_repeat_count_ = 0;
   render_target render_target_{};
   render_target blur_a_{};
   render_target blur_b_{};
@@ -3142,19 +2063,9 @@ class App {
   render_target ui_resolve_{};
   int aa_samples_ = 1;
   app_config config_{};
-  xmb_background background_mode_ = xmb_background::original;
-  // Stage V5: user image for the highlighted Game row (empty when the title has
-  // no per-game/global background).
-  openxmb::render::texture title_background_{};
-  bool title_background_active_ = false;
-  title_art_source title_art_source_ = title_art_source::none;
-  std::uint64_t title_media_id_ = 0;
-  bool title_media_on_game_ = false;
-  // Stage V6: Music rail hover state and the account/applet session flags.
-  bool title_media_on_music_ = false;
-  std::string_view title_media_track_{};
-  bool account_ready_ = false;
-  AccountUid active_user_{};
+  background_choice background_mode_ = background_choice::original;
+  bool status_bar_enabled_ = true;
+  bool prepare_failure_logged_ = false;
   // Stage B3: elapsed time (seconds) when the current background/mode fade
   // started. The first frame starts at 0, so the app fades in like desktop.
   double background_fade_start_seconds_ = 0.0;
@@ -3178,17 +2089,6 @@ class App {
   bool boot_complete_ = false;
   theme_gradient theme_{};
   int scale_index_ = 0;
-  // Stage V8: right-side Options menu. `menu_open_` is the explicit '+' focus
-  // outside Settings; Settings shows the panel by selection, so its open state
-  // is derived in sync_context_menu().
-  bool menu_open_ = false;
-  int menu_selected_ = 0;
-  // V10.10: pending-changes/Apply model for value rows. The snapshot is taken
-  // when the options column opens; A commits the preview to config.txt and B
-  // restores the snapshot.
-  settings_snapshot settings_snapshot_{};
-  bool settings_snapshot_valid_ = false;
-  bool settings_dirty_ = false;
   // Stage C0: consecutive one-second windows above the slow-frame threshold.
   int slow_windows_ = 0;
   bool auto_quality_floor_logged_ = false;

@@ -17,16 +17,17 @@ the specification.
 - **v0.1 scope:** XMB core (sections/items from folders with `item.json`,
   category row, item rail, info box, clock, navigation sounds, Original wave)
   + Music / Photo / Video media apps.
-- **Current step (5):** the XMB view model (`xmb_view_model`: display list of
-  the category row, item rows, drill anchors/back arrows/parent ghosts, picture
-  grid with highlight frame, labels and content-information panel, with
-  `sys:` icons mapped to the repository's own romfs icons) and the
-  renderer-backed `xmb_view` module (7 text styles, persistent texture and
-  shaped-text caches, prepared scenes, no allocation while drawing). Covered
-  by 276 host unit checks and a software-rendered headless harness capturing
-  the view at 720p and 1080p. Still built on top of the earlier steps; `main`
-  does not call the new view yet, so the temporary legacy OpenXMB UI remains
-  active. See `PORTING_NOTES.md` for the full log.
+- **Current step (6):** the app screen is now the MaXMB view:
+  `openxmb.switch_maxmb_app` (`xmb_app_screen` = `xmb_navigator` + `xmb_view`)
+  is wired into `main.cpp` (base columns, Switch input, drill/grid/back
+  navigation, action dispatch to libnx applets, resize) and the temporary
+  legacy OpenXMB XMB UI is no longer compiled into the app. Background, PS3
+  wave/glare, theme, boot overlay and status bar stay in the shell. Covered by
+  830 host checks (including a new `maxmb_app_headless` harness at 720p and
+  1080p, Mesa llvmpipe software rendering only) and a successful devkitA64
+  build (`MaXMBSwitch.nro`, 12 518 276 bytes). Console hardware is not tested
+  yet; installed-title (`ns`) source, game launch, library manager, media
+  apps and visual fixes are next. See `PORTING_NOTES.md` for the full log.
 
 ## Layout
 
@@ -34,7 +35,7 @@ the specification.
 |---|---|
 | `CMakeLists.txt` | Root project (Switch toolchain only), adds `switch/` |
 | `switch/CMakeLists.txt` | Switch target `MaXMBSwitch` → `build-switch/MaXMBSwitch.nro` |
-| `switch/src/` | Platform layer, GLES renderer, PS3 wave (rsx_cg, ps3_lines, glare), temporary UI |
+| `switch/src/` | Platform layer, GLES renderer, PS3 wave (rsx_cg, ps3_lines, glare), Stage 6 shell on `xmb_app_screen`; legacy XMB screen only in host tests |
 | `switch/shaders/` | GLSL ES shaders, embedded at build time |
 | `switch/romfs/` | Read-only assets (font, icons, sounds, normal maps) + licenses |
 | `switch/tests/`, `switch/tools/` | Host (Linux) headless harness and `run_tests.sh` |

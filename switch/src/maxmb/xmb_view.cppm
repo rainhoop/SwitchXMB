@@ -22,9 +22,9 @@
 //
 // Scope of this step: the display list of xmb_view_model (category row, flat
 // rows, anchors and arrows, ghosts, picture grid, content-information panel).
-// Transitions / easing, the dwell reveal of the panel, marquee, the status
-// bar, audio and input wiring are later steps. The view is not yet used by
-// main.cpp / xmb_screen.
+// Transitions / easing, the dwell reveal of the panel, marquee, liquid-glass
+// and in-view status bar/audio stay with later steps. Step 6 presents the view
+// through openxmb.switch_maxmb_app (xmb_app_screen) inside main.cpp.
 
 module;
 

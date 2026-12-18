@@ -26,10 +26,8 @@ pkg_check_modules(SDL2IMAGE REQUIRED IMPORTED_TARGET SDL2_image)
 # Stage V5: user-supplied per-game music (OGG/MP3/WAV/FLAC). The pc file is
 # provided by switch-sdl2_mixer in portlibs.
 pkg_check_modules(SDL2MIXER REQUIRED IMPORTED_TARGET SDL2_mixer)
-# Stage V7: SteamGridDB artwork. switch-curl provides the libcurl package and
-# switch-jansson provides the JSON parser.
-pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
-pkg_check_modules(JANSSON REQUIRED IMPORTED_TARGET jansson)
+# Stage V7: SteamGridDB artwork is deferred with the title-media subsystem;
+# its libcurl/jansson dependencies are not linked by the Step 6 shell.
 # Text: FreeType rasterizes glyphs, HarfBuzz shapes UTF-8 runs.
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
@@ -104,15 +102,9 @@ add_executable(MaXMBSwitch
   src/qrc.cpp
   third_party/puff/puff.c
   src/xmb_layout.cpp
-  src/xmb_screen_render.cpp
   src/boot_overlay_render.cpp
   src/theme_order.cpp
   src/status_bar_render.cpp
-  src/title_provider.cpp
-  src/title_media.cpp
-  src/steamgriddb.cpp
-  src/music_library.cpp
-  src/music_player.cpp
   src/ui_sound.cpp
   src/maxmb/content.cpp
   src/maxmb/xmb_model.cpp
@@ -121,20 +113,22 @@ add_executable(MaXMBSwitch
   src/maxmb/xmb_view_render.cpp
 )
 
-# The backend-neutral renderer and the XMB screen are C++23 modules.
-# render_gles.cpp and xmb_screen_render.cpp are their implementation units and
-# stay in the normal source list. The implementation unit deliberately does not
-# share a stem with its module interface: CMake/GCC would otherwise emit two
-# rules for the same xmb_screen.o.ddi.
+# The backend-neutral renderer, the Stage 6 shell modules and the MaXMB XMB app
+# screen are C++23 modules. render_gles.cpp is the renderer implementation unit
+# and xmb_view_render.cpp implements openxmb.switch_maxmb_view. xmb_scene stays
+# for the UI language dictionary (status_bar translate()); legacy xmb_screen
+# remains in switch/tests for xmb_headless only. The implementation unit
+# deliberately does not share a stem with its module interface: CMake/GCC would
+# otherwise emit two rules for the same .o.ddi.
 target_sources(MaXMBSwitch PRIVATE
   FILE_SET CXX_MODULES FILES
     src/render.cppm
     src/theme.cppm
     src/xmb_scene.cppm
-    src/xmb_screen.cppm
     src/boot_overlay.cppm
     src/status_bar.cppm
     src/maxmb/xmb_view.cppm
+    src/maxmb/xmb_app.cppm
 )
 
 target_compile_features(MaXMBSwitch PRIVATE cxx_std_23)
@@ -150,8 +144,6 @@ target_link_libraries(MaXMBSwitch PRIVATE
   PkgConfig::GLES2
   PkgConfig::SDL2IMAGE
   PkgConfig::SDL2MIXER
-  PkgConfig::CURL
-  PkgConfig::JANSSON
   PkgConfig::FREETYPE
   PkgConfig::HARFBUZZ
 )

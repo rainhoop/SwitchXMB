@@ -833,6 +833,96 @@ for size_pair in "1280 720" "1920 1080"; do
   fi
 done
 
+section "MaXMB app screen (software only)"
+# maxmb_app_headless drives the Step 6 app boundary (xmb_app_screen =
+# xmb_navigator + xmb_view) through base columns, drill/grid navigation,
+# action results and resize. llvmpipe is software rendering: captures prove the
+# draw path and app navigation, not Switch hardware behaviour.
+for size_pair in "1280 720" "1920 1080"; do
+  app_w=${size_pair% *}
+  app_h=${size_pair#* }
+  label="maxmb-app-${app_w}x${app_h}"
+  log="$LOG_DIR/$label.log"
+  printf '  ...  %s (%sx%s)\n' "$label" "$app_w" "$app_h"
+  if xvfb-run -a -s "-screen 0 ${app_w}x${app_h}x24" \
+      "$BUILD_DIR/maxmb_app_headless" --width "$app_w" --height "$app_h" \
+      --romfs "$ROOT/switch/romfs" --out "$OUT_DIR" >"$log" 2>&1; then
+    pass "$label exited with 0"
+  else
+    fail "$label exited non-zero (see $log)"
+    tail -30 "$log"
+  fi
+
+  if grep -q "exit after [0-9][0-9]* frames, gl errors: 0" "$log"; then
+    pass "$label: gl errors 0"
+  else
+    fail "$label: missing 'gl errors: 0' log line"
+  fi
+  if grep -q "result: PASS (image_errors=0 app_failures=0 gl_errors=0)" "$log"; then
+    pass "$label: app navigation, scenes and captures PASS"
+  else
+    fail "$label: app screen check failed (see $log)"
+    grep -m5 "FAIL " "$log" || true
+  fi
+  prepares_ok=1
+  for prepare_name in "base users" "base settings" "base photo gallery" \
+      "custom grid" "custom tools" "resize 640x360" "resize back"; do
+    if ! grep -q "prepare ${prepare_name}: ok=1 dirty=0 ready=1 " "$log"; then
+      prepares_ok=0
+      printf '  missing prepare: %s\n' "$prepare_name"
+    fi
+  done
+  if [ "$prepares_ok" -eq 1 ] &&
+      grep -q "PASS custom fixture textures all resolve (no missing files)" "$log" &&
+      grep -q "PASS every shaped text cache entry prepared (no failures)" "$log"; then
+    pass "$label: every prepare rebuilt cleanly, textures and texts resolved"
+  else
+    fail "$label: prepare/texture/text check missing or failed"
+  fi
+
+  captures_bad=0
+  for shot in xmb_app_users xmb_app_settings xmb_app_photo xmb_app_grid \
+      xmb_app_grid_glow xmb_app_drilled; do
+    file="$OUT_DIR/${shot}_${app_w}x${app_h}.png"
+    if [ ! -s "$file" ]; then
+      printf '  missing: %s\n' "$file"
+      captures_bad=$((captures_bad + 1))
+      continue
+    fi
+    dimensions=$(identify -format '%wx%h' "$file" 2>/dev/null)
+    if [ "$dimensions" != "${app_w}x${app_h}" ]; then
+      printf '  wrong size: %s (%s)\n' "$file" "$dimensions"
+      captures_bad=$((captures_bad + 1))
+    fi
+  done
+  for resize_shot in "xmb_app_resize_640x360" "xmb_app_resize_${app_w}x${app_h}"; do
+    file="$OUT_DIR/${resize_shot}.png"
+    if [ ! -s "$file" ]; then
+      printf '  missing: %s\n' "$file"
+      captures_bad=$((captures_bad + 1))
+    fi
+  done
+  if [ "$captures_bad" -eq 0 ]; then
+    pass "$label: 8 app captures present with expected sizes"
+  else
+    fail "$label: $captures_bad of 8 app captures missing or wrong size"
+  fi
+  if [ -s "$OUT_DIR/xmb_app_grid_${app_w}x${app_h}.png" ] &&
+      [ -s "$OUT_DIR/xmb_app_grid_glow_${app_w}x${app_h}.png" ] &&
+      ! cmp -s "$OUT_DIR/xmb_app_grid_${app_w}x${app_h}.png" \
+          "$OUT_DIR/xmb_app_grid_glow_${app_w}x${app_h}.png"; then
+    pass "$label: app grid glow pulse capture differs from grid"
+  else
+    fail "$label: app grid and grid_glow captures missing or identical"
+  fi
+  if grep -q "GL_RENDERER=.*\(llvmpipe\|softpipe\|software\)" "$log"; then
+    pass "$label: software renderer recorded (captures are not hardware)"
+  else
+    printf '  note: GL_RENDERER=%s\n' "$(grep -m1 'GL_RENDERER=' "$log" | sed 's/.*GL_RENDERER=//')"
+    pass "$label: renderer recorded"
+  fi
+done
+
 section "Installed-title counts"
 for titles in 0 1 5 50; do
   run_render "titles-$titles" 1280 720 --titles "$titles" --only root_game
