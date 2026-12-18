@@ -27,19 +27,19 @@ wait 0.8
 shot wave_dunes
 press down
 wait 0.8
-shot wave_grid
+shot wave_pulse
 press down
 wait 0.8
 shot wave_helix
 press down
 wait 0.8
-shot wave_facets
+shot wave_bend
 press down
 wait 0.8
 shot wave_haze
 press down
 wait 0.8
-shot wave_petals
+shot wave_breeze
 press down
 wait 0.8
 expect panel=Без волн

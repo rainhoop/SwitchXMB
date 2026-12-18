@@ -77,7 +77,7 @@ constexpr const char* kWallpaperDir = XMB_DATA_DIR "/wallpapers";
 
 // Shapes for shaders/silk.vert, in the order of Settings::waves.
 //   sheets, centre, spread, amplitude, width, twist, curl, frequency, folds,
-//   flare, density, strength, hem, threads, kind, facets, soft, petals
+//   flare, density, strength, hem, threads, kind, soft
 constexpr int kNoWaves = 4;
 constexpr std::array<wave_look, 12> kWaveLooks{{
     {1, 0.02f, 0.00f, 0.22f, 0.16f, 1.5f, 0.46f, 1.0f, 1.45f, 0.9f, 0.21f, 1.10f, 0.6f, 0.0f},
@@ -85,15 +85,13 @@ constexpr std::array<wave_look, 12> kWaveLooks{{
     {1, -0.02f, 0.00f, 0.28f, 0.26f, 1.6f, 0.46f, 1.0f, 1.0f, 0.5f, 0.06f, 0.95f, 0.0f, 13.0f},
     {3, -0.30f, 0.22f, 0.16f, 0.52f, 0.0f, 1.0f, 0.8f, 0.0f, 0.0f, 0.34f, 0.85f, 0.0f, 0.0f, 1},
     {},
-    // tide, dunes: hem = how fast the light sinks, threads = lines per half screen
-    {4, -0.12f, 0.20f, 0.085f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.26f, 0.85f, 3.4f, 15.0f, 2},
-    {3, -0.22f, 0.22f, 0.10f, 0.0f, 0.0f, 0.0f, 0.9f, 0.9f, 0.0f, 0.46f, 0.85f, 2.6f, 0.0f, 2, 0.0f, 1.0f},
-    // grid: centre = horizon, amplitude = height of the hills, width = height of the eye
-    {1, -0.12f, 0.00f, 0.42f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.06f, 0.62f, 0.0f, 0.0f, 3},
+    {2, -0.10f, 0.13f, 0.20f, 0.30f, 1.0f, 0.36f, 0.8f, 1.2f, 0.4f, 0.085f, 0.92f, 1.0f, 0.0f},
+    {1, -0.08f, 0.00f, 0.24f, 0.30f, 1.1f, 0.40f, 0.7f, 1.3f, 0.6f, 0.125f, 0.95f, 0.6f, 0.0f},
+    {1, 0.00f, 0.00f, 0.24f, 0.18f, 1.9f, 0.44f, 1.1f, 1.3f, 0.8f, 0.17f, 1.00f, 0.8f, 0.0f},
     {2, 0.00f, 0.00f, 0.15f, 0.15f, 5.2f, 0.10f, 0.8f, 1.0f, 0.3f, 0.13f, 1.00f, 1.6f, 0.0f},
-    {2, -0.06f, 0.22f, 0.26f, 0.30f, 1.5f, 0.42f, 1.0f, 1.0f, 0.3f, 0.17f, 1.05f, 0.0f, 0.0f, 0, 20.0f},
-    {3, -0.10f, 0.20f, 0.30f, 0.62f, 1.0f, 0.42f, 0.9f, 1.5f, 0.2f, 0.11f, 0.62f, 0.0f, 0.0f, 0, 0.0f, 1.0f},
-    {1, -0.10f, 0.00f, 0.26f, 0.36f, 1.2f, 0.30f, 0.9f, 1.0f, 0.4f, 0.11f, 0.95f, 1.0f, 0.0f, 0, 0.0f, 0.35f, true},
+    {1, 0.00f, 0.00f, 0.30f, 0.24f, 1.4f, 0.48f, 0.9f, 1.5f, 0.8f, 0.145f, 1.00f, 0.6f, 0.0f},
+    {3, -0.10f, 0.20f, 0.30f, 0.62f, 1.0f, 0.42f, 0.9f, 1.5f, 0.2f, 0.11f, 0.62f, 0.0f, 0.0f, 0, 1.0f},
+    {2, -0.02f, 0.08f, 0.24f, 0.20f, 1.2f, 0.36f, 0.9f, 1.2f, 0.5f, 0.10f, 0.92f, 0.8f, 0.0f},
 }};
 
 enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kStyleCount };
@@ -191,7 +189,14 @@ struct Section {
 };
 
 // Results handed from the loader thread to the main thread.
+struct ThemeScan {
+  std::vector<Theme> themes;
+  bool russian = true;
+  bool packed = false;  // there are .p3t files to unpack
+};
+
 struct Inbox {
+  std::optional<ThemeScan> scan;
   std::mutex mutex;
   std::optional<std::vector<UserInfo>> users;
   std::optional<std::vector<TitleInfo>> titles;
@@ -474,6 +479,8 @@ struct Launcher::Impl {
   bool icon_ps3 = false;       // with a wide empty rim and their own wrench
   std::vector<Theme> known_themes;
   bool themes_known = false;
+  std::thread scanner;         // reads the theme folders
+  bool scanning = false;
   MovingPicture moving;        // moving background of the theme
   std::thread moving_loader;
   std::atomic<bool> moving_stop{false};
@@ -498,6 +505,7 @@ struct Launcher::Impl {
   std::string art_path;       // wanted picture
   std::string art_shown;      // picture being drawn
   float art_t = 0.0f;
+  float own_t = 0.0f;         // how much the game's own picture fills the screen
   std::string wallpaper_now;
   double wallpaper_check = 0.0;
   std::string big_path;       // large cover on the right
@@ -511,9 +519,7 @@ struct Launcher::Impl {
   bool cinema = false;        // the film fills the screen
   float cinema_t = 0.0f;
   rect film_box{};            // where the film was drawn last, 1920x1080 units
-  float spot_t = 0.0f;        // everything around the focused game is out of focus
-  enum class Rows { all, others, focused };
-  Rows rows = Rows::all;      // which rows draw_list draws now
+  float spot_t = 0.0f;        // the background and the other rows step back from the focused game
 
   // Choosing artwork for one game
   struct Picker {
@@ -539,13 +545,13 @@ struct Launcher::Impl {
   render_target scene_msaa;
   render_target blur_a;
   render_target blur_b;
-  render_target page;       // the menu without the focused game, then blurred
-  render_target soft_a;
-  render_target soft_b;
   float scene_scale = 0.0f;
   bool scene_aa = false;
   float auto_scale = 1.0f;
   int slow_seconds = 0;
+  int calm_seconds = 0;
+  bool raised = false;      // the size went up again once
+  bool keep_scale = false;  // and had to come down: no more attempts
 
   std::array<std::array<int, kStyleCount>, 2> style_ids{};
   std::array<int, 2> style_heights{0, 0};
@@ -705,6 +711,7 @@ struct Launcher::Impl {
 
   void collect() {
     bool changed = false;
+    std::optional<ThemeScan> scan;
     {
       const std::unique_lock lock(inbox.mutex, std::try_to_lock);
       if (!lock.owns_lock()) return;
@@ -722,6 +729,21 @@ struct Launcher::Impl {
       take(inbox.photos, photos);
       take(inbox.tracks, tracks);
       take(inbox.sections, sections);
+      std::swap(scan, inbox.scan);
+    }
+    if (scan) {
+      scanning = false;
+      if (scan->russian == russian) {
+        changed = changed || !themes_known || scan->themes.size() != known_themes.size();
+        known_themes = std::move(scan->themes);
+        themes_known = true;
+      }
+      if (scan->packed) {
+        unpack_themes();
+        for (Level& level : stack) {
+          if (level.id == "themes" && unpacking) level.status = S("Распаковка тем PS3…", "Unpacking PS3 themes…");
+        }
+      }
     }
     if (changed) refresh();
   }
@@ -1448,14 +1470,13 @@ struct Launcher::Impl {
     level.id = "themes";
     level.mode = Mode::grid;
     level.cell_aspect = 16.0f / 9.0f;
-    themes_known = false;  // files may have been copied meanwhile
     level.items = theme_list();
     level.rebuild = [this] { return theme_list(); };
     for (std::size_t n = 0; n < level.items.size(); ++n) {
       if (level.items[n].star) level.selected = static_cast<int>(n);
     }
     level.status = theme_hint();
-    unpack_themes();
+    scan_themes();  // files may have been copied meanwhile
     if (unpacking) level.status = S("Распаковка тем PS3…", "Unpacking PS3 themes…");
     return level;
   }
@@ -1511,7 +1532,6 @@ struct Launcher::Impl {
     level.id = "icons";
     level.mode = Mode::grid;
     level.cell_aspect = 16.0f / 9.0f;
-    themes_known = false;
     level.items = icon_sets();
     level.rebuild = [this] { return icon_sets(); };
     level.status = S("Значки можно взять из любой темы", "Icons can be taken from any theme");
@@ -1534,10 +1554,21 @@ struct Launcher::Impl {
              "PS3 themes: put .p3t files in /switch/SwitchXMB/themes");
   }
 
+  // Reading dozens of small files takes the card a while: never in a frame.
+  void scan_themes() {
+    if (scanning || unpacking) return;
+    if (scanner.joinable()) scanner.join();
+    scanning = true;
+    scanner = std::thread([this, language = russian] {
+      platform.prepare_worker();
+      post(inbox.scan, ThemeScan{list_themes(language), language, new_p3t_files()});
+    });
+  }
+
   // .p3t files are unpacked on a worker thread, after the start and when the
   // theme list opens.
   void unpack_themes() {
-    if (unpacking || !new_p3t_files()) return;
+    if (unpacking) return;
     if (unpacker.joinable()) unpacker.join();
     unpacking = true;
     unpacked = false;
@@ -1644,11 +1675,11 @@ struct Launcher::Impl {
                           {3, S("Сияние", "Aurora")},
                           {5, S("Прилив", "Tide")},
                           {6, S("Дюны", "Dunes")},
-                          {7, S("Сетка", "Grid")},
+                          {7, S("Импульс", "Pulse")},
                           {8, S("Спираль", "Helix")},
-                          {9, S("Грани", "Facets")},
+                          {9, S("Изгиб", "Bend")},
                           {10, S("Дымка", "Haze")},
-                          {11, S("Лепестки", "Petals")},
+                          {11, S("Бриз", "Breeze")},
                           {kNoWaves, S("Без волн", "None")}}));
     // Only the rows that change the chosen background are offered.
     if (settings.waves != kNoWaves) {
@@ -1872,9 +1903,9 @@ struct Launcher::Impl {
                             {2, S("Обычно", "Normal")},
                             {3, S("Громко", "High")}}));
     }
-    out.push_back(toggle("focus-blur", S("Размытие вокруг игры", "Blur around the game"),
-                         S("Когда курсор стоит на игре, резкими остаются она, обложка и видео.",
-                           "While the cursor rests on a game, only it, its cover and film stay sharp."),
+    out.push_back(toggle("focus-blur", S("Фокус на игре", "Focus on the game"),
+                         S("Когда курсор стоит на игре, фон размывается, а остальные строки гаснут.",
+                           "While the cursor rests on a game, the background blurs and other rows fade."),
                          dot, &Settings::focus_blur));
     out.push_back(toggle("big-cover", S("Большая обложка", "Large cover"),
                          S("Обложка выбранной игры справа от списка.",
@@ -3202,15 +3233,15 @@ struct Launcher::Impl {
 
     if (!unpack_checked && !booting && !loading()) {
       unpack_checked = true;
-      unpack_themes();
+      scan_themes();
     }
     update_unpacking();
     update_artwork();
     update_focus(dt);
     const Item* item = focused();
     const bool spot = settings.focus_blur != 0 && interactive() && item != nullptr && item->title_id != 0 &&
-                      active().mode == Mode::list && panels.empty() && !dialog_open && focus_time > 0.45f;
-    approach(spot_t, spot ? 1.0f : 0.0f, dt, spot ? 5.0f : 12.0f);
+                      active().mode == Mode::list && panels.empty() && !dialog_open && focus_time > 0.5f;
+    approach(spot_t, spot ? 1.0f : 0.0f, dt, spot ? 4.5f : 12.0f);
     if (cinema && (video.failed() || !interactive())) {
       if (video.failed()) show_notice(S("Видео не открылось", "Cannot play the video"));
       close_cinema();
@@ -3693,12 +3724,6 @@ struct Launcher::Impl {
     const int bh = std::max(8, height / 4);
     (void)gfx->create_render_target(bw, bh, blur_a);
     (void)gfx->create_render_target(bw, bh, blur_b);
-    const int sw = std::max(8, width / 2);
-    const int sh = std::max(8, height / 2);
-    if (!gfx->create_render_target(width, height, page) || !gfx->create_render_target(sw, sh, soft_a) ||
-        !gfx->create_render_target(sw, sh, soft_b)) {
-      gfx->destroy_render_target(page);
-    }
     scene_aa = aa;
     scene_scale = scale;
     return true;
@@ -3709,9 +3734,6 @@ struct Launcher::Impl {
     gfx->destroy_render_target(scene_msaa);
     gfx->destroy_render_target(blur_a);
     gfx->destroy_render_target(blur_b);
-    gfx->destroy_render_target(page);
-    gfx->destroy_render_target(soft_a);
-    gfx->destroy_render_target(soft_b);
   }
 
   // The picture of the menu background, "" = none.
@@ -3828,7 +3850,8 @@ struct Launcher::Impl {
     gfx->end_frame();
     if (msaa) gfx->resolve_target(scene_msaa, scene);
 
-    if ((blur_t > 0.01f || glass()) && blur_a.valid() && blur_b.valid()) {
+    own_t = std::max(art_t, film ? video_t : 0.0f);
+    if ((blur_t > 0.004f || spot_t > 0.004f || glass()) && blur_a.valid() && blur_b.valid()) {
       gfx->set_target(&blur_a);
       gfx->begin_frame(blur_a.width(), blur_a.height(), false);
       gfx->draw_target(scene, rect{0.0f, 0.0f, static_cast<float>(blur_a.width()),
@@ -3869,7 +3892,7 @@ struct Launcher::Impl {
 
   void draw_list(Level& level, float relative, bool root, float shift, float alpha) {
     const bool front = &level == &active();
-    if (alpha <= 0.004f || (rows == Rows::focused && !front)) return;
+    if (alpha <= 0.004f) return;
     const float back = clamp01(-relative);   // 1 = fully an ancestor
     const float spine = kSpineX + shift +
                         (relative < 0.0f ? (kSpineX - kAnchorX) * relative : 170.0f * relative);
@@ -3889,12 +3912,12 @@ struct Launcher::Impl {
     for (int pass = 0; pass < 2; ++pass) {
       for (int i = first; i <= last; ++i) {
         if ((i == level.selected) != (pass == 1)) continue;
-        if (front && rows != Rows::all && (rows == Rows::focused) != (i == level.selected)) continue;
         Item& item = level.items[static_cast<std::size_t>(i)];
         const float d = static_cast<float>(i) - level.position;
         const float focus = smooth(1.0f - std::abs(d));
         const float y = row_y(d, root, step);
         float shown = edge(y) * alpha;
+        if (front) shown *= 1.0f - 0.86f * smooth(spot_t) * (1.0f - focus);
         // Root rows pass behind the category icons on their way up.
         if (root && d < 0.0f && d > -1.0f) shown *= 1.0f - 0.9f * smooth(1.0f - std::abs(d + 0.5f) * 2.4f);
         const float ghost = mix(0.22f, 0.85f, focus);
@@ -3952,7 +3975,7 @@ struct Launcher::Impl {
         }
       }
     }
-    if (rows != Rows::focused && back > 0.02f && relative > -1.5f) {
+    if (back > 0.02f && relative > -1.5f) {
       draw_glyph(icon_path("buttons/icon_button_default_left"), spine + 128.0f, kRowY, 30.0f,
                  0.9f * back * alpha * clamp01(relative + 2.0f) * dim);
     }
@@ -4114,7 +4137,6 @@ struct Launcher::Impl {
         draw_list(columns[static_cast<std::size_t>(i)].level, 0.0f, true, d * 210.0f, alpha * seen);
       }
     }
-    if (rows == Rows::focused) return;
     for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
       const Column& column = columns[static_cast<std::size_t>(i)];
       const float d = static_cast<float>(i) - category_position;
@@ -4126,9 +4148,12 @@ struct Launcher::Impl {
       if (x < -120.0f || x > 2040.0f) continue;
       float shown = alpha * hide * mix(0.66f * dim, 1.0f, focus);
       shown *= current ? clamp01(2.0f - depth) : 1.0f - drilled;
+      shown *= 1.0f - 0.72f * smooth(spot_t) * (1.0f - drilled);
       draw_icon(column.icon, x, mix(kCatY, 281.0f, focus), mix(94.0f, 150.0f, focus), shown);
       draw_text(kCategory, column.label, x, 362.0f,
-                alpha * hide * smooth(focus * 2.0f - 1.0f) * (1.0f - drilled) * dim, Align::center);
+                alpha * hide * smooth(focus * 2.0f - 1.0f) * (1.0f - drilled) * dim *
+                    (1.0f - 0.72f * smooth(spot_t)),
+                Align::center);
     }
   }
 
@@ -4516,46 +4541,20 @@ struct Launcher::Impl {
 
     const rect screen{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
     const float under = ui_t * (1.0f - smooth(dialog_t));
-    const auto backdrop = [&] {
-      if (!targets) return;
-      gfx->set_glass_source(blur_a);
-      gfx->draw_target(scene, screen);
-      if (blur_t > 0.01f && blur_a.valid()) {
-        gfx->draw_target(blur_a, screen, blend_mode::alpha, blur_t);
-        gfx->draw_rect(screen, color{0.0f, 0.0f, 0.0f, 0.14f * blur_t});
-      }
-    };
-    const bool spot = targets && spot_t > 0.01f && page.valid() && cinema_t < 0.99f;
-    if (spot) {  // the menu without the focused game goes through a small blur
-      rows = Rows::others;
-      gfx->set_target(&page);
-      gfx->begin_frame(width, height, true, color{0.0f, 0.0f, 0.0f, 1.0f});
-      backdrop();
-      draw_cross(under);
-      gfx->end_frame();
-      gfx->set_target(&soft_a);
-      gfx->begin_frame(soft_a.width(), soft_a.height(), false);
-      gfx->draw_target(page, rect{0.0f, 0.0f, static_cast<float>(soft_a.width()),
-                                  static_cast<float>(soft_a.height())});
-      gfx->end_frame();
-      const int radius = std::max(2, static_cast<int>(std::lround(5.0f * s)));
-      gfx->draw_blur(soft_a, soft_b, 0, radius);
-      gfx->draw_blur(soft_b, soft_a, 1, radius);
-    }
     gfx->set_default_target();
     gfx->begin_frame(width, height, true, color{0.0f, 0.0f, 0.0f, 1.0f});
-    if (spot) {
-      gfx->draw_target(page, screen);
-      gfx->draw_target(soft_a, screen, blend_mode::alpha, spot_t);
-      gfx->draw_rect(screen, color{0.0f, 0.0f, 0.0f, 0.16f * spot_t});
-      rows = Rows::focused;
-    } else {
-      backdrop();
+    if (targets) {
+      gfx->set_glass_source(blur_a);
+      gfx->draw_target(scene, screen);
+      // Art and films chosen for the game are there to be seen: they only darken.
+      const float spot = smooth(spot_t) * (1.0f - cinema_t);
+      const float soft = std::max(blur_t, spot * (1.0f - own_t * ui_t));
+      if (soft > 0.004f && blur_a.valid()) gfx->draw_target(blur_a, screen, blend_mode::alpha, soft);
+      gfx->draw_rect(screen, color{0.0f, 0.0f, 0.0f, std::max(0.14f * blur_t, 0.26f * spot)});
     }
     draw_cross(under);
-    rows = Rows::all;
     draw_big_cover(under);
-    draw_status(under * (1.0f - panel_t));
+    draw_status(under * (1.0f - panel_t) * (1.0f - 0.8f * smooth(spot_t)));
     draw_panel();
     draw_hint(under);
     draw_dialog();
@@ -4629,6 +4628,7 @@ void Launcher::shutdown() {
   Impl& d = *impl_;
   if (d.loader.joinable()) d.loader.join();
   if (d.unpacker.joinable()) d.unpacker.join();
+  if (d.scanner.joinable()) d.scanner.join();
   d.platform.set_mixer({});
   d.stop_video();
   d.stop_moving();
@@ -4651,13 +4651,23 @@ void Launcher::update(double dt) { impl_->update(dt); }
 void Launcher::render() { impl_->render(); }
 bool Launcher::exit_requested() const { return impl_->exit; }
 
-void Launcher::report_frame_time(double average_ms) {
+void Launcher::report_frame_time(double average_ms, double late) {
   Impl& d = *impl_;
   if (d.settings.render_scale != 0 || d.booting) return;
-  d.slow_seconds = average_ms > 19.0 ? d.slow_seconds + 1 : 0;
-  if (d.slow_seconds < 3 || d.auto_scale <= 0.5f) return;
-  d.slow_seconds = 0;
-  d.auto_scale -= 0.25f;
+  // One long frame is a file being read; a slow GPU is late most of the time.
+  const bool slow = late > 0.5;
+  d.slow_seconds = slow ? d.slow_seconds + 1 : 0;
+  d.calm_seconds = late < 0.05 ? d.calm_seconds + 1 : 0;
+  if (d.slow_seconds >= 3 && d.auto_scale > 0.5f) {
+    d.keep_scale = d.raised;  // full size was too much after all
+    d.auto_scale -= 0.25f;
+  } else if (d.calm_seconds >= 30 && d.auto_scale < 1.0f && !d.keep_scale) {
+    d.raised = true;
+    d.auto_scale += 0.25f;
+  } else {
+    return;
+  }
+  d.slow_seconds = d.calm_seconds = 0;
   log_line("[xmb] auto quality: %.1f ms per frame, background at %d%%", average_ms,
            background_percent());
 }
@@ -4670,7 +4680,7 @@ int Launcher::background_percent() const {
 
 bool Launcher::settled() const {
   Impl& d = *impl_;
-  if (d.loading() || d.booting || d.unpacking || !d.unpack_checked || d.textures.busy()) return false;
+  if (d.loading() || d.booting || d.unpacking || d.scanning || !d.unpack_checked || d.textures.busy()) return false;
   if (d.moving_loader.joinable() && !d.moving_done) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);

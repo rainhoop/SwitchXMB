@@ -46,9 +46,9 @@ class Launcher {
   void render();
 
   [[nodiscard]] bool exit_requested() const;
-  // Called once per second with the average frame time; lowers the background
-  // resolution in automatic mode when the console misses vblanks.
-  void report_frame_time(double average_ms);
+  // Called once per second with the average frame time and the share of late
+  // frames; in automatic mode the background resolution follows them.
+  void report_frame_time(double average_ms, double late);
 
   // Diagnostics for the log and the tests.
   [[nodiscard]] bool settled() const;        // loading and animations finished

@@ -1,9 +1,8 @@
 #pragma once
 // Included by launcher.cpp after `import xmb.render`.
 //
-// Textures by path. Bundled icons load on first use; everything from the SD
-// card is decoded on a worker thread and uploaded a few per frame, so scrolling
-// through a large library never waits for a JPEG.
+// Textures by path. Pictures are decoded on a worker thread and uploaded a few
+// per frame, so neither a large library nor a grid of themes waits for them.
 
 #include "image_texture.hpp"
 
@@ -65,11 +64,6 @@ class TextureStore {
     }
     Entry& entry = entries_[path];
     entry.used = frame_;
-    if (path.starts_with("romfs:/")) {
-      entry.failed = !renderer_->load_texture(path.c_str(), entry.texture);
-      entry.fade = 1.0f;
-      return entry.failed ? nullptr : &entry;
-    }
     entry.loading = true;
     {
       const std::lock_guard lock(mutex_);
@@ -99,8 +93,12 @@ class TextureStore {
     std::vector<Done> ready;
     {
       const std::lock_guard lock(mutex_);
-      const std::size_t count = std::min<std::size_t>(done_.size(), 2);
-      for (std::size_t i = 0; i < count; ++i) ready.push_back(std::move(done_[i]));
+      std::size_t count = 0;
+      std::size_t bytes = 0;  // about one large picture per frame, or a few icons
+      while (count < done_.size() && count < 6 && bytes < (1u << 20)) {
+        bytes += done_[count].pixels.rgba.size();
+        ready.push_back(std::move(done_[count++]));
+      }
       done_.erase(done_.begin(), done_.begin() + static_cast<std::ptrdiff_t>(count));
     }
     for (Done& item : ready) {

@@ -469,13 +469,13 @@ struct renderer::impl {
     glUniform1f(at(p, "u_aspect"), static_cast<float>(frame_width) / static_cast<float>(frame_height));
     glUniform4f(at(p, "u_shape"), look.centre, look.spread, look.amplitude, look.width);
     glUniform4f(at(p, "u_motion"), look.twist, look.curl, look.frequency, look.folds);
-    glUniform4f(at(p, "u_form"), look.flare, static_cast<float>(look.kind), look.facets, look.soft);
+    glUniform3f(at(p, "u_form"), look.flare, static_cast<float>(look.kind), look.soft);
     glUniform3f(at(p, "u_grid"), static_cast<float>(kSilkColumns), static_cast<float>(kSilkRows),
                 static_cast<float>(look.sheets));
     glUniform3f(at(p, "u_light"), params.wave.r, params.wave.g, params.wave.b);
     glUniform4f(at(p, "u_material"), look.density, look.strength, look.hem, look.threads);
     glUniform1f(at(p, "u_gain"), params.brightness);
-    glUniform3f(at(p, "u_spark"), 0.0f, 0.0f, 0.0f);
+    glUniform2f(at(p, "u_spark"), 0.0f, 0.0f);
     glBindVertexArray(silk_vao);
     glEnable(GL_BLEND);
     // "Screen" blending: light fills what is left up to white, so crossing
@@ -484,7 +484,7 @@ struct renderer::impl {
     glDrawElementsInstanced(GL_TRIANGLES, silk_index_count, GL_UNSIGNED_SHORT, nullptr, look.sheets);
     ++draw_calls;
     if (params.sparks > 0.0f) {
-      glUniform3f(at(p, "u_spark"), 1.0f, 0.0030f, look.petals ? 1.0f : 0.0f);
+      glUniform2f(at(p, "u_spark"), 1.0f, 0.0030f);
       glUniform1f(at(p, "u_gain"), params.brightness * params.sparks);
       glDrawArraysInstanced(GL_TRIANGLES, 0, 6, kSparks);
       ++draw_calls;

@@ -72,8 +72,8 @@ std::vector<std::string> folders_in(const std::string& root) {
 }
 
 constexpr std::initializer_list<const char*> kWaves{"ribbon", "silk",  "threads", "aurora",
-                                                    "none",   "tide",  "dunes",   "grid",
-                                                    "helix",  "facets", "smoke",  "petals"};
+                                                    "none",   "tide",  "dunes",   "pulse",
+                                                    "helix",  "bend",  "smoke",   "breeze"};
 constexpr std::initializer_list<const char*> kPanels{"glass", "classic"};
 constexpr std::initializer_list<const char*> kStatus{"frame", "plain", "strip"};
 
@@ -141,7 +141,10 @@ Theme load_theme(const std::string& folder, bool russian) {
     if (key == "bottom") bottom = parse_color(value, theme.bottom);
     if (key == "wave") theme.has_wave = parse_color(value, theme.wave);
     if (key == "ink") parse_color(value, theme.ink);
-    if (key == "waves") theme.waves = one_of(value, kWaves);
+    if (key == "waves") {  // three shapes had other names in 1.3
+      const std::string now = value == "grid" ? "pulse" : value == "facets" ? "bend" : value == "petals" ? "breeze" : value;
+      theme.waves = one_of(now, kWaves);
+    }
     if (key == "speed") theme.speed = percent(0, 200);
     if (key == "brightness") theme.brightness = percent(40, 140);
     if (key == "sparks") theme.sparks = value == "1" ? 1 : 0;

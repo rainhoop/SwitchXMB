@@ -143,38 +143,18 @@ Colour chrome(const Shape& s, const Point& p) {
   c.a = cover(p.d);
   return over(shadow(s, p, 0.6f), c);
 }
-Colour crystal(const Shape& s, const Point& p) {
-  // Facets: the bevel is cut into flat pieces that catch light differently.
-  const float turn = std::floor(std::atan2(p.ny, p.nx) / 0.7854f + 0.5f) * 0.7854f;
-  const float facing = 0.5f - 0.5f * std::sin(turn + 0.6f);
-  const float cut = std::fmod(p.u * 5.0f + p.h * 3.0f + 8.0f, 1.0f) < 0.5f ? 0.0f : 0.12f;
-  Colour c = mix(hex(0x0b6b50), hex(0x5cf0bd), p.d < 3.4f ? facing : 0.42f + cut);
-  c = mix(c, hex(0xe9fff6), line(p.d, 0.6f, 0.6f) * 0.85f);
-  c.a = cover(p.d) * 0.96f;
-  return over(shadow(s, p, 0.45f), c);
-}
-Colour water(const Shape& s, const Point& p) {
-  const float level = 0.50f + 0.055f * std::sin(p.u * 19.0f) + 0.02f * std::sin(p.u * 37.0f + 1.0f);
-  Colour c = p.h > level ? mix(hex(0x6fe0ff), hex(0x1273d6), (p.h - level) / (1.0f - level))
-                         : hex(0xd9f5ff, 0.34f);
-  if (std::abs(p.h - level) < 0.022f) c = hex(0xf4fdff);
-  c = mix(c, hex(0xf2fcff), line(p.d, 0.85f, 0.85f));
-  c.a *= cover(p.d);
-  return over(shadow(s, p, 0.4f), c);
+// The plain XMB glyph: white at the top, a breath of the theme at the bottom.
+template <unsigned kLow>
+Colour plain(const Shape& s, const Point& p) {
+  Colour c = mix(hex(0xffffff), hex(kLow), step(0.15f, 1.0f, p.h));
+  c.a = cover(p.d);
+  return over(shadow(s, p, 0.34f), c);
 }
 Colour outline(const Shape& s, const Point& p) {
   Colour c = mix(hex(0x6dffc6), hex(0xb78bff), p.h * 0.75f + p.u * 0.35f);
   c.a = cover(p.d) * 0.16f + line(p.d, 1.4f, 1.4f);
   c.a = std::min(c.a, 1.0f);
   return over(shadow(s, p, 0.45f), c);
-}
-Colour tube(const Shape&, const Point& p) {
-  Colour glow = hex(0xff2fb9, 0.55f * std::exp(-std::abs(p.d - 0.4f) * 0.55f));
-  glow = over(hex(0x1b0636, 0.55f * step(-3.0f, 0.0f, p.d)), glow);
-  Colour c = mix(hex(0xff5fcf), hex(0xfff0fb), step(1.3f, 0.2f, std::abs(p.d - 0.4f)));
-  c.a = line(p.d, 0.4f, 1.3f);
-  Colour inner = hex(0x52e6ff, 0.9f * line(p.d, 4.6f, 0.55f));
-  return over(over(glow, inner), c);
 }
 Colour pixels(const Shape& s, const Point& p) {
   constexpr int kCell = 6 * kFine;
@@ -188,14 +168,6 @@ Colour pixels(const Shape& s, const Point& p) {
   if (!on) return {};
   Colour c = mix(hex(0xf4f7fb), hex(0x8d98aa), p.h);
   return gap ? hex(0x05070a, 0.55f) : c;
-}
-Colour retro(const Shape& s, const Point& p) {
-  Colour c = p.h < 0.5f ? mix(hex(0xfff0a0), hex(0xff9a3c), p.h * 2.0f)
-                        : mix(hex(0xff9a3c), hex(0xff3f7f), p.h * 2.0f - 1.0f);
-  const float at = std::fmod(p.h * 9.0f, 1.0f);
-  const float slit = p.h > 0.42f ? (p.h - 0.42f) * 0.62f : 0.0f;
-  c.a = cover(p.d) * (at < slit && p.d > 1.4f ? 0.10f : 1.0f);
-  return over(shadow(s, p, 0.5f), c);
 }
 Colour sticker(const Shape& s, const Point& p) {
   Colour c = mix(hex(0xff9fc2), hex(0xe2447e), p.h);
@@ -246,8 +218,8 @@ int main(int argc, char** argv) {
   namespace fs = std::filesystem;
   const fs::path root = argv[1];
   static constexpr std::array<std::pair<const char*, Style>, 8> kSets{{
-      {"night", chrome}, {"emerald", crystal}, {"ocean", water}, {"aurora", outline},
-      {"neon", tube}, {"graphite", pixels}, {"sunset", retro}, {"sakura", sticker}}};
+      {"night", chrome}, {"emerald", plain<0xb4e6d4>}, {"ocean", plain<0xb5d6f2>}, {"aurora", outline},
+      {"neon", plain<0xdcc0f0>}, {"graphite", pixels}, {"sunset", plain<0xf5cdb4>}, {"sakura", sticker}}};
   for (const auto& entry : fs::recursive_directory_iterator(root / "icons")) {
     if (entry.path().extension() != ".png") continue;
     Shape shape;

@@ -12,8 +12,8 @@ uniform float u_time;
 uniform float u_aspect;
 uniform vec4 u_shape;   // centre, spread between sheets, amplitude, half width
 uniform vec4 u_motion;  // twist along u, fold depth, wave frequency, folds across v
-uniform vec4 u_form;    // how much the ends open, kind (see wave_look), facets, softness
-uniform vec3 u_spark;   // 1 = sparks, size in NDC, 1 = petals
+uniform vec3 u_form;    // how much the ends open, kind (see wave_look), softness
+uniform vec2 u_spark;   // 1 = sparks, size in NDC
 uniform vec3 u_grid;    // columns, rows, sheets
 
 out vec3 v_normal;
@@ -31,7 +31,6 @@ float centre(float x, float s) {
 // Screen x, screen y (both in half screen heights) and depth.
 vec3 cloth(float u, float v, float s) {
   float t = u_time;
-  if (u_form.y > 1.5) return vec3(u * u_aspect, 0.0, 0.0);
   if (u_form.y > 0.5) {  // a hanging curtain that folds sideways
     float a = u * 6.0 + t * 0.17 + s * 2.4, b = u * 14.0 - t * 0.23 + s * 1.1;
     float x = u * u_aspect + u_motion.y * (0.34 * sin(a) + 0.13 * sin(b)) + v * 0.07;
@@ -49,23 +48,6 @@ vec3 cloth(float u, float v, float s) {
   return vec3(u * u_aspect, centre(u, s) + a * c - b * d, a * d + b * c);
 }
 
-// Surface of one layer of the swell. u_motion.w sharpens the crests (dunes).
-float swell(float x, float s) {
-  float t = u_time, f = u_motion.z;
-  float w = 0.60 * sin(x * 1.7 * f - t * (0.20 + 0.05 * s) + s * 2.3) + 0.28 * sin(x * 3.1 * f + t * 0.17 + s * 4.1) +
-            0.12 * sin(x * 6.3 * f - t * 0.31 + s * 1.9);
-  float ridge = abs(sin(x * 0.95 * f + s * 1.7 - t * 0.05 + 0.25 * sin(x * 1.9 + s)));
-  w = mix(w, 1.0 - 2.0 * pow(ridge + 1e-4, 0.75), u_motion.w);
-  return u_shape.x - s * u_shape.y + u_shape.z * (1.0 + 0.25 * s) * w;
-}
-
-// Height of the land under the grid: flat in the middle, hills at the sides.
-float land(float x, float z) {
-  float side = smoothstep(1.6, 6.5, abs(x));
-  float h = 0.5 + 0.5 * sin(x * 1.3 + 0.6 * sin(z * 0.7)) * sin(z * 0.9 + x * 0.4);
-  return side * h * 1.7;
-}
-
 float hash(float n) { return fract(sin(n) * 43758.5453); }
 
 void main() {
@@ -79,28 +61,7 @@ void main() {
     bool crowd = hash(id * 7.7 + 0.9) < 0.45;  // these gather where the cloth comes closest
     float life = fract(r0 + u_time * (0.006 + 0.012 * r1));
     float u = crowd ? -1.04 + 0.62 * life * life : life * 2.3 - 1.15;
-    if (u_spark.z > 0.5) {  // petals drift down from the right and turn as they fall
-      if (gl_InstanceID >= 64) {
-        gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
-        v_normal = vec3(0.0);
-        v_look = vec4(0.0);
-        return;
-      }
-      float fall = fract(r0 + u_time * (0.016 + 0.020 * depth));
-      float x = r1 * 2.9 - 0.9 - fall * 1.1 + 0.07 * sin(u_time * (0.5 + r2) + id);
-      float y = 1.15 - 2.3 * fall + 0.04 * sin(u_time * 0.9 + id * 2.0);
-      float turn = id + u_time * (0.4 + 0.7 * r2), flip = cos(u_time * (0.6 + r1) + id * 1.7);
-      vec2 q = vec2(c.x * (0.25 + 0.75 * abs(flip)), c.y) * (0.017 + 0.040 * depth * depth);
-      q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q;
-      gl_Position = vec4(x + q.x / u_aspect, y + q.y, 0.0, 1.0);
-      v_corner = c;
-      v_normal = vec3(0.0, 0.0, 0.6 + 0.4 * flip);
-      v_look = vec4(0.0, 0.0, mix(0.9, 0.5, depth * depth), 2.0);
-      return;
-    }
     vec3 p = cloth(u, (r1 * 2.0 - 1.0) * 1.05, floor(r2 * u_grid.z));
-    if (u_form.y > 2.5) p.y = u_shape.x + 0.03 + r1 * 1.1;  // stars over the plane
-    else if (u_form.y > 1.5) p.y = swell(p.x, floor(r2 * u_grid.z)) + 0.04 + 0.16 * r1;
     float stray = r2 * r2 * r2 - 0.12;
     p.y += (crowd ? 0.10 : 0.34) * stray + 0.02 * sin(u_time * (0.3 + r0) + id);
     float near = crowd ? 1.0 - life : 0.25;
@@ -118,41 +79,6 @@ void main() {
   float u = float(gl_VertexID % columns) / (u_grid.x - 1.0) * 2.4 - 1.2;
   float v = float(gl_VertexID / columns) / (u_grid.y - 1.0) * 2.0 - 1.0;
   float s = float(gl_InstanceID);
-  if (u_form.y > 2.5) {  // a plane in perspective that comes towards the viewer
-    float z = 1.0 / mix(1.0, 0.045, pow(0.5 * (v + 1.0), 0.55));
-    float side = u * 1.1 * u_aspect, x = side * z;
-    float go = z + u_time * 0.55;
-    float y = u_shape.x + (land(x, go) * u_shape.z - u_shape.w) / z;
-    gl_Position = vec4(side / u_aspect, y, 0.0, 1.0);
-    v_normal = vec3(x, go, land(x, go));
-    v_look = vec4(1.0 / z, 1.0, 0.0, s);
-    return;
-  }
-  if (u_form.y > 1.5) {
-    float x = u * u_aspect, top = swell(x, s);
-    float y = mix(min(-1.1, top - 0.1), top, 1.0 - pow(0.5 * (1.0 - v), 1.6));
-    gl_Position = vec4(u, y, 0.0, 1.0);
-    v_normal = vec3((swell(x + 0.01, s) - top) / 0.01, 0.0, 1.0);
-    v_look = vec4(top - y, 0.5 + 0.5 * sin(u * 2.1 - u_time * 0.23 + s * 2.2), 0.0, s);
-    return;
-  }
-  if (u_form.z > 0.0) {  // every triangle of a coarse net is a flat piece
-    vec2 cells = vec2(u_form.z, 6.0);  // 8 x 8 squares of the net each
-    vec2 at = vec2((u + 1.2) / 2.4, 0.5 * (v + 1.0)) * cells;
-    vec2 cell = min(floor(at + 1e-3), cells - 1.0), in_cell = at - cell;
-    bool lower = in_cell.x + in_cell.y < 1.0;
-    vec2 a = cell + (lower ? vec2(0.0) : vec2(1.0));
-    vec2 b = cell + vec2(1.0, 0.0), c = cell + vec2(0.0, 1.0);
-    vec3 pa = cloth(a.x / cells.x * 2.4 - 1.2, a.y / cells.y * 2.0 - 1.0, s);
-    vec3 pb = cloth(b.x / cells.x * 2.4 - 1.2, b.y / cells.y * 2.0 - 1.0, s);
-    vec3 pc = cloth(c.x / cells.x * 2.4 - 1.2, c.y / cells.y * 2.0 - 1.0, s);
-    float wb = lower ? in_cell.x : 1.0 - in_cell.y, wc = lower ? in_cell.y : 1.0 - in_cell.x;
-    vec3 p = pa * (1.0 - wb - wc) + pb * wb + pc * wc;
-    v_normal = p;  // the fragment shader takes the slope from it
-    gl_Position = vec4(p.x / u_aspect, p.y, 0.0, 1.0);
-    v_look = vec4(v, 0.5 + 0.5 * sin(u * 2.4 - u_time * 0.31 + s * 2.2), 0.0, s);
-    return;
-  }
   const float e = 0.004;
   vec3 p = cloth(u, v, s);
   v_normal = cross(cloth(u + e, v, s) - p, cloth(u, v + e, s) - p) / (e * e);

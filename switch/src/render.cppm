@@ -123,10 +123,8 @@ struct wave_look {
   float strength = 1.0f;
   float hem = 0.0f;
   float threads = 0.0f;    // > 0: draw this many threads instead of cloth
-  int kind = 0;            // 0 cloth, 1 curtain, 2 swell (filled to the bottom), 3 plane with a grid
-  float facets = 0.0f;     // > 0: flat pieces, this many along the cloth
+  int kind = 0;            // 0 cloth, 1 hanging curtain
   float soft = 0.0f;       // 0 = crisp edge, 1 = melts away
-  bool petals = false;     // falling petals instead of dust
 };
 
 struct background_params {

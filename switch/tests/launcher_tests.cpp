@@ -104,6 +104,8 @@ int main() {
             read.icon_set == made.icon_set,
         "theme keeps its settings");
   check(std::abs(read.bottom[1] - 0.6f) < 0.01f, "theme keeps its colours");
+  write(folder + "/theme.txt", "name=Old\nwaves=petals\n");
+  check(load_theme(folder, true).waves == 11, "wave names of 1.3 still work");
   write(folder + "/theme.txt", "top=#12\nbottom=red\nwaves=lava\nspeed=9999\n=\n");
   const Theme bad = load_theme(folder, true);
   check(!bad.has_colors && bad.waves == -1 && bad.speed == 200, "a damaged theme is harmless");

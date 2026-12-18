@@ -169,6 +169,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   double second = 0.0;
   double worst = 0.0;
   int frames = 0;
+  int late = 0;
   int seconds = 0;
 
   while (appletMainLoop() && !launcher.exit_requested()) {
@@ -200,9 +201,10 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     second += elapsed;
     worst = std::max(worst, elapsed);
     ++frames;
+    if (elapsed > 0.019) ++late;
     if (second < 1.0) continue;
     const double average = second * 1000.0 / frames;
-    launcher.report_frame_time(average);
+    launcher.report_frame_time(average, static_cast<double>(late) / frames);
     // A line every ten seconds, and whenever frames were late.
     if (seconds++ % 10 == 0 || average > 18.0) {
       const GpuTimer::Report report = gpu.take_report();
@@ -215,6 +217,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     }
     second = worst = 0.0;
     frames = 0;
+    late = 0;
   }
   gpu.shutdown();
 }
