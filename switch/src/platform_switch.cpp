@@ -576,6 +576,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
                                                       : nfpLaStartRestorer(&start, nullptr, nullptr, &reader);
         });
       }
+      case SystemAction::restart_menu:
+        break;  // above
       case SystemAction::mii:
         return report("mii", miiLaShowMiiEdit(MiiSpecialKeyCode_Normal));
       case SystemAction::remap_buttons: {

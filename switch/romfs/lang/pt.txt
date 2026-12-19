@@ -202,8 +202,6 @@ Dusk	Crepúsculo
 Evening	Anoitecer
 Night	Noite
 Panels	Painéis
-Frosted glass blurs the background under menus and windows.	O vidro fosco desfoca o fundo sob menus e janelas.
-Frosted	Foscos
 Clear	Transparentes
 Save as a theme…	Salvar como tema…
 Writes the current look to a new theme folder.	Grava a aparência atual em uma nova pasta de tema.
@@ -735,3 +733,23 @@ it has to look like 18.12.2026 15:25	deve ser como 18.12.2026 15:25
 there is no such time	essa hora não existe
 Joy-Con, left	Joy-Con esquerdo
 Joy-Con, right	Joy-Con direito
+Restart SwitchXMB	Reiniciar o SwitchXMB
+The menu closes and opens again.	O menu fecha e abre novamente.
+Could not restart	Não foi possível reiniciar
+Liquid glass bends what is behind it at its edges.	O vidro líquido curva nas bordas o que está atrás.
+Liquid glass	Vidro líquido
+Music with the screen off	Música com a tela apagada
+While a song plays, the power button turns only the screen off. Later the console falls asleep by itself.	Enquanto uma música toca, o botão de energia só apaga a tela. Depois o console dorme sozinho.
+The player menu turns the screen off. The power button does it only in place of the HOME menu.	O menu do player apaga a tela. O botão de energia só faz isso no lugar do menu HOME.
+Up to 30 minutes	Até 30 minutos
+Up to an hour	Até uma hora
+Up to 3 hours	Até 3 horas
+No limit	Sem limite
+Startup picture	Imagem de início
+From SteamGridDB by the name of a game, or from the album.	Do SteamGridDB pelo nome de um jogo, ou do álbum.
+Your own	Própria
+Search by name	Buscar por nome
+Paused	Em pausa
+L / R  song    Y  pause	L / R  música    Y  pausa
+Turn the screen off	Apagar a tela
+Repository	Repositório

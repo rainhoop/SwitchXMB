@@ -354,7 +354,10 @@ std::string find_media(std::uint64_t id, std::initializer_list<const char*> name
   return {};
 }
 
+// No game at all, 0, stands for the startup screen.
+constexpr const char* kStartupDir = XMB_DATA_DIR "/startup";
 std::string title_folder_of(std::uint64_t id) {
+  if (id == 0) return kStartupDir;
   char folder[96];
   std::snprintf(folder, sizeof(folder), "%s/%016llx", kTitleDir, static_cast<unsigned long long>(id));
   return folder;
@@ -367,6 +370,12 @@ std::string find_icon(std::uint64_t id) {
 std::string find_background(std::uint64_t id) {
   return find_media(id, {"picked_background.png", "picked_background.jpg", "background.png",
                          "background.jpg", "background.jpeg"});
+}
+std::string find_startup() {
+  for (const char* name : {"/picked_background.png", "/picked_background.jpg", "/picked_background.jpeg"}) {
+    if (std::string path = std::string(kStartupDir) + name; file_exists(path)) return path;
+  }
+  return {};
 }
 std::string find_video(std::uint64_t id) {
   return find_media(id, {"picked_video.mp4", "video.mp4", "video.webm", "video.mkv"});
@@ -514,6 +523,7 @@ struct Launcher::Impl {
   double time = 0.0;
   float boot = 0.0f;  // seconds since start while the boot screen is up
   bool booting = false;
+  std::string startup_picture;
   float ui_t = 0.0f;
   float focus_time = 0.0f;  // seconds since the selection last moved
   std::uint64_t focus_id = 0;
@@ -3236,6 +3246,12 @@ struct Launcher::Impl {
                          {{0, S("Выключена", "Off")},
                           {1, S("Короткая", "Short")},
                           {2, S("Полная, как на PS3", "Full, like on PS3")}}));
+    Item picture = action("startup-picture", S("Картинка заставки", "Startup picture"),
+                          S("Из SteamGridDB по названию игры или из альбома.",
+                            "From SteamGridDB by the name of a game, or from the album."),
+                          dot, [this] { open_picker(0, ArtKind::background); });
+    picture.value = startup_picture.empty() ? S("Обычная", "Standard") : S("Своя", "Your own");
+    out.push_back(std::move(picture));
     out.push_back(toggle("photo", S("Раздел «Фото и видео»", "Photos & videos category"),
                          S("Снимки экрана и видео из альбома консоли.",
                            "Screenshots and videos from the console's album."),
@@ -3385,9 +3401,14 @@ struct Launcher::Impl {
   static constexpr std::array<const char*, 4> kPickedTypes{".png", ".jpg", ".mp4", ".jpeg"};
 
   void open_picker(std::uint64_t id, ArtKind kind) {
-    const TitleInfo* title = find_title(id);
-    if (title == nullptr) return;
-    picker = Picker{id, kind, title->name, {}, true};
+    const TitleInfo* title = id != 0 ? find_title(id) : nullptr;
+    if (id == 0) {  // a first search: the game played last
+      for (const TitleInfo& one : titles) {
+        if (title == nullptr || one.last_played > title->last_played) title = &one;
+      }
+    }
+    if (title == nullptr && id != 0) return;
+    picker = Picker{id, kind, title != nullptr ? title->name : std::string("Nintendo Switch"), {}, true};
     Level level;
     level.id = std::string("art-") + kind_name(kind);
     level.mode = Mode::grid;
@@ -3404,20 +3425,24 @@ struct Launcher::Impl {
     const std::uint64_t id = picker->id;
     const ArtKind kind = picker->kind;
     const float aspect = kind == ArtKind::icon ? 1.0f : 16.0f / 9.0f;
-    const auto options = [this] {
+    const auto ask_name = [this] {
+      if (!picker) return;
+      std::string text = picker->query;
+      if (!platform.keyboard(S("Название игры", "Game name"), text) || text.empty()) return;
+      picker->query = text;
+      picker->found.clear();
+      picker->searching = true;
+      platform.art_search(picker->kind, text);
+      refresh();
+    };
+    const auto options = [ask_name] {
       Options rows;
-      rows.push_back({S("Искать по другому названию…", "Search for another name…"), [this] {
-        if (!picker) return;
-        std::string text = picker->query;
-        if (!platform.keyboard(S("Название игры", "Game name"), text) || text.empty()) return;
-        picker->query = text;
-        picker->found.clear();
-        picker->searching = true;
-        platform.art_search(picker->kind, text);
-        refresh();
-      }});
+      rows.push_back({S("Искать по другому названию…", "Search for another name…"), ask_name});
       return rows;
     };
+    if (id == 0) {
+      out.push_back(action("search", S("Поиск по названию", "Search by name"), picker->query, sys("player/search"), ask_name));
+    }
     out.push_back(action("standard", kind == ArtKind::video ? S("Без видео", "No video")
                                                             : S("Стандартное", "Standard"),
                          S("Убирает выбранное раньше. Ваши собственные файлы остаются.",
@@ -3477,6 +3502,19 @@ struct Launcher::Impl {
     if (kind == ArtKind::video) std::remove((title_folder_of(id) + "/picked_video.m4a").c_str());
   }
 
+  // The chosen picture is shown at once the way it will be at the start.
+  void startup_changed() {
+    startup_picture = find_startup();
+    if (startup_picture.empty()) return;
+    if (settings.startup == 0) {
+      settings.startup = 1;
+      settings_changed();
+    }
+    boot = 0.0f;
+    ui_t = 0.0f;
+    booting = true;
+  }
+
   // Shows the new choice and returns to the game.
   void artwork_changed(std::uint64_t id, std::string text) {
     std::string icon = find_icon(id);
@@ -3486,6 +3524,7 @@ struct Launcher::Impl {
       own_icons[id] = std::move(icon);
     }
     if (art_shown.starts_with(title_folder_of(id))) art_shown.clear();
+    if (id == 0) startup_changed();
     if (picker && !stack.empty() && stack.back().id.starts_with("art-")) go_back();
     focus_done = false;
     refresh();
@@ -5642,7 +5681,7 @@ struct Launcher::Impl {
   // The picker was opened from a menu, so leaving it lands in that menu.
   void return_to_artwork() {
     const Item* item = focused();
-    if (item == nullptr || item->title_id != picker->id || !item->options) return;
+    if (item == nullptr || picker->id == 0 || item->title_id != picker->id || !item->options) return;
     Panel game;
     game.title = item->title;
     game.options = item->options();
@@ -7824,9 +7863,28 @@ struct Launcher::Impl {
     if (settings.startup == 0 || out <= 0.004f) return;
     const bool full = settings.startup == 2;
     const float logo_out = full ? 4.6f : 3.0f;
+    const TextureStore::Entry* picture =
+        startup_picture.empty() ? nullptr : textures.get(startup_picture, 1920);
+    if (picture != nullptr) {
+      fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, out});
+      const float shown = out * picture->fade * smooth((boot - 0.3f) / 0.7f) * (full ? 1.0f - smooth((boot - logo_out) / 0.6f) : 1.0f);
+      const float pw = static_cast<float>(picture->texture.width());
+      const float ph = std::max(1.0f, static_cast<float>(picture->texture.height()));
+      // Wide banners stay whole, as a strip across the screen; the rest fills it.
+      const float scale = pw / ph > 2.2f ? 1920.0f / pw : std::max(1920.0f / pw, 1080.0f / ph);
+      const float w = pw * scale;
+      const float h = ph * scale;
+      if (shown > 0.004f) {
+        gfx->draw_image(picture->texture, box(960.0f - w * 0.5f, 540.0f - h * 0.5f, w, h),
+                        color{1.0f, 1.0f, 1.0f, shown});
+      }
+      if (full) draw_warning(out);
+      return;
+    }
     const float veil = booting ? 1.0f - 0.45f * smooth((boot - 0.4f) / 1.6f) : 0.55f * out;
     fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, veil * (booting ? 1.0f : out)});
-    const float logo = out * smooth((boot - 0.5f) / 0.9f) * (1.0f - smooth((boot - logo_out) / 0.6f));
+    const float late = startup_picture.empty() ? 0.5f : 1.8f;  // the own picture may still be on its way
+    const float logo = out * smooth((boot - late) / 0.9f) * (1.0f - smooth((boot - logo_out) / 0.6f));
     const TextureStore::Entry* entry = textures.get("romfs:/logo_switchxmb.png");
     if (entry != nullptr && logo > 0.004f) {
       const float w = 620.0f;
@@ -7835,7 +7893,10 @@ struct Launcher::Impl {
       gfx->draw_image(entry->texture, box(1764.0f - w, 530.0f - h * 0.5f, w, h),
                       color{1.0f, 1.0f, 1.0f, logo});
     }
-    if (!full) return;
+    if (full) draw_warning(out);
+  }
+
+  void draw_warning(float out) {
     const float warning = out * smooth((boot - 5.6f) / 0.5f) * (1.0f - smooth((boot - 9.4f) / 0.5f));
     if (warning <= 0.004f) return;
     draw_text(kPanel, S("ПРЕДУПРЕЖДЕНИЕ ОБ ЭПИЛЕПСИИ", "PHOTOSENSITIVITY WARNING"), 330.0f, 480.0f, warning);
@@ -7965,6 +8026,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   }
   d.category_position = static_cast<float>(d.category);
   // Coming back from a game is not a start of the console.
+  d.startup_picture = find_startup();
   d.booting = d.settings.startup != 0 && (!d.platform.home().active || d.platform.home().first);
   d.running_shown = d.platform.home().running;
   d.app_shown = d.platform.home().app;

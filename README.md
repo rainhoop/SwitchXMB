@@ -20,8 +20,8 @@ The pictures come from the test build on a PC; the games and songs in them are m
 - **Its own waves.** Eleven kinds: Ribbon (as on the PS3), Silk, Threads, Aurora, Tide, Dunes, Pulse, Helix, Bend,
   Haze and Breeze, with sparks, eighteen colours and a change of day and night. The cloth is lit: its folds have a
   bright and a shaded side, highlights and perspective. Drawn for this project.
-- **Panels as on the PS3.** An options menu of full height, dialogs as a band. The background behind them is blurred;
-  the blur can be turned off.
+- **Liquid glass.** Menus, dialogs and the status panel are lenses of glass that bend the picture behind them at their
+  edges. Clear panels as on the PS3 are one setting away.
 - **Themes.** Nine built-in ones with their own waves and icons, PS3 themes from `.p3t` files, your own in a folder on
   the card, "Save as a theme". Icons can come from another theme: Settings → Theme Settings → Icons.
 - **Themezer catalogue.** PS3 themes from themezer.net: browse, search, sort, download and apply in the menu.
@@ -35,12 +35,12 @@ The pictures come from the test build on a PC; the games and songs in them are m
   region. Installing firmware, setting up parental controls, calibration and resets stay in the standard menu.
 - **Apps.** Every `.nro` on the card, the system album, the browser.
 - **Users.** Choosing the profile that counts the play time, creating and editing profiles.
-- **Power.** Sleep, restart and power off, with a confirmation.
+- **Power.** Sleep, restart and power off, with a confirmation, and a restart of SwitchXMB alone.
 - **Photos and films.** Screenshots and clips of the console's album, from the card and the internal memory, by day.
   Films play with sound, pause and seeking. The system album is the first row.
 - **Music.** A player with covers: albums, artists, songs, genres, favourites, your own playlists and `.m3u`, search,
   queue, repeat and shuffle. Reads the tags of MP3, FLAC, OGG, Opus, M4A, AAC, WAV, WMA, APE and AIFF. Music goes on
-  when the player screen is closed. Photos and music can both be hidden: Settings → Menu Settings.
+  when the player screen is closed, and with the screen off. Photos and music can both be hidden: Settings → Menu Settings.
 - Ten languages: English, Russian, Spanish, French, German, Italian, Portuguese (Brazil), Polish, Ukrainian and
   Japanese. All but the first two are machine translations nobody has proofread yet: corrections to
   `switch/romfs/lang/*.txt` are welcome.
@@ -85,6 +85,11 @@ row, SwitchXMB removes the replacement itself. By hand: switch the console off a
 Music from the player goes on in games ("Music in games" in Sound Settings). After sleep a lock screen shows the
 time, date, battery and the suspended game; it can be used in games too. After 30 seconds without a button the console
 goes back to sleep.
+
+While a song plays, the power button turns only the screen off; pressing it again shows the lock screen with a small
+player (L and R change the song, Y pauses). The console falls asleep by itself when the music ends, at 10% of battery or
+after the time set in Sound Settings → Music with the screen off, where this can also be turned off. Without the
+replacement the player's options menu (X) has "Turn the screen off".
 
 The log of the service is `/switch/SwitchXMB/home.log`; the log of the previous start of the menu is `log-before.txt`
 and a crash report of the menu is `crash.txt`, in the same folder.
@@ -148,8 +153,8 @@ folder of the same name. You can also just leave it there: it is unpacked at the
 
 The background, icons, menu sounds, name and the picture for the list are taken over. The colours are matched to the
 picture of the theme. Its font and pointer are not used. Dynamic themes made of video frames show an animated
-background. A theme with a real 3D scene shows the largest picture of that scene, without motion, or the wave if there
-is none. SwitchXMB contains no themes by Sony.
+background. A theme with a real 3D scene shows that scene in motion; only figures moved by bones stand still. Themes
+unpacked by a version before 1.13 are unpacked again once. SwitchXMB contains no themes by Sony.
 
 ## Your own theme
 

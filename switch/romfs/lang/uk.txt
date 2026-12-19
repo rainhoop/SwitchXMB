@@ -202,8 +202,6 @@ Dusk	Сутінки
 Evening	Вечір
 Night	Ніч
 Panels	Панелі
-Frosted glass blurs the background under menus and windows.	Матове скло розмиває тло під меню та вікнами.
-Frosted	Матові
 Clear	Прозорі
 Save as a theme…	Зберегти як тему…
 Writes the current look to a new theme folder.	Записує поточний вигляд у нову теку теми.
@@ -735,3 +733,23 @@ it has to look like 18.12.2026 15:25	потрібен вигляд 18.12.2026 15
 there is no such time	такого часу немає
 Joy-Con, left	Joy-Con, лівий
 Joy-Con, right	Joy-Con, правий
+Restart SwitchXMB	Перезапустити SwitchXMB
+The menu closes and opens again.	Меню закриється й відкриється знову.
+Could not restart	Не вдалося перезапустити
+Liquid glass bends what is behind it at its edges.	Рідке скло заломлює біля країв те, що під ним.
+Liquid glass	Рідке скло
+Music with the screen off	Музика з вимкненим екраном
+While a song plays, the power button turns only the screen off. Later the console falls asleep by itself.	Поки грає пісня, кнопка живлення гасить лише екран. Потім консоль засинає сама.
+The player menu turns the screen off. The power button does it only in place of the HOME menu.	Екран гаситься в меню плеєра. Кнопкою живлення — лише коли SwitchXMB стоїть замість меню HOME.
+Up to 30 minutes	До 30 хвилин
+Up to an hour	До години
+Up to 3 hours	До 3 годин
+No limit	Без обмеження
+Startup picture	Картинка заставки
+From SteamGridDB by the name of a game, or from the album.	Зі SteamGridDB за назвою гри або з альбому.
+Your own	Своя
+Search by name	Пошук за назвою
+Paused	Пауза
+L / R  song    Y  pause	L / R  пісня    Y  пауза
+Turn the screen off	Погасити екран
+Repository	Репозиторій

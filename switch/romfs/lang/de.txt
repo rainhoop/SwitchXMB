@@ -202,8 +202,6 @@ Dusk	Dämmerung
 Evening	Abend
 Night	Nacht
 Panels	Menüflächen
-Frosted glass blurs the background under menus and windows.	Milchglas zeichnet den Hintergrund unter Menüs und Fenstern weich.
-Frosted	Milchglas
 Clear	Klar
 Save as a theme…	Als Design speichern…
 Writes the current look to a new theme folder.	Schreibt das aktuelle Aussehen in einen neuen Design-Ordner.
@@ -735,3 +733,23 @@ it has to look like 18.12.2026 15:25	sie muss so aussehen: 18.12.2026 15:25
 there is no such time	diese Uhrzeit gibt es nicht
 Joy-Con, left	Joy-Con, links
 Joy-Con, right	Joy-Con, rechts
+Restart SwitchXMB	SwitchXMB neu starten
+The menu closes and opens again.	Das Menü schließt sich und öffnet sich wieder.
+Could not restart	Neustart nicht möglich
+Liquid glass bends what is behind it at its edges.	Flüssiges Glas bricht an den Rändern, was dahinter liegt.
+Liquid glass	Flüssiges Glas
+Music with the screen off	Musik bei ausgeschaltetem Bildschirm
+While a song plays, the power button turns only the screen off. Later the console falls asleep by itself.	Solange ein Lied läuft, schaltet die Ein/Aus-Taste nur den Bildschirm aus. Später schläft die Konsole von selbst ein.
+The player menu turns the screen off. The power button does it only in place of the HOME menu.	Das Menü des Players schaltet den Bildschirm aus. Die Ein/Aus-Taste kann das nur anstelle des HOME-Menüs.
+Up to 30 minutes	Bis 30 Minuten
+Up to an hour	Bis zu einer Stunde
+Up to 3 hours	Bis 3 Stunden
+No limit	Ohne Grenze
+Startup picture	Startbild
+From SteamGridDB by the name of a game, or from the album.	Aus SteamGridDB nach dem Namen eines Spiels oder aus dem Album.
+Your own	Eigenes
+Search by name	Nach Namen suchen
+Paused	Pausiert
+L / R  song    Y  pause	L / R  Lied    Y  Pause
+Turn the screen off	Bildschirm ausschalten
+Repository	Repository

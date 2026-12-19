@@ -202,8 +202,6 @@ Dusk	Zmierzch
 Evening	Wieczór
 Night	Noc
 Panels	Panele
-Frosted glass blurs the background under menus and windows.	Matowe szkło rozmywa tło pod menu i oknami.
-Frosted	Matowe
 Clear	Przezroczyste
 Save as a theme…	Zapisz jako motyw…
 Writes the current look to a new theme folder.	Zapisuje obecny wygląd w nowym folderze motywu.
@@ -735,3 +733,23 @@ it has to look like 18.12.2026 15:25	powinno wyglądać tak: 18.12.2026 15:25
 there is no such time	nie ma takiej godziny
 Joy-Con, left	Joy-Con, lewy
 Joy-Con, right	Joy-Con, prawy
+Restart SwitchXMB	Uruchom ponownie SwitchXMB
+The menu closes and opens again.	Menu zamknie się i otworzy ponownie.
+Could not restart	Nie udało się uruchomić ponownie
+Liquid glass bends what is behind it at its edges.	Płynne szkło załamuje na krawędziach to, co jest za nim.
+Liquid glass	Płynne szkło
+Music with the screen off	Muzyka przy wyłączonym ekranie
+While a song plays, the power button turns only the screen off. Later the console falls asleep by itself.	Gdy gra utwór, przycisk zasilania wyłącza tylko ekran. Później konsola sama zasypia.
+The player menu turns the screen off. The power button does it only in place of the HOME menu.	Ekran wyłącza menu odtwarzacza. Przycisk zasilania robi to tylko w miejscu menu HOME.
+Up to 30 minutes	Do 30 minut
+Up to an hour	Do godziny
+Up to 3 hours	Do 3 godzin
+No limit	Bez ograniczeń
+Startup picture	Obraz startowy
+From SteamGridDB by the name of a game, or from the album.	Z SteamGridDB według nazwy gry albo z albumu.
+Your own	Własny
+Search by name	Szukaj według nazwy
+Paused	Wstrzymano
+L / R  song    Y  pause	L / R  utwór    Y  pauza
+Turn the screen off	Wyłącz ekran
+Repository	Repozytorium

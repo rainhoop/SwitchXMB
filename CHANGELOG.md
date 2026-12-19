@@ -3,6 +3,16 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.13.0
+
+- PS3 themes with a real 3D scene move: models, lights, rain, water
+- "Not enough memory" when a theme is loaded and backgrounds that did not appear: memory is now used in large blocks
+- Liquid glass panels that bend the picture behind them
+- Music with the screen off, and a small player on the lock screen (Sound Settings, can be turned off)
+- A startup picture from SteamGridDB or the album (Menu Settings)
+- "Restart SwitchXMB" beside the restart of the console
+- Author and repository in the system information
+
 ## 1.12.0
 
 - The menu speaks Spanish, French, German, Italian, Portuguese, Polish, Ukrainian and Japanese too

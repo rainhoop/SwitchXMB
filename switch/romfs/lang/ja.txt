@@ -202,8 +202,6 @@ Dusk	夕暮れ
 Evening	夕方
 Night	夜
 Panels	パネル
-Frosted glass blurs the background under menus and windows.	すりガラスは、メニューやウィンドウの下の背景をぼかします。
-Frosted	すりガラス
 Clear	透明
 Save as a theme…	テーマとして保存…
 Writes the current look to a new theme folder.	今の見た目を新しいテーマフォルダーに書き込みます。
@@ -735,3 +733,23 @@ it has to look like 18.12.2026 15:25	18.12.2026 15:25の形で入力してくだ
 there is no such time	その時刻は存在しません
 Joy-Con, left	Joy-Con（左）
 Joy-Con, right	Joy-Con（右）
+Restart SwitchXMB	SwitchXMBを再起動
+The menu closes and opens again.	メニューを閉じて、もう一度開きます。
+Could not restart	再起動できませんでした
+Liquid glass bends what is behind it at its edges.	リキッドガラスは、ふちで背景を屈折させます。
+Liquid glass	リキッドガラス
+Music with the screen off	画面オフで音楽を再生
+While a song plays, the power button turns only the screen off. Later the console falls asleep by itself.	曲の再生中は、電源ボタンで画面だけが消えます。その後、本体は自動でスリープします。
+The player menu turns the screen off. The power button does it only in place of the HOME menu.	画面はプレーヤーのメニューから消せます。電源ボタンで消せるのは、HOMEメニューの代わりに使うときだけです。
+Up to 30 minutes	30分まで
+Up to an hour	1時間まで
+Up to 3 hours	3時間まで
+No limit	制限なし
+Startup picture	起動画面の画像
+From SteamGridDB by the name of a game, or from the album.	ゲーム名でSteamGridDBから、またはアルバムから選びます。
+Your own	自分の画像
+Search by name	名前で検索
+Paused	一時停止中
+L / R  song    Y  pause	L / R  曲    Y  一時停止
+Turn the screen off	画面を消す
+Repository	リポジトリ

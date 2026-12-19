@@ -1,0 +1,47 @@
+# A startup picture of one's own, found by the name of a game.
+wait 1
+press a
+settle
+press left
+settle
+press down 10
+settle
+expect settings:columns
+press a
+settle
+expect settings/columns:language
+press down 3
+settle
+expect settings/columns:startup-picture
+shot splash_row
+press a
+settle
+called search 1 
+expect art-background:search
+wait 1
+shot splash_pick
+type Journey
+press a
+settle
+called search 1 Journey;
+press right 2
+settle
+press a
+wait 1.2
+called fetch
+wait 1.2
+shot splash_shown
+has sdmc:/switch/SwitchXMB/startup/picked_background.jpg
+wait 3
+settle
+expect settings/columns:startup-picture
+# and away again
+press a
+settle
+press right
+settle
+expect art-background:standard
+press a
+settle
+expect settings/columns:startup-picture
+shot splash_gone
