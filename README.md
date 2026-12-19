@@ -20,8 +20,9 @@ The pictures come from the test build on a PC; the games and songs in them are m
 - **Its own waves.** Eleven kinds: Ribbon (as on the PS3), Silk, Threads, Aurora, Tide, Dunes, Pulse, Helix, Bend,
   Haze and Breeze, with sparks, eighteen colours and a change of day and night. The cloth is lit: its folds have a
   bright and a shaded side, highlights and perspective. Drawn for this project.
-- **Liquid glass.** Menus, dialogs and the status panel are lenses of glass that bend the picture behind them at their
-  edges. Clear panels as on the PS3 are one setting away.
+- **Liquid glass.** Icons are cast in clear glass that takes the colour of the theme and lets the waves through. Menus,
+  dialogs and the status panel bend the picture behind them at their edges. Clear panels with white icons are one
+  setting away.
 - **Themes.** Nine built-in ones with their own waves and icons, PS3 themes from `.p3t` files, your own in a folder on
   the card, "Save as a theme". Icons can come from another theme: Settings → Theme Settings → Icons.
 - **Themezer catalogue.** PS3 themes from themezer.net: browse, search, sort, download and apply in the menu.

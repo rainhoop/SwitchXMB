@@ -330,6 +330,7 @@ struct renderer::impl {
   GLuint blur_program = 0;
   GLuint smooth_program = 0;
   GLuint glass_program = 0;
+  GLuint glass_icon_program = 0;
   GLuint scene_program = 0;
   GLuint video_program = 0;
   GLuint silk_vao = 0;
@@ -650,10 +651,11 @@ struct renderer::impl {
     blur_program = build_program(shader::kFullscreenVert, shader::kBlurFrag, "blur");
     smooth_program = build_program(shader::kFullscreenVert, shader::kSmoothFrag, "smooth");
     glass_program = build_program(shader::kQuadVert, shader::kGlassFrag, "glass");
+    glass_icon_program = build_program(shader::kQuadVert, shader::kGlassIconFrag, "glass icon");
     video_program = build_program(shader::kQuadVert, shader::kVideoFrag, "video");
     scene_program = build_program(shader::kSceneVert, shader::kSceneFrag, "scene");
     return gradient_program != 0 && silk_program != 0 && blur_program != 0 &&
-           smooth_program != 0 && glass_program != 0 && video_program != 0 && scene_program != 0;
+           smooth_program != 0 && glass_program != 0 && glass_icon_program != 0 && video_program != 0 && scene_program != 0;
   }
 
   bool initialize_buffers() {
@@ -744,11 +746,12 @@ struct renderer::impl {
       white_texture = 0;
     }
     for (const GLuint program :
-         {gradient_program, silk_program, blur_program, smooth_program, glass_program, video_program, scene_program}) {
+         {gradient_program, silk_program, blur_program, smooth_program, glass_program, glass_icon_program, video_program,
+          scene_program}) {
       if (program != 0) glDeleteProgram(program);
     }
     gradient_program = silk_program = blur_program = smooth_program = 0;
-    glass_program = video_program = scene_program = 0;
+    glass_program = glass_icon_program = video_program = scene_program = 0;
     if (silk_vao != 0) glDeleteVertexArrays(1, &silk_vao);
     if (silk_indices != 0) glDeleteBuffers(1, &silk_indices);
     silk_vao = silk_indices = 0;
@@ -1312,7 +1315,7 @@ void renderer::draw_glass(const rect& pane, color tint, float amount, const glas
   glUniform1f(impl::at(p, "u_tint"), amount);
   const float radius = std::min(look.radius, std::min(pane.width, pane.height) * 0.5f);
   glUniform4f(impl::at(p, "u_size"), pane.width * 0.5f, pane.height * 0.5f, look.shadow, look.unit);
-  glUniform4f(impl::at(p, "u_shape"), radius, std::clamp(look.lens, 1.0f, std::max(radius, 1.0f)), look.thickness, look.frost);
+  glUniform4f(impl::at(p, "u_shape"), radius, std::clamp(look.lens, 1.0f, std::max(1.0f, std::min(pane.width, pane.height) * 0.5f)), look.thickness, look.frost);
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D, impl_->glass_sharp != 0 ? impl_->glass_sharp : impl_->glass_texture);
   glActiveTexture(GL_TEXTURE0);
@@ -1321,6 +1324,34 @@ void renderer::draw_glass(const rect& pane, color tint, float amount, const glas
                            pane.height + look.shadow * 2.0f}, tint);
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D, 0);
+  glActiveTexture(GL_TEXTURE0);
+}
+
+void renderer::draw_glass_icon(const texture& shape, const rect& place, color tint, float bevel) {
+  if (!impl_ || !impl_->ready || !shape.valid() || place.empty() || impl_->glass_texture == 0) return;
+  impl_->flush_shapes();
+  impl_->flush_batch();
+  const GLuint p = impl_->glass_icon_program;
+  glUseProgram(p);
+  glUniform2f(impl::at(p, "u_viewport"), static_cast<float>(impl_->frame_width),
+              static_cast<float>(impl_->frame_height));
+  glUniform1i(impl::at(p, "u_texture"), 0);
+  glUniform1i(impl::at(p, "u_sharp"), 1);
+  glUniform1i(impl::at(p, "u_shape"), 2);
+  const float margin = bevel * 2.0f;
+  glUniform4f(impl::at(p, "u_size"), place.width, place.height, margin, bevel);
+  glActiveTexture(GL_TEXTURE2);
+  glBindTexture(GL_TEXTURE_2D, shape.id_);
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, impl_->glass_sharp != 0 ? impl_->glass_sharp : impl_->glass_texture);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, impl_->glass_texture);
+  impl_->draw_custom_quad({place.x - margin, place.y - margin, place.width + margin * 2.0f,
+                           place.height + margin * 2.0f}, tint);
+  for (const GLenum unit : {GL_TEXTURE2, GL_TEXTURE1}) {
+    glActiveTexture(unit);
+    glBindTexture(GL_TEXTURE_2D, 0);
+  }
   glActiveTexture(GL_TEXTURE0);
 }
 

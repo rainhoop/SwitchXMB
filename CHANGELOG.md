@@ -7,7 +7,7 @@ The section of a version becomes the description of its release on GitHub. The m
 
 - PS3 themes with a real 3D scene move: models, lights, rain, water
 - "Not enough memory" when a theme is loaded and backgrounds that did not appear: memory is now used in large blocks
-- Liquid glass panels that bend the picture behind them
+- Liquid glass icons in the colour of the theme, and glass panels with straight corners that bend the picture behind them
 - Music with the screen off, and a small player on the lock screen (Sound Settings, can be turned off)
 - A startup picture from SteamGridDB or the album (Menu Settings)
 - "Restart SwitchXMB" beside the restart of the console

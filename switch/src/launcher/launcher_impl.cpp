@@ -4756,7 +4756,7 @@ struct Launcher::Impl {
     constexpr float kX = 1780.0f - kW;
     const float y = 640.0f + shift;
     if (glass()) {
-      pane(kX, y, kW, kH, 36.0f, alpha, 0.30f);
+      pane(kX, y, kW, kH, 26.0f, alpha, 0.30f);
     } else {
       xmb::render::rounded_rect_style frame;
       frame.corner_radius = 36.0f * s;
@@ -6661,6 +6661,14 @@ struct Launcher::Impl {
     const float y0 = (cy - h * 0.5f) * s;
     const float x1 = x0 + w * s;
     const float y1 = y0 + h * s;
+    if (glass() && size >= 30.0f) {
+      // The glass has a breath of the colour of the theme, at full brightness.
+      const float most = std::max({bottom[0], bottom[1], bottom[2], 0.01f});
+      const auto cast = [&](std::size_t i) { return mix(theme.ink[i], std::min(1.0f, bottom[i] / most), 0.22f); };
+      gfx->draw_glass_icon(image, rect{x0, y0, x1 - x0, y1 - y0}, color{cast(0), cast(1), cast(2), alpha},
+                           std::clamp(size * 0.05f, 2.2f, 5.0f) * s);
+      return;
+    }
     const float drop = std::clamp(size * 0.022f, 1.2f, 3.0f) * s;
     const auto low = [&](std::size_t i) { return mix(theme.ink[i], std::min(1.0f, bottom[i]), 0.26f); };
     std::array<vertex, 18> mesh{};
@@ -6842,14 +6850,14 @@ struct Launcher::Impl {
   bool glass() const { return settings.panels == 0 && blur_a.valid() && blur_b.valid(); }
 
   // A pane of liquid glass; `tint` is how much of the theme colour is in it.
-  void pane(float x, float y, float w, float h, float radius, float alpha, float tint) {
+  void pane(float x, float y, float w, float h, float edge, float alpha, float tint) {
     if (alpha <= 0.004f) return;
     const auto tone = [&](std::size_t n) { return mix(top[n], bottom[n], 0.35f) * 0.40f; };
     glass_look look;
     look.unit = s;
-    look.radius = radius * s;
-    look.lens = radius * s;
-    look.thickness = std::min(radius, 48.0f) * 0.9f * s;
+    look.radius = 0.0f;  // straight corners, as the windows of the PS3
+    look.lens = edge * s;
+    look.thickness = edge * 0.9f * s;
     look.frost = 0.94f;
     look.shadow = 26.0f * s;
     gfx->draw_glass(box(x, y, w, h), color{tone(0), tone(1), tone(2), alpha}, tint, look);
@@ -7436,8 +7444,8 @@ struct Launcher::Impl {
     if (alpha <= 0.004f) return;
     const int style = settings.status_style;
     const float y = 111.0f;
-    if (glass() && style == 0) pane(1346.0f, 79.0f, 496.0f, 64.0f, 32.0f, alpha, 0.20f);
-    if (glass() && style == 2) pane(54.0f, 79.0f, 1788.0f, 64.0f, 32.0f, alpha, 0.20f);
+    if (glass() && style == 0) pane(1336.0f, 79.0f, 640.0f, 64.0f, 20.0f, alpha, 0.20f);
+    if (glass() && style == 2) pane(-60.0f, 79.0f, 2040.0f, 64.0f, 20.0f, alpha, 0.20f);
     if (glass()) {
       // the pane has its own edges
     } else if (style == 0) {
@@ -7549,7 +7557,7 @@ struct Launcher::Impl {
     const auto shade = [&](float a) { return color{0.0f, 0.0f, 0.0f, a * t}; };
     if (glass()) {
       look_through();
-      pane(x - 16.0f, 20.0f, 1916.0f - kPanelX, 1040.0f, 48.0f, t, 0.42f);
+      pane(x - 16.0f, -80.0f, 2016.0f - x, 1240.0f, 40.0f, t, 0.42f);
     } else {
       // A sheet of light from the edge of the list to the edge of the screen:
       // brightest at its left side, gone after a third of the width.
@@ -7579,12 +7587,7 @@ struct Launcher::Impl {
       const Option& option = panel->options[static_cast<std::size_t>(i)];
       const bool selected = i == panel->selected;
       float text_x = x + 20.0f + slide;
-      if (selected && glass()) {
-        xmb::render::rounded_rect_style bar;
-        bar.corner_radius = 25.0f * s;
-        gfx->draw_rounded_rect(box(x - 4.0f, y - 25.0f, 1892.0f - kPanelX, 50.0f),
-                               color{1.0f, 1.0f, 1.0f, 0.17f * shown}, bar);
-      } else if (selected) {
+      if (selected) {
         horizontal_gradient(x, x + 480.0f, y - 25.0f, y + 25.0f, color{1.0f, 1.0f, 1.0f, 0.16f * shown},
                             color{1.0f, 1.0f, 1.0f, 0.0f});
       }
@@ -7631,7 +7634,7 @@ struct Launcher::Impl {
     fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, 0.22f * t});
     if (glass()) {
       look_through();
-      pane(110.0f, 190.0f, 1700.0f, 700.0f, 64.0f, t, 0.40f);
+      pane(-80.0f, 190.0f, 2080.0f, 700.0f, 44.0f, t, 0.40f);
     } else {
       for (const float y : {198.0f, 879.0f}) fill(0.0f, y, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.35f * t});
     }
@@ -7971,7 +7974,7 @@ struct Launcher::Impl {
       const color clear{0.0f, 0.0f, 0.0f, 0.0f};
       if (glass()) {
         look_through();
-        pane(960.0f - w * 0.5f, 983.0f, w, 68.0f, 34.0f, a, 0.45f);
+        pane(960.0f - w * 0.5f, 983.0f, w, 68.0f, 20.0f, a, 0.45f);
       } else {
         horizontal_gradient(960.0f - wide, 960.0f - wide * 0.5f, 985.0f, 1051.0f, clear, dark);
         fill(960.0f - wide * 0.5f, 985.0f, wide, 66.0f, dark);

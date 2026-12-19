@@ -371,6 +371,8 @@ class renderer {
   void set_glass_source(const render_target& sharp, const render_target& blurred);
   bool copy_screen(render_target& into);  // of the same size as the screen
   void draw_glass(const rect& pane, color tint, float amount, const glass_look& look);
+  // The alpha of a picture cast in the same glass; `bevel` is the width of its edge.
+  void draw_glass_icon(const texture& shape, const rect& place, color tint, float bevel);
 
   // 3D scenes. Corners are eight numbers: place, normal, place in the picture.
   bool create_scene_mesh(std::span<const float> corners, std::span<const std::uint16_t> indices, scene_mesh& out);

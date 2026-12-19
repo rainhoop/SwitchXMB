@@ -11,6 +11,7 @@ inline constexpr const char* kTextFrag = R"GLSL(@TEXT_FRAGMENT_SHADER@)GLSL";
 inline constexpr const char* kRoundedRectVert = R"GLSL(@ROUNDED_RECT_VERTEX_SHADER@)GLSL";
 inline constexpr const char* kRoundedRectFrag = R"GLSL(@ROUNDED_RECT_FRAGMENT_SHADER@)GLSL";
 inline constexpr const char* kGlassFrag = R"GLSL(@GLASS_FRAGMENT_SHADER@)GLSL";
+inline constexpr const char* kGlassIconFrag = R"GLSL(@GLASS_ICON_FRAGMENT_SHADER@)GLSL";
 inline constexpr const char* kBlurFrag = R"GLSL(@BLUR_FRAGMENT_SHADER@)GLSL";
 inline constexpr const char* kSmoothFrag = R"GLSL(@SMOOTH_FRAGMENT_SHADER@)GLSL";
 inline constexpr const char* kSceneVert = R"GLSL(@SCENE_VERTEX_SHADER@)GLSL";
