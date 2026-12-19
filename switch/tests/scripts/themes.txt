@@ -56,7 +56,7 @@ expect Моя тема
 press b
 settle
 # picture
-press down 8
+press down 9
 settle
 expect theme:picture
 press a
@@ -68,7 +68,7 @@ refute picture:
 # icons of another theme, then back
 hold up 20
 settle
-press down
+press down 2
 settle
 expect theme:icons
 press a
@@ -92,7 +92,7 @@ expect icons:of-theme
 press b
 settle
 # the moving background of a dynamic theme
-press up
+press up 2
 press a
 settle
 hold down 5

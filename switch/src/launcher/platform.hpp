@@ -55,6 +55,8 @@ struct SystemInfo {
   std::string dns;
   std::uint64_t sd_free = 0, sd_total = 0;
   std::uint64_t nand_free = 0, nand_total = 0;
+  std::string model;
+  std::string serial;  // for the eyes of the user only, never logged
 };
 
 enum class Sound { cursor, category, ok, cancel, option, launch };
@@ -93,18 +95,23 @@ enum class SystemOption {
   notice_news,       // 0 / 1
   language,          // SetLanguage
   region,            // SetRegion
+  battery_percent,   // 0 / 1, in the status bar of the console's own windows
+  zoom,              // 0 / 1, magnifier on two presses of HOME
+  keyboard_layout,   // SetKeyboardLayout, of a USB keyboard
+  parental_pin,      // 0 / 1, read only
 };
 
 // Lists only the console knows. Reading one may take a while: worker threads.
 enum class SystemList {
   networks,     // saved Wi-Fi networks
+  nearby,       // Wi-Fi networks on the air, strongest first; takes seconds
   headphones,   // paired Bluetooth sound devices, then the ones found nearby
   pads,         // connected controllers, `value` = battery 0..4 or -1
   software,     // installed games, `size`
   saves,        // save data, `title`, `user`, `size`
   time_zones,   // "Europe/Moscow"
 };
-inline constexpr std::size_t kSystemLists = 6;
+inline constexpr std::size_t kSystemLists = 7;
 
 struct SystemEntry {
   std::string id;
@@ -112,9 +119,10 @@ struct SystemEntry {
   std::string user;          // saves: UserInfo::id, "" = shared; pads: player number
   std::uint64_t title = 0;
   std::uint64_t size = 0;
-  int value = -1;
+  int value = -1;            // nearby: signal 0..3
   bool active = false;       // connected, in use, charging
-  bool known = true;         // headphones: paired before
+  bool known = true;         // headphones: paired before; nearby: saved
+  bool secured = false;      // nearby: asks for a password
   bool operator==(const SystemEntry&) const = default;
 };
 
@@ -132,7 +140,7 @@ enum class SystemCommand {
   clock,            // "18.12.2026 15:25"
 };
 
-enum class ArtKind { icon, background, video };
+enum class ArtKind { icon, background, video, theme };
 
 struct ArtItem {
   ArtKind kind = ArtKind::background;
@@ -140,7 +148,19 @@ struct ArtItem {
   std::string label;   // game or trailer name
   std::string thumb;   // local file
   std::string url;     // what to download
+  std::string id;      // themes: of the catalogue
+  int total = 0;       // themes: how many there are in all
 };
+
+// One page of the theme catalogue, see artwork.hpp.
+struct ThemeQuery {
+  enum class Order { downloads, trending, newest, updated };
+  std::string text;    // part of the name, "" = all
+  Order order = Order::downloads;
+  int dynamic = 0;     // 0 all, 1 only moving ones, 2 only still ones
+  int page = 1;
+};
+inline constexpr int kThemesPerPage = 20;
 
 struct ArtDownload {
   enum class State { idle, running, done, failed };
@@ -158,11 +178,14 @@ enum class SystemAction {
   edit_user_icon,
   edit_user_name,
   browser,
-  home_menu,
   internet,   // network setup window
   mii,
   remap_buttons,
   update_pads,
+  change_pin,    // of the parental controls
+  amiibo_owner,
+  amiibo_erase,
+  amiibo_restore,
 };
 
 // SwitchXMB in the place of the HOME menu, see switch/home.
@@ -208,7 +231,14 @@ class Platform {
   virtual const HomeMenu& home() = 0;
   virtual void resume_title() = 0;
   virtual void close_title() = 0;  // returns at once, home() tells when it is gone
-  virtual void home_options(bool lock_in_games) = 0;
+  struct HomeOptions {
+    bool lock_in_games = false;
+    bool curtain = true;       // the service shows something until the menu is there
+    std::uint32_t top = 0;     // 0xRRGGBB, the background of the menu
+    std::uint32_t bottom = 0;
+    bool operator==(const HomeOptions&) const = default;
+  };
+  virtual void home_options(const HomeOptions& options) = 0;
   virtual void take_music_back() = 0;  // home().music tells when
   // Compares megabytes on the card: on a worker thread.
   virtual home::InstallState home_install_state() = 0;
@@ -253,10 +283,12 @@ class Platform {
   // Artwork from the internet, see artwork.hpp.
   virtual void art_key(const std::string& key) = 0;
   virtual void art_search(ArtKind kind, const std::string& name) = 0;
+  virtual void theme_search(const ThemeQuery& query) = 0;  // art_results() has the answer
   virtual void art_cancel() = 0;
   virtual bool art_results(std::vector<ArtItem>& out) = 0;
   virtual void art_fetch(const ArtItem& item, const std::string& stem) = 0;
   virtual ArtDownload art_download() = 0;
+  virtual void art_stop_download() = 0;  // themes only
   // `everywhere`: also ask the stores when SteamGridDB has nothing.
   virtual void art_request(std::uint64_t id, const std::string& name, const std::string& stem,
                            bool everywhere) = 0;

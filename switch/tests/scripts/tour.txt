@@ -21,7 +21,7 @@ shot settings
 press a
 settle
 shot theme
-press down 2
+press down 3
 expect settings/theme:color
 press a
 wait 0.6

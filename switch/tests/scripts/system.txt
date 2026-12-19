@@ -33,22 +33,26 @@ press a
 wait 0.4
 called set 3 0
 press down
-press a
-wait 0.3
-called search
 settle
+expect settings/bluetooth:bt-search
 shot bluetooth
-press down 2
+press a
+settle
+called search
+expect settings/bluetooth/bt-search:bt-scan
+press down
 settle
 expect bt:001122334455
+shot bluetooth_search
 press a
 wait 0.4
 shot headphones
 press a
 wait 0.3
 called stop ;connect 001122334455
+press b
 settle
-press up
+press down
 settle
 expect bt:a1b2c3d4e5f6
 press a

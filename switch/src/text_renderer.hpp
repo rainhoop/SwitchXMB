@@ -81,6 +81,7 @@ class TextRenderer {
 
   struct Style {
     int pixel_size = 0;
+    bool rare = false;  // also Chinese and Korean, loaded when needed
     int font_count = 0;
     int font_indices[kMaxFonts] = {};
     hb_font_t* hb[kMaxFonts] = {};
@@ -113,7 +114,9 @@ class TextRenderer {
   bool init_shared_fonts();
   bool init_atlas();
   int add_style_internal(int pixel_size, bool all_shared);
-  int select_font(const Style& style, uint32_t codepoint) const;
+  int select_font(Style& style, uint32_t codepoint);
+  bool add_font_to_style(Style& style, int index);
+  bool load_rare_fonts();
   const CachedGlyph* cached_glyph(int style_index, int font_slot,
                                   uint32_t glyph_id);
   bool rasterize_glyph(int font_index, int pixel_size, uint32_t glyph_id,
@@ -131,6 +134,7 @@ class TextRenderer {
   Font fonts_[kMaxFonts];
   int font_count_ = 0;
   bool pl_initialized_ = false;
+  int next_shared_ = 0;  // the fonts of the console loaded so far
 
   Style styles_[kMaxStyles];
   int style_count_ = 0;

@@ -1,5 +1,5 @@
 // The service that takes the place of qlaunch (program 0100000000001000). It
-// draws nothing: it opens SwitchXMB as a system window, starts and closes
+// draws nothing but the short wait for the menu (curtain.cpp): it opens SwitchXMB as a system window, starts and closes
 // games, and answers the HOME and power buttons. The rules are in
 // supervisor.cpp; this file only speaks to the system.
 //
@@ -7,6 +7,7 @@
 // preselected user, saves made before the first start) follows sLaunch,
 // GPL-3.0, see THIRD_PARTY_NOTICES.md.
 
+#include "curtain.hpp"
 #include "install.hpp"
 #include "jukebox.hpp"
 #include "log.hpp"
@@ -26,7 +27,7 @@
 extern "C" {
 u32 __nx_applet_type = AppletType_SystemApplet;
 u32 __nx_fs_num_sessions = 3;
-size_t __nx_heap_size = 32 * 1024 * 1024;  // half of it for a song with a large cover
+size_t __nx_heap_size = 48 * 1024 * 1024;  // a third each: a song with a large cover, the curtain
 u64 __real_appletGetAppletResourceUserId(void);
 u64 __wrap_appletGetAppletResourceUserId(void);
 void __appInit(void);
@@ -467,6 +468,10 @@ class Console final : public xmb::home::Host {
     }
   }
 
+  void curtain_set(bool on, std::uint32_t top, std::uint32_t bottom) override { curtain_.set(on, top, bottom); }
+  void curtain_raise(bool from_game) override { curtain_.raise(from_game); }
+  void curtain_drop() override { curtain_.drop(); }
+
   bool music_start() override { return music_.start(); }
   void music_hand_over() override { music_.hand_over(); }
   void music_pause(bool on) override { music_.pause(on); }
@@ -577,6 +582,7 @@ class Console final : public xmb::home::Host {
   bool borrowed_ = false;  // homebrew runs in place of a game
   std::uint64_t asked_ = 0;
   MusicOut music_;
+  xmb::home::Curtain curtain_;
   std::uint64_t started_ = 0;
 };
 

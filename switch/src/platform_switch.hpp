@@ -17,7 +17,7 @@ class HomeShell {
  public:
   virtual ~HomeShell() = default;
   virtual void poll() = 0;            // news from the service
-  virtual void ready() = 0;           // the picture is on the screen
+  virtual void ready(const char* times) = 0;  // the picture is on the screen; for home.log
   virtual bool leaving() const = 0;   // a request is waiting for this window to close
   virtual bool handing_over() const = 0;  // the same process starts another .nro
   virtual bool sleeping() const = 0;  // draw nothing for now

@@ -126,7 +126,13 @@ class FakeConsole final : public xmb::Platform {
     if (error.empty()) installed = xmb::home::InstallState::absent;
     return error;
   }
-  void home_options(bool games) override { calls += games ? "lock games;" : "lock menu;"; }
+  void home_options(const HomeOptions& options) override {
+    if (options.lock_in_games != told.lock_in_games || calls.empty()) {
+      calls += options.lock_in_games ? "lock games;" : "lock menu;";
+    }
+    told = options;
+  }
+  HomeOptions told;
   void take_music_back() override {
     calls += "music back;";
     xmb::home::Playlist left;
@@ -152,7 +158,8 @@ class FakeConsole final : public xmb::Platform {
   std::string run(xmb::SystemAction action, const std::string& argument) override {
     static const char* names[] = {"shutdown", "reboot", "sleep", "album", "controllers",
                                   "create_user", "edit_user_icon", "edit_user_name",
-                                  "browser", "home_menu", "internet", "mii", "remap_buttons", "update_pads"};
+                                  "browser", "internet", "mii", "remap_buttons", "update_pads",
+                                  "change_pin", "amiibo_owner", "amiibo_erase", "amiibo_restore"};
     calls += std::string(names[static_cast<int>(action)]) + " " + argument + ";";
     return error;
   }
@@ -163,7 +170,7 @@ class FakeConsole final : public xmb::Platform {
   }
   xmb::DeviceStatus status() override { return {82, false, 1, 2}; }
   xmb::SystemInfo system_info() override {
-    return {"21.0.1", "Switch", "192.168.0.24", "Домашняя сеть", "192.168.0.1", "192.168.0.1, 1.1.1.1", 48ULL << 30, 128ULL << 30, 9ULL << 30, 26ULL << 30};
+    return {"21.0.1", "Switch", "192.168.0.24", "Домашняя сеть", "192.168.0.1", "192.168.0.1, 1.1.1.1", 48ULL << 30, 128ULL << 30, 9ULL << 30, 26ULL << 30, "Switch OLED", "XTW00000000000"};
   }
   std::uint64_t title_size(std::uint64_t) override { return 14ULL << 30; }
   int brightness() override { return light_; }
@@ -201,6 +208,20 @@ class FakeConsole final : public xmb::Platform {
         add("0", "Домашняя сеть").active = true;
         add("1", "Cafe Guest");
         break;
+      case xmb::SystemList::nearby: {
+        const auto net = [&](const char* name, int signal, bool secured, bool known) -> xmb::SystemEntry& {
+          xmb::SystemEntry& one = add(std::to_string(out.size()), name);
+          one.value = signal;
+          one.secured = secured;
+          one.known = known;
+          return one;
+        };
+        net("Домашняя сеть", 3, true, true).active = true;
+        net("Cafe Guest", 2, false, true);
+        net("TP-Link_5G", 2, true, false);
+        net("Сосед сверху", 1, true, false);
+        break;
+      }
       case xmb::SystemList::headphones:
         if (!forgotten_) add("a1b2c3d4e5f6", "Wireless Buds").active = connected_ == "a1b2c3d4e5f6";
         if (searching_) add("001122334455", "Колонка на кухне").known = false;
@@ -313,6 +334,29 @@ class FakeConsole final : public xmb::Platform {
       pending_.push_back(std::move(item));
     }
   }
+  void theme_search(const xmb::ThemeQuery& query) override {
+    calls += "themes " + query.text + " " + std::to_string(static_cast<int>(query.order)) + " " +
+             std::to_string(query.dynamic) + " " + std::to_string(query.page) + ";";
+    pending_.clear();
+    if (query.text == "nothing") return;
+    static const char* names[] = {"PS2 Animated Theme", "Windows XP", "Journey", "Ночной город", "Retro Wave"};
+    const int left = 52 - (query.page - 1) * xmb::kThemesPerPage;
+    for (int i = 0; i < std::min(left, xmb::kThemesPerPage); ++i) {
+      xmb::ArtItem item;
+      item.kind = xmb::ArtKind::theme;
+      item.id = "A" + std::to_string(query.page * 100 + i);
+      item.label = names[i % 5];
+      item.source = "someone|" + std::to_string(1200 - i * 7) + (i % 3 == 0 ? "|1" : "|0");
+      item.thumb = "sdmc:/art/" + std::to_string(i % 4) + ".jpg";
+      item.url = "https://api.themezer.net/" + item.id;
+      item.total = 52;
+      pending_.push_back(std::move(item));
+    }
+  }
+  void art_stop_download() override {
+    calls += "stop download;";
+    halted_ = true;
+  }
   void art_cancel() override { pending_.clear(); }
   bool art_results(std::vector<xmb::ArtItem>& out) override {
     if (pending_.empty()) return false;
@@ -323,14 +367,21 @@ class FakeConsole final : public xmb::Platform {
   void art_fetch(const xmb::ArtItem& item, const std::string& stem) override {
     calls += "fetch " + item.url + ";";
     progress_ = 0;
+    halted_ = false;
+    theme_ = item.kind == xmb::ArtKind::theme;
+    if (item.kind == xmb::ArtKind::theme) {
+      std::ifstream in("sdmc:/switch/SwitchXMB/themes/sample.p3t", std::ios::binary);
+      std::ofstream(stem + ".p3t", std::ios::binary) << in.rdbuf();
+      return;
+    }
     const std::string from = item.kind == xmb::ArtKind::video ? "sdmc:/art/film.mp4" : item.thumb;
     std::ifstream in(from, std::ios::binary);
     std::ofstream(stem + from.substr(from.rfind('.')), std::ios::binary) << in.rdbuf();
   }
   xmb::ArtDownload art_download() override {
     using State = xmb::ArtDownload::State;
-    if (!error.empty()) return {State::failed, 0};
-    progress_ = std::min(progress_ + 2, 100);
+    if (!error.empty() || halted_) return {State::failed, 0};
+    progress_ = std::min(progress_ + (theme_ ? 1 : 2), 100);
     return {progress_ < 100 ? State::running : State::done, progress_};
   }
   void art_request(std::uint64_t, const std::string& name, const std::string&, bool all) override {
@@ -356,6 +407,8 @@ class FakeConsole final : public xmb::Platform {
   bool playing_ = false;
   std::function<void(std::int16_t*, std::size_t)> mixer_;
   int progress_ = 0;
+  bool halted_ = false;
+  bool theme_ = false;
   std::map<xmb::SystemOption, int> console_;
   std::vector<xmb::ArtItem> pending_;
 };

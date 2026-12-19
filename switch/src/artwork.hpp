@@ -13,6 +13,7 @@ namespace xmb {
 //   SteamGridDB   heroes, grids; needs the user's API key
 //   Steam store   library art, screenshots, trailers; no key
 //   Nintendo      store art of the European eShop; no key
+//   Themezer      catalogue of PS3 themes; no key, only when it is opened
 // Only the game name leaves the console, and only when the user opens the
 // picker or has switched automatic backgrounds on.
 class ArtService {
@@ -27,12 +28,14 @@ class ArtService {
 
   // Replaces any search in progress.
   void search(ArtKind kind, const std::string& name);
+  void search_themes(const ThemeQuery& query);
   void cancel();
   // Hands over what has been found since the last call. False when the search
   // is over and everything has been handed over.
   bool results(std::vector<ArtItem>& out);
 
-  // Downloads `item` to `stem` + extension.
+  // Downloads `item` to `stem` + extension. A theme may be stopped.
+  void stop_download();
   void fetch(const ArtItem& item, const std::string& stem);
   [[nodiscard]] ArtDownload download() const;
 

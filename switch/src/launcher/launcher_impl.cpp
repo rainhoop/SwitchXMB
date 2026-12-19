@@ -36,6 +36,7 @@ module;
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -144,7 +145,7 @@ struct Item {
   std::string cover;     // large picture on the right, "" = none
 };
 
-enum class Mode { list, grid, cover };
+enum class Mode { list, grid, cover, shelf };
 
 struct Level {
   std::string id;
@@ -153,6 +154,8 @@ struct Level {
   std::string empty;
   std::string status;  // a line above a grid
   Mode mode = Mode::list;
+  int across = kGridColumns;     // of a grid
+  bool compact = false;          // a list of names only
   float cell_aspect = 1.0f;
   int selected = 0;
   float position = 0.0f;
@@ -286,6 +289,7 @@ std::vector<Photo> scan_album(std::vector<std::string> roots) {
     }
   }
   for (const std::string& root : roots) {
+    const std::size_t before = out.size();
     for (const DirEntry& year : list_directory(root.ends_with(':') ? root + "/" : root)) {
       if (!year.directory || year.name.size() != 4) continue;
       for (const DirEntry& month : list_directory(root + "/" + year.name)) {
@@ -302,6 +306,7 @@ std::vector<Photo> scan_album(std::vector<std::string> roots) {
         }
       }
     }
+    log_line("[xmb] album in %s: %d files", root.c_str(), static_cast<int>(out.size() - before));
   }
   const auto name = [](const Photo& one) { return std::string_view(one.path).substr(one.path.rfind('/') + 1); };
   std::stable_sort(out.begin(), out.end(), [&](const Photo& a, const Photo& b) { return name(a) > name(b); });
@@ -575,6 +580,22 @@ struct Launcher::Impl {
   };
   std::optional<Fetch> fetch;
 
+  // The catalogue of PS3 themes on themezer.net
+  struct Catalogue {
+    ThemeQuery query;
+    std::vector<ArtItem> found;
+    int total = 0;
+    bool searching = false;
+    bool ended = false;    // the last page is here
+  };
+  std::optional<Catalogue> catalogue;
+  struct ThemeFetch {
+    std::string id, name, author;
+    bool stopped = false;
+  };
+  std::optional<ThemeFetch> theme_fetch;
+  std::optional<ThemeFetch> theme_arrived;  // waits to be unpacked
+
   std::tm clock{};
   DeviceStatus device;
   float status_timer = 0.0f;
@@ -604,6 +625,8 @@ struct Launcher::Impl {
   std::array<std::vector<SystemEntry>, kSystemLists> lists;
   std::array<bool, kSystemLists> lists_known{};
   std::array<bool, kSystemLists> lists_wanted{};
+  std::array<bool, kSystemLists> lists_being_read{};
+  float wifi_wait = 0.0f;
   std::array<std::optional<std::vector<SystemEntry>>, kSystemLists> lists_read;  // the thread's
   std::optional<home::InstallState> home_state;
   std::optional<home::InstallState> home_state_read;
@@ -613,6 +636,7 @@ struct Launcher::Impl {
   bool asking = false;
   std::atomic<bool> asked{false};
   float bluetooth_wait = 0.0f;
+  bool was_looking = false;
   bool headphones_searching = false;
   float headphones_time = 0.0f;
   std::string zone_group;     // "Europe"
@@ -620,7 +644,8 @@ struct Launcher::Impl {
   bool locked = false;
   bool lock_resumes = false;  // unlocking returns to the game
   bool lock_touched = false;
-  bool lock_sent = false;
+  Platform::HomeOptions told;   // the service knows these
+  Platform::HomeOptions settling;
   float lock_t = 0.0f;
   float lock_in = 0.0f;       // how far its parts have come in
   float dark_t = 0.0f;        // black before and after sleep
@@ -741,7 +766,7 @@ struct Launcher::Impl {
 
   void open_level(Level level) {
     level.position = static_cast<float>(level.selected);
-    level.row = static_cast<float>(level.selected / kGridColumns);
+    level.row = static_cast<float>(level.selected / level.across);
     leaving.reset();
     stack.push_back(std::move(level));
     moved();
@@ -818,7 +843,7 @@ struct Launcher::Impl {
     const bool at_home = in_level("home");  // looked at again whenever it is opened
     if (at_home && !was_at_home) home_state_wanted = true;
     was_at_home = at_home;
-    if (in_level("bluetooth") || in_level("pads")) {  // things come and go by themselves
+    if (in_level("bluetooth") || in_level("bt-search") || in_level("pads")) {  // things come and go by themselves
       bluetooth_wait -= dt;
       if (bluetooth_wait <= 0.0f) {
         bluetooth_wait = 1.5f;
@@ -827,15 +852,29 @@ struct Launcher::Impl {
     } else {
       bluetooth_wait = 0.0f;
     }
+    if (in_level("wifi")) {
+      wifi_wait -= dt;
+      if (wifi_wait <= 0.0f) {
+        wifi_wait = kWifiPause;
+        ask(SystemList::nearby);
+        refresh();
+      }
+    } else {
+      wifi_wait = 0.0f;
+    }
+    // Opening the search starts it, leaving stops it.
+    const bool looking = in_level("bt-search");
+    if (looking && !was_looking) start_search();
+    was_looking = looking;
     if (headphones_searching) {
       headphones_time += dt;
-      if (headphones_time > 60.0f || !in_level("bluetooth")) stop_search();
+      if (headphones_time > 60.0f || !looking) stop_search();
     }
     if (asking) {
       if (!asked) return;
       asker.join();
       asking = false;
-      bool changed = false;
+      bool changed = lists_being_read[slot(SystemList::nearby)];  // "Searching…" ends
       for (std::size_t i = 0; i < kSystemLists; ++i) {
         if (!lists_read[i]) continue;
         changed = changed || !lists_known[i] || lists[i] != *lists_read[i];
@@ -852,6 +891,7 @@ struct Launcher::Impl {
     // The games come first: both read the card.
     const bool state = home_state_wanted && (!loading() || in_level("home"));
     const auto wanted = lists_wanted;
+    lists_being_read = wanted;
     if (!state && std::none_of(wanted.begin(), wanted.end(), [](bool one) { return one; })) return;
     if (state) home_state_wanted = false;
     lists_wanted = {};
@@ -878,6 +918,13 @@ struct Launcher::Impl {
     if (error.empty()) return true;
     message(S("Консоль отказала", "The console refused"), S("Код ошибки: ", "Error code: ") + error);
     return false;
+  }
+
+  void start_search() {
+    if (!command(SystemCommand::headphones_search, {}, SystemList::headphones)) return;
+    headphones_searching = true;
+    headphones_time = 0.0f;
+    refresh();
   }
 
   void stop_search() {
@@ -1080,13 +1127,7 @@ struct Launcher::Impl {
   void run_action(SystemAction action, const std::string& argument = {}) {
     const std::string error = platform.run(action, argument);
     if (error == kCancelled) return;
-    if (!error.empty() && action == SystemAction::home_menu) {
-      message(S("Нажмите HOME на контроллере", "Press HOME on the controller"),
-              S("Система не дала открыть меню HOME из приложения. Нажмите кнопку HOME, "
-                "затем выберите «Системные настройки». SwitchXMB останется открытым.",
-                "The system did not let the app open the HOME menu. Press the HOME button, "
-                "then choose System Settings. SwitchXMB stays open."));
-    } else if (!error.empty()) {
+    if (!error.empty()) {
       std::string hint = S("Код ошибки: ", "Error code: ") + error;
       if (!platform.application_mode() && !platform.home().active) {
         hint += S("\nСейчас SwitchXMB запущен в режиме апплета. Запустите его, "
@@ -1700,14 +1741,6 @@ struct Launcher::Impl {
                          S("Имя, язык и регион консоли, обновления и другое.",
                            "Name, language and region of the console, updates and more."),
                          badge("items/icon_switch_settings"), &Impl::console_items));
-    // They live inside the standard HOME menu and are gone along with it.
-    if (!platform.home().active) out.push_back(action("switch", S("Системные настройки", "System Settings"),
-                         S("Открывает меню HOME, там выберите «Системные настройки»: обновление прошивки, родительский контроль, перенос "
-                           "данных и экран телевизора есть только там.",
-                           "Opens the HOME menu; choose System Settings there. System update, "
-                           "parental controls, data transfer and TV output exist only there."),
-                         sys("items/icon_switch_settings"),
-                         [this] { run_action(SystemAction::home_menu); }));
     out.push_back(folder("home", S("Меню HOME", "HOME Menu"),
                          S("Запускать SwitchXMB вместо стандартного меню или вернуть его обратно.",
                            "Start SwitchXMB in place of the standard menu, or bring that back."),
@@ -1789,6 +1822,10 @@ struct Launcher::Impl {
                              "takes a few seconds."),
                            sys("xmb/info"), &Settings::lock_screen,
                            {{0, S("Выкл.", "Off")}, {1, S("В меню", "In the menu")}, {2, S("В меню и играх", "In the menu and games")}}));
+      out.push_back(toggle("home-curtain", S("Плавный выход из игры", "Smooth way out of a game"),
+                           S("Пока меню открывается, кадр игры растворяется в цветах темы.",
+                             "While the menu opens, the picture of the game melts into the colours of the theme."),
+                           sys("xmb/info"), &Settings::home_curtain));
     }
     if (state == InstallState::installed || state == InstallState::outdated) {
       out.push_back(action("home-remove", S("Вернуть стандартное меню HOME", "Restore the standard HOME menu"),
@@ -1823,7 +1860,7 @@ struct Launcher::Impl {
   void ask_home_install(home::InstallState state) {
     std::string text =
         S("Пробная функция. Сделайте копию SD-карты.\n"
-          "Пока стоит замена, недоступны системные настройки, eShop и новости. Изменённая "
+          "Пока стоит замена, недоступны обновление прошивки, eShop и новости. Изменённая "
           "система всегда несёт риск бана.\n",
           "Experimental. Back up the SD card.\n"
           "While it is installed, System Settings, eShop and News are not available. A modified "
@@ -1926,6 +1963,11 @@ struct Launcher::Impl {
                                    : S("Своя тема", "Own theme");
       if (!entry.author.empty() && !bundled) from += " · " + entry.author;
       add(entry.path, entry.name, std::move(from), std::move(icon), entry.path);
+      if (!bundled) {
+        out.back().options = [this, folder = entry.path, name = entry.name] {
+          return Options{{S("Удалить тему", "Delete the theme"), [this, folder, name] { delete_theme(folder, name); }}};
+        };
+      }
     }
     return out;
   }
@@ -2119,6 +2161,12 @@ struct Launcher::Impl {
     themes.open = [this] { return theme_level(); };
     themes.value = theme.name.empty() ? S("Стандартная", "Standard") : theme.name;
     out.push_back(std::move(themes));
+    Item shop = action("catalogue", S("Каталог тем Themezer", "Themezer theme catalogue"),
+                       S("Тысячи тем PS3 с themezer.net: поиск, просмотр, загрузка.",
+                         "Thousands of PS3 themes from themezer.net: search, preview, download."),
+                       dot, {});
+    shop.open = [this] { return catalogue_level(); };
+    out.push_back(std::move(shop));
     Item icons = action("icons", S("Значки", "Icons"),
                         S("Набор значков из любой темы, в том числе PS3.",
                           "The icon set of any theme, PS3 themes included."),
@@ -2317,17 +2365,41 @@ struct Launcher::Impl {
                S("Быстрее, но может мешать беспроводным контроллерам. ",
                  "Faster, but can disturb wireless controllers. ") + restart,
                SystemOption::usb3, on_off());
+    add_system(out, "battery-percent", S("Заряд в процентах", "Battery percentage"),
+               S("В системных окнах. В SwitchXMB проценты видны всегда.", "In the console's windows. SwitchXMB always shows it."),
+               SystemOption::battery_percent, on_off());
+    add_system(out, "zoom", S("Увеличение экрана", "Magnifier"),
+               S("Два нажатия HOME увеличивают картинку в игре.", "Two presses of HOME magnify the picture of a game."),
+               SystemOption::zoom, on_off());
+    add_system(out, "keyboard-layout", S("Раскладка USB-клавиатуры", "USB keyboard layout"), {},
+               SystemOption::keyboard_layout,
+               {{11, "Русский"}, {1, "English (US)"}, {2, "English (US, International)"}, {3, "English (UK)"},
+                {8, "Deutsch"}, {4, "Français"}, {5, "Français (Canada)"}, {9, "Italiano"}, {6, "Español"},
+                {7, "Español (Latinoamérica)"}, {10, "Português"}, {0, "日本語"}, {12, "한국어"},
+                {13, "简体中文"}, {14, "繁體中文"}});
+    const int pin = platform.system_get(SystemOption::parental_pin);
+    if (pin >= 0) {
+      Item parental = action("parental", S("Родительский контроль", "Parental controls"),
+                             pin != 0 ? S("Нажмите A, чтобы сменить PIN-код.", "Press A to change the PIN.")
+                                      : S("Ограничений нет. Включить их можно только в стандартном меню.",
+                                          "No restrictions. Only the standard menu can turn them on."),
+                             sys("ps3/menu_user"), {});
+      if (pin != 0) parental.act = [this] { run_action(SystemAction::change_pin); };
+      parental.value = pin != 0 ? S("Вкл.", "On") : S("Выкл.", "Off");
+      out.push_back(std::move(parental));
+    }
     out.push_back(action("mii", S("Редактор Mii", "Mii editor"), {}, sys("ps3/menu_user"),
                          [this] { run_action(SystemAction::mii); }));
     out.push_back(action("not-here", S("Чего здесь нет", "What is missing here"),
-                         S("Настройки, которые есть только в стандартном меню HOME.",
-                           "Settings that exist only in the standard HOME menu."),
+                         S("Что умеет только стандартное меню HOME.", "What only the standard HOME menu can do."),
                          sys("xmb/info"), [this] {
       message(S("Только в стандартном меню HOME", "Only in the standard HOME menu"),
-              S("Обновление прошивки, родительский контроль, перенос данных на другую консоль, перемещение игр "
-                "между картой и памятью, калибровка стиков и датчика движения, сброс консоли.",
-                "System update, parental controls, transfer to another console, moving games between the card and "
-                "the console, calibration of sticks and motion, factory reset."));
+              S("Установка обновления прошивки, включение родительского контроля, перенос данных на другую консоль, "
+                "перемещение игр между картой и памятью, калибровка стиков и датчика движения, сброс консоли. "
+                "Открытых и безопасных вызовов для них нет.",
+                "Installing a system update, turning parental controls on, transfer to another console, moving games "
+                "between the card and the console, calibration of sticks and motion, factory reset. There are no "
+                "documented and safe calls for them."));
     }));
     return out;
   }
@@ -2356,9 +2428,13 @@ struct Launcher::Impl {
   std::vector<Item> internet_items() {
     std::vector<Item> out;
     out.push_back(connection_status());
+    out.push_back(folder("wifi", S("Поиск сетей Wi-Fi", "Search for Wi-Fi networks"),
+                         S("Сети рядом и их сигнал. Список обновляется сам.",
+                           "Networks nearby and their signal. The list updates by itself."),
+                         badge("player/search"), &Impl::nearby_items));
     out.push_back(action("setup", S("Настроить подключение", "Set up the connection"),
-                         S("Если сети нет, откроется системное окно выбора Wi-Fi.",
-                           "Without a connection the console's Wi-Fi window opens."),
+                         S("Системное окно: выбор сети, пароль, ручная настройка.",
+                           "The console's window: choice of a network, password, manual setup."),
                          badge("categories/icon_category_network"), [this] { run_action(SystemAction::internet); }));
     add_system(out, "wireless", S("Беспроводная связь", "Wireless communication"),
                S("«Выкл.» — режим полёта: Wi-Fi не работает.", "Off is airplane mode: no Wi-Fi."),
@@ -2372,6 +2448,46 @@ struct Launcher::Impl {
   Item waiting_row(SystemList list, std::string nothing) {
     const bool known = lists_known[slot(list)];
     return action("nothing", known ? std::move(nothing) : S("Чтение…", "Reading…"), {}, sys("xmb/info"), {});
+  }
+
+  std::vector<Item> nearby_items() {
+    std::vector<Item> out;
+    Item state = action("scan", searching_wifi() ? S("Идёт поиск…", "Searching…") : S("Искать снова", "Search again"),
+                        S("Поиск занимает несколько секунд.", "A search takes a few seconds."), sys("player/search"),
+                        [this] {
+      ask(SystemList::nearby);
+      wifi_wait = kWifiPause;
+      refresh();
+    });
+    out.push_back(std::move(state));
+    for (const SystemEntry& one : entries(SystemList::nearby)) {
+      std::string about = one.secured ? S("С паролем", "Password") : S("Без пароля", "Open");
+      if (one.known) about += S("  ·  сохранена", "  ·  saved");
+      Item item = action(("wifi:" + one.name).c_str(), one.name, about, sys("categories/icon_category_network"),
+                         [this, one] {
+        if (one.active) return show_notice(S("Консоль уже в этой сети", "The console is in this network"));
+        // Passwords go into the console's own window, never through this program.
+        confirm(S("Подключиться к «", "Join \"") + one.name +
+                    S("»? Откроется системное окно: выберите в нём эту сеть", "\"? The console's window opens: choose this network there") +
+                    (one.secured ? S(" и введите пароль.", " and enter the password.") : std::string(".")),
+                S("Открыть", "Open"), [this] { run_action(SystemAction::internet); });
+      });
+      item.value = one.active ? S("Подключено", "Connected")
+                              : S("Сигнал ", "Signal ") + std::to_string(std::clamp(one.value, 0, 3) + 1) + S(" из 4", " of 4");
+      out.push_back(std::move(item));
+    }
+    if (out.size() == 1 && !searching_wifi()) {
+      out.push_back(action("wifi-none", S("Сетей не видно", "No networks in sight"),
+                           S("Проверьте, включён ли Wi-Fi. Системное окно может показать больше: нажмите A.",
+                             "Check that Wi-Fi is on. The console's window may show more: press A."),
+                           sys("xmb/info"), [this] { run_action(SystemAction::internet); }));
+    }
+    return out;
+  }
+  static constexpr float kWifiPause = 15.0f;
+  bool searching_wifi() const {
+    const std::size_t i = slot(SystemList::nearby);
+    return !lists_known[i] || lists_wanted[i] || (asking && lists_being_read[i]);
   }
 
   std::vector<Item> network_list() {
@@ -2391,27 +2507,12 @@ struct Launcher::Impl {
     add_system(out, "bluetooth", "Bluetooth",
                S("Нужен беспроводным контроллерам и наушникам.", "Wireless controllers and headphones need it."),
                SystemOption::bluetooth, on_off());
-    Item search = action("search", headphones_searching ? S("Остановить поиск", "Stop searching")
-                                                        : S("Найти наушники или колонку", "Find headphones or a speaker"),
-                         headphones_searching ? S("Включите на устройстве режим сопряжения.",
-                                                  "Put the device into pairing mode.")
-                                              : S("С Bluetooth-наушниками работают не больше двух беспроводных контроллеров.",
-                                                  "With Bluetooth headphones no more than two wireless controllers work."),
-                         sys("player/search"), [this] {
-      if (headphones_searching) return stop_search();
-      if (!command(SystemCommand::headphones_search, {}, SystemList::headphones)) return;
-      headphones_searching = true;
-      headphones_time = 0.0f;
-      refresh();
-    });
-    if (headphones_searching) search.value = S("Идёт поиск…", "Searching…");
-    out.push_back(std::move(search));
+    out.push_back(folder("bt-search", S("Поиск устройств", "Search for devices"),
+                         S("Наушники и колонки рядом, подключение контроллеров.",
+                           "Headphones and speakers nearby, pairing of controllers."),
+                         sys("player/search"), &Impl::bluetooth_search_items));
     for (const SystemEntry& one : entries(SystemList::headphones)) {
-      Item item = action(("bt:" + one.id).c_str(), one.name,
-                         one.known ? S("Сопряжено с консолью", "Paired with the console") : S("Найдено рядом", "Found nearby"),
-                         sys("xmb/sound"), [this, one] { headphones_panel(one); });
-      if (one.active) item.value = S("Подключено", "Connected");
-      out.push_back(std::move(item));
+      if (one.known) out.push_back(headphones_item(one));
     }
     out.push_back(action("forget-pads", S("Забыть контроллеры", "Forget controllers"),
                          S("Удаляет сопряжение со всеми беспроводными контроллерами.",
@@ -2427,6 +2528,41 @@ struct Launcher::Impl {
         }
       });
     }));
+    return out;
+  }
+
+  Item headphones_item(const SystemEntry& one) {
+    Item item = action(("bt:" + one.id).c_str(), one.name,
+                       one.known ? S("Сопряжено с консолью", "Paired with the console") : S("Найдено рядом", "Found nearby"),
+                       sys("xmb/sound"), [this, one] { headphones_panel(one); });
+    if (one.active) item.value = S("Подключено", "Connected");
+    return item;
+  }
+
+  std::vector<Item> bluetooth_search_items() {
+    std::vector<Item> out;
+    Item state = action("bt-scan", headphones_searching ? S("Идёт поиск…", "Searching…") : S("Искать снова", "Search again"),
+                        S("Включите на наушниках или колонке режим сопряжения. С Bluetooth-звуком работают не больше двух "
+                          "беспроводных контроллеров.",
+                          "Put the headphones or the speaker into pairing mode. With Bluetooth sound no more than two "
+                          "wireless controllers work."),
+                        sys("player/search"), [this] { headphones_searching ? stop_search() : start_search(); });
+    out.push_back(std::move(state));
+    std::size_t found = 0;
+    for (const SystemEntry& one : entries(SystemList::headphones)) {
+      if (one.known) continue;
+      out.push_back(headphones_item(one));
+      ++found;
+    }
+    if (found == 0) {
+      out.push_back(action("bt-none", headphones_searching ? S("Пока ничего не найдено", "Nothing found yet")
+                                                           : S("Ничего не найдено", "Nothing found"),
+                           {}, sys("xmb/info"), {}));
+    }
+    out.push_back(action("bt-pads", S("Подключить контроллер", "Pair a controller"),
+                         S("Откроется системное окно. Держите кнопку сопряжения на контроллере.",
+                           "The console's window opens. Hold the pairing button of the controller."),
+                         sys("xmb/controller"), [this] { run_action(SystemAction::controllers); }));
     return out;
   }
 
@@ -2487,6 +2623,21 @@ struct Launcher::Impl {
                S("Для пальца или для стилуса.", "For fingers or for a stylus."), SystemOption::touch_mode,
                {{1, S("Обычная", "Standard")}, {0, S("Для стилуса", "For a stylus")}});
     add_system(out, "nfc", "NFC", S("Нужен для amiibo.", "Needed for amiibo."), SystemOption::nfc, on_off());
+    out.push_back(folder("amiibo", "amiibo", S("Владелец и имя, игровые данные, восстановление.",
+                                               "Owner and name, game data, repair."),
+                         sys("xmb/star"), &Impl::amiibo_items));
+    return out;
+  }
+
+  std::vector<Item> amiibo_items() {
+    std::vector<Item> out;
+    const std::string window = S("Откроется системное окно.", "The console's window opens.");
+    out.push_back(action("amiibo-owner", S("Владелец и имя", "Owner and nickname"), window, sys("ps3/menu_user"),
+                         [this] { run_action(SystemAction::amiibo_owner); }));
+    out.push_back(action("amiibo-erase", S("Удалить данные игр", "Delete game data"), window, sys("icon_files_folder"),
+                         [this] { run_action(SystemAction::amiibo_erase); }));
+    out.push_back(action("amiibo-restore", S("Восстановить amiibo", "Restore amiibo"), window, sys("xmb/restart"),
+                         [this] { run_action(SystemAction::amiibo_restore); }));
     return out;
   }
 
@@ -2677,7 +2828,16 @@ struct Launcher::Impl {
   std::vector<std::pair<int, std::string>> view_values() const {
     return {{0, S("Список", "List")},
             {1, S("Сетка", "Grid")},
-            {2, S("Карусель обложек", "Cover flow")}};
+            {2, S("Карусель обложек", "Cover flow")},
+            {3, S("Мелкая сетка", "Small grid")},
+            {4, S("Крупная сетка", "Large grid")},
+            {5, S("Полка", "Shelf")},
+            {6, S("Только названия", "Names only")}};
+  }
+  std::vector<std::pair<int, std::string>> folder_view_values() const {
+    std::vector<std::pair<int, std::string>> out{{0, S("Как «Все игры»", "Same as All Games")}};
+    for (const auto& [value, label] : view_values()) out.push_back({value + 1, label});
+    return out;
   }
 
   std::vector<Item> library_items() {
@@ -2687,10 +2847,28 @@ struct Launcher::Impl {
                          S("Закреплённые игры всегда стоят первыми.",
                            "Pinned games always come first."),
                          dot, &Settings::sort, sort_values()));
-    out.push_back(choice("view", S("Вид папок", "Folder view"),
-                         S("Как показывать «Все игры» и ваши папки.",
-                           "How All Games and your folders are shown."),
+    out.push_back(choice("view", S("Вид «Все игры»", "View of All Games"),
+                         S("Список, три сетки, карусель, полка или одни названия.",
+                           "A list, three grids, cover flow, a shelf or names only."),
                          dot, &Settings::game_view, view_values()));
+    out.push_back(choice("folder-view", S("Вид ваших папок", "View of your folders"),
+                         S("Может отличаться от «Все игры».", "Can differ from All Games."),
+                         dot, &Settings::folder_view, folder_view_values()));
+    out.push_back(choice("big-cover", S("Обложка справа", "Cover on the right"),
+                         S("Обложка выбранной игры рядом со списком.",
+                           "Cover of the focused game next to the list."),
+                         dot, &Settings::big_cover,
+                         {{0, S("Выкл.", "Off")}, {2, S("Небольшая", "Small")}, {1, S("Большая", "Large")}}));
+    out.push_back(choice("icon-size", S("Размер значков", "Icon size"),
+                         S("Значки игр в списках.", "Icons of games in lists."), dot, &Settings::icon_size,
+                         {{0, S("Мелкие", "Small")}, {1, S("Обычные", "Normal")}, {2, S("Крупные", "Large")}}));
+    out.push_back(choice("game-line", S("Строка под названием", "Line under the name"),
+                         S("Что написано под выбранной игрой.", "What stands under the focused game."),
+                         dot, &Settings::game_line,
+                         {{0, S("Ничего", "Nothing")},
+                          {1, S("Издатель и время", "Publisher and play time")},
+                          {2, S("Издатель", "Publisher")},
+                          {3, S("Время в игре", "Play time")}}));
     Item hidden = folder("hidden", S("Скрытые игры", "Hidden games"),
                          S("Нажмите A на игре, чтобы вернуть её в список.",
                            "Press A on a game to put it back on the list."),
@@ -2725,14 +2903,11 @@ struct Launcher::Impl {
                             {2, S("Обычно", "Normal")},
                             {3, S("Громко", "High")}}));
     }
-    out.push_back(toggle("focus-blur", S("Фокус на игре", "Focus on the game"),
-                         S("Когда курсор стоит на игре, фон размывается, а остальные строки гаснут.",
-                           "While the cursor rests on a game, the background blurs and other rows fade."),
-                         dot, &Settings::focus_blur));
-    out.push_back(toggle("big-cover", S("Большая обложка", "Large cover"),
-                         S("Обложка выбранной игры справа от списка.",
-                           "Cover of the focused game to the right of the list."),
-                         dot, &Settings::big_cover));
+    out.push_back(choice("focus-blur", S("Фокус на игре", "Focus on the game"),
+                         S("«Мягкий» чуть приглушает соседние строки. «Сильный» ещё размывает и затемняет фон.",
+                           "Gentle dims the other rows a little. Strong also blurs and darkens the background."),
+                         dot, &Settings::focus_blur,
+                         {{0, S("Выкл.", "Off")}, {1, S("Мягкий", "Gentle")}, {2, S("Сильный", "Strong")}}));
     out.push_back(choice("auto-art", S("Автозагрузка фонов", "Download backgrounds"),
                          S("Ищет фон по названию игры. Название отправляется на выбранные сайты: "
                            "steamgriddb.com (нужен ключ), Steam и Nintendo.",
@@ -2959,11 +3134,13 @@ struct Launcher::Impl {
       return bytes_text(free) + S(" свободно из ", " free of ") + bytes_text(total);
     };
     row("SwitchXMB", "SwitchXMB", kVersion);
-    row("Консоль", "Console", info.nickname);
+    row("Консоль", "Console", info.nickname.empty() || info.model.empty() ? info.nickname + info.model
+                                                                             : info.nickname + " (" + info.model + ")");
     row("Прошивка", "Firmware", info.firmware);
     row("SD-карта", "SD card", storage(info.sd_free, info.sd_total));
     row("Память консоли", "Console memory", storage(info.nand_free, info.nand_total));
     row("IP-адрес", "IP address", info.ip);
+    if (!info.serial.empty()) row("Серийный номер", "Serial number", info.serial);
     row("Режим запуска", "Run mode",
         platform.application_mode() ? S("Приложение (полный доступ)", "Application (full access)")
                                     : S("Апплет (часть функций ограничена)", "Applet (limited)"));
@@ -2977,8 +3154,8 @@ struct Launcher::Impl {
     std::snprintf(key, sizeof(key), "%016llx", static_cast<unsigned long long>(title.id));
     item.key = key;
     item.title = title.name;
-    item.sub = title.author;
-    const std::string played = play_time(title.play_seconds);
+    if (settings.game_line == 1 || settings.game_line == 2) item.sub = title.author;
+    const std::string played = settings.game_line == 1 || settings.game_line == 3 ? play_time(title.play_seconds) : std::string{};
     if (!played.empty()) {
       if (!item.sub.empty()) item.sub += "  ·  ";
       item.sub += played;
@@ -3141,7 +3318,7 @@ struct Launcher::Impl {
     for (const ArtItem& found : picker->found) {
       Item item = action(found.url.c_str(), found.label, found.source,
                          Icon{found.thumb, false, true, aspect}, [this, id, found] {
-        if (fetch) {
+        if (fetch || theme_fetch) {
           show_notice(S("Дождитесь конца загрузки", "Wait for the download to finish"));
           return;
         }
@@ -3186,6 +3363,261 @@ struct Launcher::Impl {
     focus_done = false;
     refresh();
     show_notice(std::move(text));
+  }
+
+  // ----------------------------------------------- catalogue of themes
+  static std::string theme_folder(const std::string& id) { return std::string(kThemeDir) + "/themezer-" + id; }
+
+  Level catalogue_level() {
+    catalogue.emplace();
+    Level level;
+    level.id = "catalogue";
+    level.mode = Mode::grid;
+    level.cell_aspect = 16.0f / 9.0f;
+    level.empty = S("Загрузка списка…", "Loading the list…");
+    level.rebuild = [this] { return catalogue_items(); };
+    ask_themes();
+    level.items = catalogue_items();
+    return level;
+  }
+
+  void ask_themes() {
+    catalogue->searching = true;
+    platform.theme_search(catalogue->query);
+  }
+  // Another order or another name: from the first page again.
+  void ask_themes_anew() {
+    catalogue->found.clear();
+    catalogue->total = 0;
+    catalogue->ended = false;
+    catalogue->query.page = 1;
+    ask_themes();
+    if (!stack.empty() && stack.back().id == "catalogue") {
+      stack.back().selected = 0;
+      stack.back().row = 0.0f;
+    }
+    refresh();
+  }
+
+  static std::array<std::string, 3> theme_facts(const std::string& source) {
+    const std::size_t last = source.rfind('|');
+    const std::size_t middle = last == std::string::npos || last == 0 ? std::string::npos : source.rfind('|', last - 1);
+    if (middle == std::string::npos) return {source, "", ""};
+    return {source.substr(0, middle), source.substr(middle + 1, last - middle - 1), source.substr(last + 1)};
+  }
+
+  std::vector<Item> catalogue_items() {
+    std::vector<Item> out;
+    if (!catalogue) return out;
+    const auto options = [this] { return catalogue_options(); };
+    Item search = action("find", catalogue->query.text.empty() ? S("Найти тему…", "Find a theme…") : catalogue->query.text,
+                         S("Поиск по названию. Порядок и отбор: кнопка X.", "Search by name. Order and filter: X button."),
+                         Icon{"romfs:/icons/player/search.png", false, false, 16.0f / 9.0f},
+                         [this] { find_theme(); });
+    search.icon = sys("player/search");
+    out.push_back(std::move(search));
+    for (const ArtItem& found : catalogue->found) {
+      const auto [author, count, dynamic] = theme_facts(found.source);
+      const bool here = file_exists(theme_folder(found.id) + "/theme.txt");
+      std::string about = author + S("  ·  загрузок: ", "  ·  downloads: ") + count;
+      if (dynamic == "1") about += S("  ·  динамическая", "  ·  dynamic");
+      if (here) about += S("  ·  на карте", "  ·  on the card");
+      Icon icon;
+      icon.path = found.thumb;
+      icon.art = true;
+      icon.aspect = 16.0f / 9.0f;
+      if (found.thumb.empty()) icon.colors = {day_top, day_bottom};
+      out.push_back(action(("tz:" + found.id).c_str(), found.label, std::move(about), std::move(icon),
+                           [this, found, author = author, here] {
+        if (here) return apply_theme_folder(theme_folder(found.id));
+        if (fetch || theme_fetch || unpacking) {
+          return show_notice(S("Дождитесь конца загрузки", "Wait for the download to finish"));
+        }
+        mkdir(kThemeDir, 0777);
+        theme_fetch = ThemeFetch{found.id, found.label, author};
+        platform.art_fetch(found, theme_folder(found.id));
+      }));
+    }
+    for (Item& item : out) item.options = options;
+    return out;
+  }
+
+  void find_theme() {
+    if (!catalogue) return;
+    std::string text = catalogue->query.text;
+    if (!platform.keyboard(S("Название темы", "Theme name"), text)) return;
+    catalogue->query.text = text;
+    ask_themes_anew();
+  }
+
+  Options catalogue_options() {
+    Options out;
+    if (!catalogue) return out;
+    if (theme_fetch) {
+      out.push_back({S("Остановить загрузку", "Stop the download"), [this] {
+        if (!theme_fetch) return;
+        theme_fetch->stopped = true;
+        platform.art_stop_download();
+      }});
+    }
+    out.push_back({S("Найти по названию…", "Search by name…"), [this] { find_theme(); }});
+    if (!catalogue->query.text.empty()) {
+      out.push_back({S("Сбросить поиск", "Clear the search"), [this] {
+        if (!catalogue) return;
+        catalogue->query.text.clear();
+        ask_themes_anew();
+      }});
+    }
+    const auto order = [&](std::string label, ThemeQuery::Order value) {
+      Option row;
+      row.label = std::move(label);
+      row.checked = catalogue->query.order == value;
+      row.act = [this, value] {
+        if (!catalogue) return;
+        catalogue->query.order = value;
+        ask_themes_anew();
+      };
+      out.push_back(std::move(row));
+    };
+    order(S("Самые скачиваемые", "Most downloaded"), ThemeQuery::Order::downloads);
+    order(S("Популярные сейчас", "Trending"), ThemeQuery::Order::trending);
+    order(S("Новые", "Newest"), ThemeQuery::Order::newest);
+    order(S("Недавно обновлённые", "Recently updated"), ThemeQuery::Order::updated);
+    Option kind;
+    kind.label = S("Показывать", "Show");
+    kind.more = [this] {
+      Options rows;
+      const std::array<std::string, 3> names{S("Все темы", "All themes"), S("Только динамические", "Only dynamic"),
+                                             S("Только обычные", "Only still ones")};
+      for (int i = 0; i < 3; ++i) {
+        Option row;
+        row.label = names[static_cast<std::size_t>(i)];
+        row.checked = catalogue && catalogue->query.dynamic == i;
+        row.act = [this, i] {
+          if (!catalogue) return;
+          catalogue->query.dynamic = i;
+          ask_themes_anew();
+        };
+        rows.push_back(std::move(row));
+      }
+      return rows;
+    };
+    out.push_back(std::move(kind));
+    return out;
+  }
+
+  void apply_theme_folder(const std::string& folder) {
+    settings = with_theme(without_theme(settings), load_theme(folder, russian));
+    settings_changed();
+    show_notice(S("Тема включена", "Theme applied"));
+  }
+
+  void update_catalogue() {
+    if (catalogue && !in_level("catalogue")) {
+      platform.art_cancel();
+      catalogue.reset();
+    }
+    if (catalogue) {
+      const std::size_t before = catalogue->found.size();
+      const bool searching = platform.art_results(catalogue->found);
+      if (before != catalogue->found.size() || searching != catalogue->searching) {
+        if (catalogue->found.size() > before) catalogue->total = catalogue->found.back().total;
+        catalogue->searching = searching;
+        const int pages = (catalogue->total + kThemesPerPage - 1) / kThemesPerPage;
+        if (!searching) catalogue->ended = catalogue->query.page >= pages;
+        refresh();
+      }
+      Level* level = !stack.empty() && stack.back().id == "catalogue" ? &stack.back() : nullptr;
+      if (level != nullptr && !catalogue->searching && !catalogue->ended &&
+          level->selected + kGridColumns * 2 >= static_cast<int>(level->items.size())) {
+        ++catalogue->query.page;
+        ask_themes();
+      }
+      if (level != nullptr) {
+        if (theme_fetch) {
+          const int percent = platform.art_download().percent;
+          level->status = S("Скачивание «", "Downloading \"") + theme_fetch->name + S("»", "\"") +
+                          (percent > 0 ? " " + std::to_string(percent) + "%" : "…");
+        } else if (theme_arrived) {
+          level->status = S("Распаковка темы…", "Unpacking the theme…");
+        } else if (catalogue->found.empty()) {
+          level->status = catalogue->searching ? S("Загрузка списка…", "Loading the list…")
+                          : S("Ничего не нашлось или нет интернета", "Nothing found, or no internet");
+        } else {
+          level->status = "themezer.net  ·  " + S("тем: ", "themes: ") + std::to_string(catalogue->total) +
+                          S("  ·  A — скачать и включить", "  ·  A: download and apply");
+        }
+      }
+    }
+    if (theme_fetch) {
+      const ArtDownload::State state = platform.art_download().state;
+      if (state != ArtDownload::State::running) {
+        const ThemeFetch done = *std::exchange(theme_fetch, std::nullopt);
+        if (state == ArtDownload::State::done) {
+          theme_arrived = done;
+        } else {
+          std::remove((theme_folder(done.id) + ".p3t").c_str());
+          show_notice(done.stopped ? S("Загрузка остановлена", "The download was stopped")
+                                   : S("Не удалось скачать тему", "The theme could not be downloaded"));
+        }
+      }
+    }
+    if (theme_arrived && !unpacking && !scanning) {
+      const std::string folder = theme_folder(theme_arrived->id);
+      if (!file_exists(folder + "/theme.txt") && !theme_tried) {
+        theme_tried = true;
+        unpack_themes();
+        return;
+      }
+      const ThemeFetch done = *std::exchange(theme_arrived, std::nullopt);
+      theme_tried = false;
+      if (!file_exists(folder + "/theme.txt")) {  // the reason has been shown
+        std::remove((folder + ".p3t").c_str());
+        return;
+      }
+      // Many themes carry no name of their own; the catalogue knows it.
+      if (std::FILE* file = std::fopen((folder + "/theme.txt").c_str(), "a")) {
+        const std::string name = Library::clean_folder_name(done.name);
+        if (!name.empty()) std::fprintf(file, "name=%s\nname_ru=%s\n", name.c_str(), name.c_str());
+        const std::string author = Library::clean_folder_name(done.author);
+        if (!author.empty()) std::fprintf(file, "author=%s\n", author.c_str());
+        std::fclose(file);
+      }
+      themes_known = false;
+      if (in_level("catalogue")) return apply_theme_folder(folder);
+      refresh();
+      show_notice(S("Тема скачана: ", "Theme downloaded: ") + done.name);
+    }
+  }
+  bool theme_tried = false;
+
+  // A downloaded or copied theme leaves the card.
+  static void remove_tree(const std::string& folder) {
+    for (const DirEntry& entry : list_directory(folder)) {
+      const std::string path = folder + "/" + entry.name;
+      entry.directory ? remove_tree(path) : static_cast<void>(std::remove(path.c_str()));
+    }
+    rmdir(folder.c_str());
+  }
+  void delete_theme(const std::string& folder, const std::string& name) {
+    confirm(S("Удалить тему «", "Delete the theme \"") + name + S("» с SD-карты?", "\" from the SD card?"),
+            S("Удалить", "Delete"), [this, folder] {
+      if (unpacking || scanning) return show_notice(S("Подождите немного", "Wait a moment"));
+      if (settings.theme == folder) settings = without_theme(settings);
+      if (settings.icons == folder) settings.icons.clear();
+      settings_changed();
+      const std::string file = folder.substr(folder.rfind('/') + 1);
+      for (const DirEntry& entry : list_directory(kThemeDir)) {
+        if (!entry.directory && lower_extension(entry.name) == ".p3t" &&
+            Library::clean_folder_name(entry.name.substr(0, entry.name.rfind('.'))) == file) {
+          std::remove((std::string(kThemeDir) + "/" + entry.name).c_str());
+        }
+      }
+      remove_tree(folder);
+      themes_known = false;
+      refresh();
+      show_notice(S("Тема удалена", "The theme is deleted"));
+    });
   }
 
   void update_artwork() {
@@ -3289,10 +3721,14 @@ struct Launcher::Impl {
     return out;
   }
 
-  Mode folder_mode() const {
-    return settings.game_view == 2   ? Mode::cover
-           : settings.game_view == 1 ? Mode::grid
-                                     : Mode::list;
+  // How a folder shows its games. "All games" has a view of its own.
+  void set_view(Level& level, bool all) const {
+    const int view = all || settings.folder_view == 0 ? settings.game_view : settings.folder_view - 1;
+    static constexpr std::array<Mode, 7> kModes{Mode::list, Mode::grid, Mode::cover, Mode::grid,
+                                                Mode::grid, Mode::shelf, Mode::list};
+    level.mode = kModes[static_cast<std::size_t>(view)];
+    level.across = view == 3 ? 8 : view == 4 ? 3 : kGridColumns;
+    level.compact = view == 6;
   }
 
   // `folder` empty: every visible game.
@@ -3319,12 +3755,32 @@ struct Launcher::Impl {
     item.open = [this, key, name] {
       Level level;
       level.id = key;
-      level.mode = folder_mode();
+      set_view(level, name.empty());
       level.items = titles_in(name);
       level.rebuild = [this, name] { return titles_in(name); };
       return level;
     };
     return item;
+  }
+
+  Option view_option(int Settings::*field, std::vector<std::pair<int, std::string>> values) {
+    Option view;
+    view.label = S("Вид", "View");
+    view.more = [this, field, values = std::move(values)] {
+      Options views;
+      for (const auto& [value, label] : values) {
+        Option option;
+        option.label = label;
+        option.checked = settings.*field == value;
+        option.act = [this, field, value = value] {
+          settings.*field = value;
+          settings_changed();
+        };
+        views.push_back(std::move(option));
+      }
+      return views;
+    };
+    return view;
   }
 
   std::vector<Item> game_items() {
@@ -3346,23 +3802,7 @@ struct Launcher::Impl {
       out.push_back(title_folder("all", S("Все игры", "All Games"), sys("xmb/allgames"), {}, total));
       out.back().options = [this] {
         Options options;
-        Option view;
-        view.label = S("Вид", "View");
-        view.more = [this] {
-          Options views;
-          for (const auto& [value, label] : view_values()) {
-            Option option;
-            option.label = label;
-            option.checked = settings.game_view == value;
-            option.act = [this, value = value] {
-              settings.game_view = value;
-              settings_changed();
-            };
-            views.push_back(std::move(option));
-          }
-          return views;
-        };
-        options.push_back(std::move(view));
+        options.push_back(view_option(&Settings::game_view, view_values()));
         Option sort;
         sort.label = S("Упорядочить", "Sort by");
         sort.more = [this] { return sort_options(); };
@@ -3377,6 +3817,7 @@ struct Launcher::Impl {
                                found->second);
       item.options = [this, name] {
         Options options;
+        options.push_back(view_option(&Settings::folder_view, folder_view_values()));
         options.push_back({S("Переименовать", "Rename"), [this, name] {
           const std::string to = ask_folder_name(name);
           if (to.empty() || to == name) return;
@@ -3789,10 +4230,23 @@ struct Launcher::Impl {
     lock_resumes = false;
   }
   void update_lock(float dt) {
-    const bool in_games = settings.lock_screen == 2;
-    if (platform.home().active && in_games != lock_sent) {
-      lock_sent = in_games;
-      platform.home_options(in_games);
+    if (platform.home().active) {
+      const auto packed = [](const auto& c) {
+        std::uint32_t out = 0;
+        for (int i = 0; i < 3; ++i) out = out << 8 | static_cast<std::uint32_t>(clamp01(c[i]) * 255.0f + 0.5f);
+        return out;
+      };
+      Platform::HomeOptions now;
+      now.lock_in_games = settings.lock_screen == 2;
+      now.curtain = settings.home_curtain != 0;
+      now.top = packed(top);
+      now.bottom = packed(bottom);
+      // Colours glide to a new theme: only where they stop is of interest.
+      if (now == settling && !(now == told)) {
+        told = now;
+        platform.home_options(now);
+      }
+      settling = now;
     }
     approach(dark_t, 0.0f, dt, 5.0f);
     if (locked) {
@@ -4827,26 +5281,27 @@ struct Launcher::Impl {
     if (columns.empty()) return;
     Level& level = active();
     const bool grid = level.mode == Mode::grid;
-    const bool cover = level.mode == Mode::cover;
+    const bool cover = wide_mode(level);  // left and right walk along
+    const int across = level.across;
     const int count = static_cast<int>(level.items.size());
     // A held direction speeds up in long lists.
     const int step = repeat > 40 && count > 60 ? 4 : repeat > 20 && count > 30 ? 2 : 1;
     switch (button) {
       case Button::up:
         if (cover) return;
-        if (grid && level.selected < kGridColumns) return;
-        return select(level.selected - (grid ? kGridColumns : step));
+        if (grid && level.selected < across) return;
+        return select(level.selected - (grid ? across : step));
       case Button::down:
         if (cover) return;
         if (grid) {
-          const int row = level.selected / kGridColumns;
-          if (row >= (count - 1) / kGridColumns) return;
-          return select(level.selected + kGridColumns);
+          const int row = level.selected / across;
+          if (row >= (count - 1) / across) return;
+          return select(level.selected + across);
         }
         return select(level.selected + step);
       case Button::left:
         if (cover) return select(level.selected - step);
-        if (grid && level.selected % kGridColumns != 0) return select(level.selected - 1);
+        if (grid && level.selected % across != 0) return select(level.selected - 1);
         if (!stack.empty()) {
           if (repeat == 0) go_back();
           return;
@@ -4855,16 +5310,16 @@ struct Launcher::Impl {
       case Button::right:
         if (cover) return select(level.selected + step);
         if (grid) {
-          if (level.selected % kGridColumns != kGridColumns - 1) select(level.selected + 1);
+          if (level.selected % across != across - 1) select(level.selected + 1);
           return;
         }
         return go_category(category + 1);
       case Button::l:
         if (stack.empty()) return go_category(category - 1);
-        return select(level.selected - (grid ? kGridColumns * 2 : 8));
+        return select(level.selected - (grid ? across * 2 : 8));
       case Button::r:
         if (stack.empty()) return go_category(category + 1);
-        return select(level.selected + (grid ? kGridColumns * 2 : 8));
+        return select(level.selected + (grid ? across * 2 : 8));
       case Button::zl:
         return select(level.selected - 8);
       case Button::zr:
@@ -4985,7 +5440,7 @@ struct Launcher::Impl {
       if (hit >= 0 && hit < static_cast<int>(columns.size())) go_category(hit);
       return;
     }
-    if (!stack.empty() && x < 440.0f && active().mode != Mode::cover) {
+    if (!stack.empty() && x < 440.0f && !wide_mode(active())) {
       return go_back();
     }
     if (settings.game_video != 2 && film_ready() && x > film_box.x && x < film_box.x + film_box.width &&
@@ -5002,21 +5457,28 @@ struct Launcher::Impl {
       float reach_y = 60.0f;
       if (level.mode == Mode::grid) {
         grid_cell(level, i, cx, cy);
-        reach_x = 125.0f;
-        reach_y = 120.0f;
+        const GridShape shape = grid_shape(level);
+        reach_x = shape.step * 0.5f;
+        reach_y = shape.row * 0.5f;
       } else if (level.mode == Mode::cover) {
         const float d = static_cast<float>(i) - level.position;
         cx = 960.0f + (std::abs(d) < 0.5f ? 0.0f : (d > 0 ? 270.0f : -270.0f) + d * 110.0f);
         cy = 480.0f;
         reach_x = std::abs(d) < 0.5f ? 210.0f : 60.0f;
         reach_y = 240.0f;
+      } else if (level.mode == Mode::shelf) {
+        const ShelfSpot spot = shelf_spot(static_cast<float>(i) - level.position);
+        cx = spot.x;
+        cy = kShelfFloor - spot.size * 0.5f;
+        reach_x = spot.size * 0.5f;
+        reach_y = spot.size * 0.5f;
       } else {
         cy = row_y(static_cast<float>(i) - level.position, stack.empty(), pitch(level));
       }
       const float dx = std::abs(cx - x);
       const float dy = std::abs(cy - y);
       if (dx > reach_x || dy > reach_y) continue;
-      const float d = level.mode == Mode::cover ? dx : dx + dy;
+      const float d = wide_mode(level) ? dx : dx + dy;
       if (d < distance) {
         distance = d;
         best = i;
@@ -5089,7 +5551,7 @@ struct Launcher::Impl {
     }
     for (Level& level : stack) {
       approach(level.position, static_cast<float>(level.selected), dt, 15.0f);
-      approach(level.row, static_cast<float>(level.selected / kGridColumns), dt, 13.0f);
+      approach(level.row, static_cast<float>(level.selected / level.across), dt, 13.0f);
     }
     const bool panel_open = !panels.empty();
     approach(panel_t, panel_open ? 1.0f : 0.0f, dt, 15.0f);
@@ -5116,7 +5578,7 @@ struct Launcher::Impl {
     // A frosted menu shows the blur itself; the rest of the picture stays sharp.
     const bool blurred = dialog_open || player_open || (!choosing && !stack.empty());
     approach(blur_t, blurred ? 1.0f : 0.0f, dt, 8.0f);
-    const bool cover = !stack.empty() && stack.back().mode == Mode::cover;
+    const bool cover = !stack.empty() && wide_mode(stack.back());
     approach(cover_t, cover ? 1.0f : 0.0f, dt, 11.0f);
     notice_time = std::max(0.0f, notice_time - dt);
 
@@ -5143,6 +5605,7 @@ struct Launcher::Impl {
     }
     update_unpacking();
     update_artwork();
+    update_catalogue();
     update_player(dt);
     update_focus(dt);
     const Item* item = focused();
@@ -5810,22 +6273,55 @@ struct Launcher::Impl {
     return kRowY - above + (d + 1.0f) * pitch;
   }
 
-  static float pitch(const Level& level) {
+  // Icons of games in lists can be smaller or larger.
+  float art_scale() const {
+    static constexpr std::array<float, 3> kScales{0.76f, 1.0f, 1.28f};
+    return kScales[static_cast<std::size_t>(settings.icon_size)];
+  }
+  float pitch(const Level& level) const {
+    if (level.compact) return 62.0f;
     for (const Item& item : level.items) {
-      if (item.icon.art) return 98.0f;
+      if (item.icon.art) return std::max(82.0f, 98.0f * art_scale());
     }
     return 82.0f;
   }
+
+  // Left and right walk along one row, the cross steps aside for it.
+  static bool wide_mode(const Level& level) { return level.mode == Mode::cover || level.mode == Mode::shelf; }
 
   // Rows dissolve at the screen edges instead of being cut.
   static float edge(float y) {
     return smooth((y + 20.0f) / 70.0f) * smooth((1085.0f - y) / 130.0f);
   }
 
+  struct GridShape {
+    float left, step, row, size, chosen;
+  };
+  static GridShape grid_shape(const Level& level) {
+    if (level.across == 3) return {800.0f, 356.0f, 344.0f, 292.0f, 318.0f};
+    if (level.across == 8) return {654.0f, 152.0f, 152.0f, 122.0f, 140.0f};
+    if (level.cell_aspect > 1.2f) return {700.0f, 243.0f, 170.0f, 172.0f, 190.0f};
+    return {700.0f, 243.0f, 240.0f, 196.0f, 222.0f};
+  }
   static void grid_cell(const Level& level, int index, float& x, float& y) {
-    x = 700.0f + 243.0f * static_cast<float>(index % kGridColumns);
-    const float row_height = level.cell_aspect > 1.2f ? 170.0f : 240.0f;
-    y = 505.0f + (static_cast<float>(index / kGridColumns) - level.row) * row_height;
+    const GridShape shape = grid_shape(level);
+    x = shape.left + shape.step * static_cast<float>(index % level.across);
+    const float middle = level.across == 3 ? 400.0f : kRowY;  // two large rows above the name
+    y = middle + (static_cast<float>(index / level.across) - level.row) * shape.row;
+  }
+
+  // A row of covers on one floor, the chosen one large at its start.
+  static constexpr float kShelfFloor = 720.0f;
+  struct ShelfSpot {
+    float x, size;
+  };
+  static ShelfSpot shelf_spot(float d) {
+    constexpr float kFirst = 372.0f, kLarge = 400.0f, kSmall = 236.0f, kStep = 264.0f;
+    constexpr float kNext = kFirst + (kLarge + kSmall) * 0.5f + 34.0f;
+    const float near = clamp01(std::abs(d));
+    const float far = std::max(0.0f, std::abs(d) - 1.0f);
+    const float along = (kNext - kFirst) * near + kStep * far;
+    return {kFirst + (d < 0.0f ? -along : along), mix(kLarge, kSmall, near)};
   }
 
   void draw_list(Level& level, float relative, bool root, float shift, float alpha) {
@@ -5855,7 +6351,7 @@ struct Launcher::Impl {
         const float focus = smooth(1.0f - std::abs(d));
         const float y = row_y(d, root, step);
         float shown = edge(y) * alpha;
-        if (front) shown *= 1.0f - 0.86f * smooth(spot_t) * (1.0f - focus);
+        if (front) shown *= 1.0f - (settings.focus_blur == 2 ? 0.86f : 0.30f) * smooth(spot_t) * (1.0f - focus);
         // Root rows pass behind the category icons on their way up.
         if (root && d < 0.0f && d > -1.0f) shown *= 1.0f - 0.9f * smooth(1.0f - std::abs(d + 0.5f) * 2.4f);
         const float ghost = mix(0.22f, 0.85f, focus);
@@ -5864,15 +6360,17 @@ struct Launcher::Impl {
         const float icon_light = mix(mix(0.66f, 1.0f, focus), 1.0f, back);
         float size = 0.0f;
         if (item.icon.art) {
-          size = mix(82.0f, mix(176.0f, 216.0f, panel_t), focus);
+          const float scale = item.title_id != 0 ? art_scale() : 1.0f;
+          size = mix(82.0f * scale, mix(std::min(176.0f * scale, 216.0f), 216.0f, panel_t), focus);
         } else if (small && !item.icon.badge) {
           size = mix(44.0f, 72.0f, focus);
         } else {
           size = mix(84.0f, 132.0f, focus);
+
         }
         size *= mix(1.0f, mix(0.72f, item.icon.art ? 0.62f : 1.0f, focus), back);
         const float x = spine + 140.0f * back * (1.0f - focus);
-        draw_icon(item.icon, x, y, size, icon_alpha, icon_light * mix(1.0f - 0.3f * panel_t, 1.0f, focus));
+        if (!level.compact) draw_icon(item.icon, x, y, size, icon_alpha, icon_light * mix(1.0f - 0.3f * panel_t, 1.0f, focus));
 
         const float label = shown * text_live * mix(0.74f, 1.0f, focus) * dim;
         if (label <= 0.004f) continue;
@@ -5932,9 +6430,10 @@ struct Launcher::Impl {
     const float shift = relative > 0.0f ? 170.0f * relative : 250.0f * relative;
     const float dim = 1.0f - 0.5f * panel_t;
     const bool wide = level.cell_aspect > 1.2f;
-    const int first = std::max(0, (static_cast<int>(level.row) - 3) * kGridColumns);
+    const GridShape shape = grid_shape(level);
+    const int first = std::max(0, (static_cast<int>(level.row) - 4) * level.across);
     const int last = std::min(static_cast<int>(level.items.size()) - 1,
-                              (static_cast<int>(level.row) + 4) * kGridColumns);
+                              (static_cast<int>(level.row) + 6) * level.across);
     for (int pass = 0; pass < 2; ++pass) {
       for (int i = first; i <= last; ++i) {
         const bool selected = i == level.selected;
@@ -5942,10 +6441,10 @@ struct Launcher::Impl {
         float x = 0.0f;
         float y = 0.0f;
         grid_cell(level, i, x, y);
-        const float shown = live * smooth((y - 170.0f) / 90.0f) * smooth((1000.0f - y) / 110.0f);
+        const float shown = live * smooth((y - 170.0f) / 90.0f) * smooth(((level.across == 8 ? 950.0f : 1000.0f) - y) / 110.0f);
         if (shown <= 0.004f) continue;
         Item& item = level.items[static_cast<std::size_t>(i)];
-        const float size = wide ? (selected ? 190.0f : 172.0f) : (selected ? 222.0f : 196.0f);
+        const float size = selected ? shape.chosen : shape.size;
         if (selected) {
           const float w = (wide ? size * 1.25f : size) + 12.0f;
           const float h = w / level.cell_aspect + (wide ? 6.0f : 0.0f);
@@ -5960,8 +6459,9 @@ struct Launcher::Impl {
         draw_icon(item.icon, x + shift, y, size, shown, selected ? 1.0f : 0.82f * dim);
         if (selected && !wide) draw_film(x + shift, y, size, size, 7.0f, shown * film_of(item, false));
         if (item.star) {
-          draw_glyph(icon_path("xmb/star"), x + shift + size * 0.5f - 20.0f, y - size * 0.5f + 20.0f,
-                     40.0f, shown);
+          const float star = std::min(40.0f, size * 0.24f);
+          draw_glyph(icon_path("xmb/star"), x + shift + (size - star) * 0.5f, y - (size - star) * 0.5f,
+                     star, shown);
         }
       }
     }
@@ -6052,10 +6552,46 @@ struct Launcher::Impl {
     draw_text(kSub, fit(kSub, item.sub, 1300.0f), 960.0f, 946.0f, live * dim * 0.85f, Align::center);
   }
 
+  void draw_shelf(Level& level, float relative, float alpha) {
+    const float live = clamp01(1.0f - std::abs(relative)) * alpha;
+    if (live <= 0.004f || level.items.empty()) return;
+    const float shift = 120.0f * relative;
+    const float dim = 1.0f - 0.45f * panel_t;
+    const int first = std::max(0, static_cast<int>(level.position) - 2);
+    const int last = std::min(static_cast<int>(level.items.size()) - 1, static_cast<int>(level.position) + 7);
+    for (int i = first; i <= last; ++i) {
+      const ShelfSpot spot = shelf_spot(static_cast<float>(i) - level.position);
+      const bool selected = i == level.selected;
+      const float x = spot.x + shift;
+      const float y = kShelfFloor - spot.size * 0.5f;
+      const float shown = live * smooth((x + 60.0f) / 160.0f);
+      if (shown <= 0.004f || x - spot.size * 0.5f > 1920.0f) continue;
+      const Item& item = level.items[static_cast<std::size_t>(i)];
+      draw_icon(item.icon, x, y, spot.size, shown, selected ? 1.0f : 0.80f * dim);
+      if (selected) {
+        const float near = 1.0f - clamp01(std::abs(static_cast<float>(i) - level.position) * 4.0f);
+        draw_film(x, y, spot.size, spot.size, 8.0f, shown * near * film_of(item, false));
+        hairline(x - spot.size * 0.5f, x + spot.size * 0.5f, kShelfFloor + 16.0f, shown * near);
+      }
+      if (item.star) {
+        draw_glyph(icon_path("xmb/star"), x + spot.size * 0.5f - 22.0f, y - spot.size * 0.5f + 22.0f, 38.0f, shown);
+      }
+    }
+    // The name stands over the smaller covers, next to the large one.
+    const Item& item = level.items[static_cast<std::size_t>(level.selected)];
+    const float left = 606.0f + shift;
+    const float room = panel_t > 0.5f ? kPanelX - 30.0f - left : 1840.0f - left;
+    draw_label(kBig, item.title, left, 396.0f, room, live * dim, panel_t < 0.5f ? 1.0f : 0.0f);
+    draw_text(kSub, fit(kSub, item.sub, room), left, 442.0f, live * dim * 0.85f);
+    draw_text(kSub, std::to_string(level.selected + 1) + " / " + std::to_string(level.items.size()), 372.0f + shift,
+              776.0f, live * dim * 0.6f, Align::center);
+  }
+
   void draw_level(std::size_t index, Level& level, float alpha) {
     const float relative = static_cast<float>(index) - depth;
     if (level.mode == Mode::grid) return draw_grid(level, relative, alpha);
     if (level.mode == Mode::cover) return draw_coverflow(level, relative, alpha);
+    if (level.mode == Mode::shelf) return draw_shelf(level, relative, alpha);
     draw_list(level, relative, index == 0, 0.0f, alpha * (1.0f - cover_t));
   }
 
@@ -6121,7 +6657,7 @@ struct Launcher::Impl {
     if (entry != nullptr && big_t > 0.004f) {
       const float iw = static_cast<float>(entry->texture.width());
       const float ih = static_cast<float>(entry->texture.height());
-      const float k = 420.0f / std::max(iw, ih) * mix(0.94f, 1.0f, big_t);
+      const float k = (settings.big_cover == 2 ? 290.0f : 420.0f) / std::max(iw, ih) * mix(0.94f, 1.0f, big_t);
       const float a = room * big_t * (1.0f - film);
       soft_shadow(cx, kMiddleY, iw * k, ih * k, a);
       gfx->draw_rounded_image(entry->texture,
@@ -6633,14 +7169,16 @@ struct Launcher::Impl {
       gfx->draw_target(scene, screen);
       // Art and films chosen for the game are there to be seen: they only darken.
       const float spot = smooth(spot_t) * (1.0f - cinema_t);
-      const float soft = std::max(blur_t, spot * (1.0f - own_t * ui_t));
+      // The gentle way leaves the background alone, the strong one takes it away.
+      const float strong = settings.focus_blur == 2 ? spot : 0.0f;
+      const float soft = std::max(blur_t, strong * (1.0f - own_t * ui_t));
       if (soft > 0.004f && blur_a.valid()) gfx->draw_target(blur_a, screen, blend_mode::alpha, soft);
-      gfx->draw_rect(screen, color{0.0f, 0.0f, 0.0f, std::max(0.14f * blur_t, 0.26f * spot)});
+      gfx->draw_rect(screen, color{0.0f, 0.0f, 0.0f, std::max(0.14f * blur_t, 0.26f * strong)});
     }
     draw_cross(under);
     draw_big_cover(under);
     draw_player();
-    draw_status(bar * (1.0f - panel_t) * (1.0f - 0.8f * smooth(spot_t)));
+    draw_status(bar * (1.0f - panel_t) * (1.0f - (settings.focus_blur == 2 ? 0.8f : 0.0f) * smooth(spot_t)));
     draw_panel();
     draw_hint(under);
     draw_dialog();

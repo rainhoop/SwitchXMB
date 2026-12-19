@@ -66,6 +66,29 @@ press right 3
 settle
 expect network:status
 press down
+# networks nearby: the list fills by itself, A asks and opens the console's window
+settle
+expect network:wifi
+press a
+settle
+expect network/wifi:scan
+shot wifi
+press down 3
+settle
+expect wifi:TP-Link_5G
+press a
+wait 0.6
+expect dialog
+shot wifi_join
+press left
+press a
+wait 0.6
+called internet
+press b
+settle
+press down
+settle
+expect network:setup
 press a
 wait 0.3
 called internet

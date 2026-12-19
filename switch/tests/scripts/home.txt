@@ -3,7 +3,7 @@ press a
 settle
 press left
 settle
-press down 14
+press down 13
 settle
 expect settings:home
 shot home_setting

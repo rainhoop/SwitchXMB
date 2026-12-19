@@ -2,8 +2,8 @@
 // A sheer cloth in three dimensions. Every sheet is a strip: u runs along the
 // screen, v across the cloth. The cross-section is a wavy line that slowly
 // turns around the strip's axis, so the cloth opens, closes and folds over
-// itself. The fragment shader only needs the surface normal: light gathers
-// where the cloth is seen edge-on. The same surface carries the sparks
+// itself. Swells travel along it and gusts come and go. The cloth is seen in
+// perspective: what comes closer is larger. The same surface carries the sparks
 // (u_spark.x = 1), which is why they always ride on it.
 precision highp float;
 precision highp int;
@@ -17,7 +17,8 @@ uniform vec2 u_spark;   // 1 = sparks, size in NDC
 uniform vec3 u_grid;    // columns, rows, sheets
 
 out vec3 v_normal;
-out vec4 v_look;   // v, travelling light, spark alpha, spark softness
+out vec4 v_look;   // v, travelling light, spark alpha, spark softness (cloth: sheet)
+out vec2 v_place;  // u, depth towards the viewer
 out vec2 v_corner;
 
 float centre(float x, float s) {
@@ -26,6 +27,11 @@ float centre(float x, float s) {
          u_shape.z * (0.58 * sin(x * 1.45 * f - t * 0.21 + s * 2.1) +
                       0.27 * sin(x * 2.7 * f + t * 0.16 + s * 4.3) +
                       0.15 * sin(x * 4.3 * f - t * 0.27 + s * 1.2));
+}
+
+// Wind: calm and lively stretches that run along the cloth.
+float gust(float u, float s) {
+  return 0.62 + 0.38 * sin(u * 1.1 - u_time * 0.37 + s * 1.9) * sin(u * 0.43 + u_time * 0.11 + s);
 }
 
 // Screen x, screen y (both in half screen heights) and depth.
@@ -44,14 +50,23 @@ vec3 cloth(float u, float v, float s) {
   float a = u_shape.w * open * v;
   float b = u_shape.w * u_motion.y * (sin(ripple + u * 2.1 + t * 0.26 + s * 1.7) +
                                       0.38 * sin(ripple * 1.9 - u * 3.3 - t * 0.19 + s * 3.1));
+  // Creases run slantwise over the cloth, strongest where the wind is.
+  float wind = gust(u, s);
+  b += u_shape.w * 0.115 * wind * (1.0 - 0.7 * u_form.z) *
+       (sin(u * 7.3 - t * 0.83 + v * 2.6 + s * 2.0) + 0.55 * sin(u * 12.1 - t * 1.21 - v * 3.9 + s));
   float c = cos(turn), d = sin(turn);
-  return vec3(u * u_aspect, centre(u, s) + a * c - b * d, a * d + b * c);
+  float swell = 0.13 * wind * sin(u * 2.6 - t * 0.52 + s * 1.4);  // towards the viewer and back
+  return vec3(u * u_aspect, centre(u, s) + a * c - b * d + swell * 0.35, a * d + b * c + swell);
 }
 
 float hash(float n) { return fract(sin(n) * 43758.5453); }
 
+// The eye stands 2.6 half screens away from the cloth.
+vec2 seen(vec3 p) { return p.xy * (2.6 / max(2.6 - p.z, 1.2)); }
+
 void main() {
   v_corner = vec2(0.0);
+  v_place = vec2(0.0);
   if (u_spark.x > 0.5) {
     float id = float(gl_InstanceID);
     vec2 c = vec2(gl_VertexID == 1 || gl_VertexID == 3 || gl_VertexID == 5 ? 1.0 : -1.0,
@@ -62,6 +77,7 @@ void main() {
     float life = fract(r0 + u_time * (0.006 + 0.012 * r1));
     float u = crowd ? -1.04 + 0.62 * life * life : life * 2.3 - 1.15;
     vec3 p = cloth(u, (r1 * 2.0 - 1.0) * 1.05, floor(r2 * u_grid.z));
+    p.xy = seen(p);
     float stray = r2 * r2 * r2 - 0.12;
     p.y += (crowd ? 0.10 : 0.34) * stray + 0.02 * sin(u_time * (0.3 + r0) + id);
     float near = crowd ? 1.0 - life : 0.25;
@@ -76,13 +92,15 @@ void main() {
     return;
   }
   int columns = int(u_grid.x);
-  float u = float(gl_VertexID % columns) / (u_grid.x - 1.0) * 2.4 - 1.2;
+  float u = float(gl_VertexID % columns) / (u_grid.x - 1.0) * 2.6 - 1.3;
   float v = float(gl_VertexID / columns) / (u_grid.y - 1.0) * 2.0 - 1.0;
   float s = float(gl_InstanceID);
   const float e = 0.004;
   vec3 p = cloth(u, v, s);
   v_normal = cross(cloth(u + e, v, s) - p, cloth(u, v + e, s) - p) / (e * e);
-  gl_Position = vec4(p.x / u_aspect, p.y, 0.0, 1.0);
+  vec2 at = seen(p);
+  gl_Position = vec4(at.x / u_aspect, at.y, 0.0, 1.0);
+  v_place = vec2(u, p.z);
   float light = 0.5 + 0.5 * sin(u * 2.4 - u_time * 0.31 + s * 2.2 + v * 0.8);
   if (u_form.y > 0.5) light = u;  // the curtain draws its rays along u
   v_look = vec4(v, light, 0.0, s);

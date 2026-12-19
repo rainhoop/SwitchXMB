@@ -6,7 +6,7 @@ settle
 press a
 settle
 expect settings/theme:themes
-press down 3
+press down 4
 press a
 wait 0.4
 expect panel=Лента
@@ -69,6 +69,8 @@ press a
 wait 0.3
 press b
 settle
+press b
+settle
 press down
 press a
 settle
@@ -113,7 +115,7 @@ settle
 shot english
 press b
 settle
-press down 5
+press down 4
 settle
 expect settings:system
 press a

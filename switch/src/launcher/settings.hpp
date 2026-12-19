@@ -39,15 +39,19 @@ struct Settings {
   int music_in_games = 1;  // goes on in a game, in place of the HOME menu only
   // Games
   int sort = 0;            // 0 recent, 1 name, 2 play time, 3 publisher
-  int game_view = 1;       // "All games": 0 list, 1 grid, 2 cover flow
+  int game_view = 1;       // "All games": 0 list, 1 grid, 2 cover flow, 3 small grid, 4 large grid, 5 shelf, 6 names
+  int folder_view = 0;     // 0 as above, else the same numbers + 1
+  int icon_size = 1;       // of games in lists: 0 small, 1 normal, 2 large
+  int game_line = 1;       // under a game: 0 nothing, 1 publisher and time, 2 publisher, 3 time
   int game_art = 1;
   int game_video = 1;      // 0 off, 1 on the right, 2 behind the menu
-  int focus_blur = 1;      // everything around the focused game loses focus
+  int focus_blur = 1;      // 0 off, 1 the other rows step back a little, 2 they fade and the background blurs
   int video_sound = 2;     // 0..3
-  int big_cover = 1;       // large cover of the focused game on the right
+  int big_cover = 1;       // cover of the focused game on the right: 0 off, 1 large, 2 small
   int auto_art = 1;        // 0 never, 1 SteamGridDB, 2 all sources
   // In place of the HOME menu
   int homebrew_memory = 1; // 1 the memory of a game, 0 of a system window
+  int home_curtain = 1;    // the service fills the wait for the menu
   int lock_screen = 1;     // after sleep: 0 off, 1 over the menu, 2 over games too
   std::string homebrew_title;  // the game homebrew runs in place of, "" = choose
   // Optional columns

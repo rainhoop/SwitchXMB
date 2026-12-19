@@ -42,7 +42,7 @@ settle
 shot grid_pinned
 press b
 settle
-# cover flow through the options of "All games"
+# the other views through the options of "All games"
 press x
 wait 0.4
 press a
@@ -55,6 +55,64 @@ settle
 press right 4
 settle
 shot cover
+press b
+settle
+press x
+wait 0.4
+press a
+wait 0.4
+press down
+press a
+settle
+press a
+settle
+press right 3
+press down
+settle
+shot grid_small
+press b
+settle
+press x
+wait 0.4
+press a
+wait 0.4
+press down
+press a
+settle
+press a
+settle
+press right
+press down
+settle
+shot grid_large
+press b
+settle
+press x
+wait 0.4
+press a
+wait 0.4
+press down
+press a
+settle
+press a
+settle
+press right 2
+settle
+shot shelf
+press b
+settle
+press x
+wait 0.4
+press a
+wait 0.4
+press down
+press a
+settle
+press a
+settle
+press down 4
+settle
+shot names
 press b
 settle
 press down 2

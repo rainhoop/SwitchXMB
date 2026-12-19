@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -41,9 +42,14 @@ struct Size {
 // when the loader of the HOME menu says when that was.
 u64 g_started = 0;
 
+// The same in one line for the log of the service.
+char g_times[400] = "opening, ms:";
+
 void stage(const char* what) {
-  log_line("[start] %4llu ms: %s",
-           static_cast<unsigned long long>(armTicksToNs(armGetSystemTick() - g_started) / 1'000'000), what);
+  const auto ms = static_cast<unsigned long long>(armTicksToNs(armGetSystemTick() - g_started) / 1'000'000);
+  log_line("[start] %4llu ms: %s", ms, what);
+  const std::size_t used = std::strlen(g_times);
+  std::snprintf(g_times + used, sizeof(g_times) - used, " %s %llu,", what, ms);
 }
 
 Size output_size() {
@@ -233,8 +239,8 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     SDL_GL_SwapWindow(window);
     if (++drawn == 1) stage("first picture of the menu");
     if (drawn == 20) {
-      home.ready();
       stage("20 pictures");
+      home.ready(g_times);
     }
 
     if (elapsed > 0.5) continue;
@@ -383,10 +389,13 @@ int start(const char* self, bool home) {
              reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
              reinterpret_cast<const char*>(glGetString(GL_VERSION)));
     // First picture at once: black beats the last frame of hbmenu.
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    SDL_GL_SwapWindow(window);
-    stage("OpenGL, black picture");
+    // As the HOME menu: the service has something better on the screen already.
+    if (!home) {
+      glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      SDL_GL_SwapWindow(window);
+    }
+    stage("OpenGL");
 
     xmb::render::renderer renderer;
     const bool drawable = renderer.initialize();

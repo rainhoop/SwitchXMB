@@ -1,0 +1,80 @@
+# Themes from themezer.net inside the launcher: list, search, download, removal.
+press a
+settle
+press left
+settle
+press a
+settle
+press down
+settle
+expect settings/theme:catalogue
+press a
+wait 1
+called themes  0 0 1
+expect settings/theme/catalogue:find
+press down
+settle
+expect tz:A104
+shot catalogue
+# the next page comes before the list ends
+press down 3
+wait 1
+called 0 0 2
+# order and filter
+press x
+wait 0.5
+shot catalogue_options
+press down 3
+press a
+wait 1
+called themes  2 0 1
+# a name nobody has
+press x
+wait 0.4
+type nothing
+press a
+wait 1
+called themes nothing 2 0 1
+shot catalogue_nothing
+press x
+wait 0.4
+expect panel=Найти
+press down
+press a
+wait 1
+press right
+settle
+expect tz:A100
+# a download can be stopped
+press a
+press x
+wait 0.3
+expect panel=Остановить
+press a
+wait 0.6
+called stop download
+# and finished: unpacked, applied, marked
+press a
+wait 0.2
+shot catalogue_download
+wait 4
+settle
+shot catalogue_applied
+press b
+settle
+press b
+settle
+press a
+settle
+press a
+settle
+expect themes/themezer-A100
+press x
+wait 0.5
+press a
+wait 0.6
+expect dialog
+press left
+press a
+wait 1
+refute themezer-A100

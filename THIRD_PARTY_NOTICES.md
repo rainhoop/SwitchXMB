@@ -27,6 +27,13 @@ are derived from the sources below; each keeps its own license.
   (https://github.com/SKY1XS/slaunch-xmb-remastered), GPL-3.0. So does the idea of
   running homebrew in the place of an installed game to give it full memory.
 
+## Interfaces described by others
+
+- The layout of a Wi-Fi scan row (nifm command 47) in `platform_switch.cpp` was
+  learned from the sources of the Eden emulator, GPL-3.0. No code was taken.
+- The theme catalogue uses the public API of themezer.net. Themes belong to their
+  authors; none is part of this repository.
+
 ## Linked libraries
 
 - FFmpeg 7.1 (devkitPro `switch-ffmpeg`, built with `--enable-gpl`): GPL.

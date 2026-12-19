@@ -479,9 +479,9 @@ struct renderer::impl {
     glUniform2f(at(p, "u_spark"), 0.0f, 0.0f);
     glBindVertexArray(silk_vao);
     glEnable(GL_BLEND);
-    // "Screen" blending: light fills what is left up to white, so crossing
-    // folds keep their shape on bright backgrounds.
-    glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE, GL_ONE, GL_ONE);
+    // Premultiplied: the cloth adds its light and takes some of what is behind
+    // it, so shaded sides are darker and crossing folds keep their shape.
+    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
     glDrawElementsInstanced(GL_TRIANGLES, silk_index_count, GL_UNSIGNED_SHORT, nullptr, look.sheets);
     ++draw_calls;
     if (params.sparks > 0.0f) {
@@ -768,9 +768,14 @@ bool renderer::initialize() {
   if (impl_->ready) {
     return true;
   }
+  const auto began = std::chrono::steady_clock::now();
+  const auto passed = [began] {
+    return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count());
+  };
   if (!impl_->initialize_programs()) {
     return false;
   }
+  log_line("[gfx] start: %d ms, shaders", passed());
   if (!impl_->initialize_buffers()) {
     return false;
   }

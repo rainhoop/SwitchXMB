@@ -144,6 +144,7 @@ void TextRenderer::shutdown() {
     font.label = nullptr;
   }
   font_count_ = 0;
+  next_shared_ = 0;
 
   if (library_ != nullptr) {
     FT_Done_FreeType(library_);
@@ -244,13 +245,15 @@ bool TextRenderer::init_shared_fonts() {
            path, static_cast<long>(face->num_glyphs), face->units_per_EM);
   return true;
 #else
-  const Result init_result = plInitialize(PlServiceType_User);
-  log_line("[gfx] text: plInitialize(PlServiceType_User): 0x%08x",
-           init_result);
-  if (R_FAILED(init_result)) {
-    return false;
+  if (!pl_initialized_) {
+    const Result init_result = plInitialize(PlServiceType_User);
+    log_line("[gfx] text: plInitialize(PlServiceType_User): 0x%08x",
+             init_result);
+    if (R_FAILED(init_result)) {
+      return false;
+    }
+    pl_initialized_ = true;
   }
-  pl_initialized_ = true;
 
   const PlSharedFontType types[] = {
       PlSharedFontType_Standard,
@@ -265,7 +268,12 @@ bool TextRenderer::init_shared_fonts() {
       "shared KO",
   };
 
-  for (int index = 0; index < 4 && font_count_ < kMaxFonts; ++index) {
+  // The standard one now. Chinese and Korean take a while and are fetched when
+  // a text needs them, see load_rare_fonts().
+  const int from = next_shared_;
+  const int to = from == 0 ? 1 : 4;
+  next_shared_ = to;
+  for (int index = from; index < to && font_count_ < kMaxFonts; ++index) {
     PlFontData data{};
     const Result result = plGetSharedFontByType(&data, types[index]);
     if (R_FAILED(result) || data.address == nullptr || data.size == 0) {
@@ -335,6 +343,27 @@ int TextRenderer::add_style(int pixel_size, bool all_shared) {
   return add_style_internal(pixel_size, all_shared);
 }
 
+bool TextRenderer::add_font_to_style(Style& style, int index) {
+  if (style.font_count >= kMaxFonts) return false;
+  FT_Face face = fonts_[index].face;
+  if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(style.pixel_size)) != 0) {
+    log_line("[gfx] text: FT_Set_Pixel_Sizes(%s, %d) failed",
+             fonts_[index].label, style.pixel_size);
+    return false;
+  }
+  hb_font_t* hb_font = hb_ft_font_create_referenced(face);
+  if (hb_font == nullptr) {
+    log_line("[gfx] text: hb_ft_font_create_referenced(%s) failed",
+             fonts_[index].label);
+    return false;
+  }
+  hb_font_set_scale(hb_font, style.pixel_size * 64, style.pixel_size * 64);
+  style.font_indices[style.font_count] = index;
+  style.hb[style.font_count] = hb_font;
+  ++style.font_count;
+  return true;
+}
+
 int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
   if (pixel_size <= 0 || style_count_ >= kMaxStyles) {
     log_line("[gfx] text: cannot add style size=%d (styles=%d)",
@@ -344,29 +373,11 @@ int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
 
   Style& style = styles_[style_count_];
   style.pixel_size = pixel_size;
+  style.rare = all_shared;
 
   const int last_font =
       all_shared ? font_count_ : std::min(font_count_, 2);
-  for (int index = 0; index < last_font; ++index) {
-    FT_Face face = fonts_[index].face;
-    if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
-      log_line("[gfx] text: FT_Set_Pixel_Sizes(%s, %d) failed",
-               fonts_[index].label, pixel_size);
-      continue;
-    }
-
-    hb_font_t* hb_font = hb_ft_font_create_referenced(face);
-    if (hb_font == nullptr) {
-      log_line("[gfx] text: hb_ft_font_create_referenced(%s) failed",
-               fonts_[index].label);
-      continue;
-    }
-    hb_font_set_scale(hb_font, pixel_size * 64, pixel_size * 64);
-
-    style.font_indices[style.font_count] = index;
-    style.hb[style.font_count] = hb_font;
-    ++style.font_count;
-  }
+  for (int index = 0; index < last_font; ++index) (void)add_font_to_style(style, index);
 
   if (style.font_count == 0) {
     log_line("[gfx] text: style size=%d has no usable font", pixel_size);
@@ -391,12 +402,33 @@ int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
   return style_count_++;
 }
 
-int TextRenderer::select_font(const Style& style, uint32_t codepoint) const {
+bool TextRenderer::load_rare_fonts() {
+#ifdef XMB_HEADLESS
+  return false;
+#else
+  if (!pl_initialized_ || next_shared_ >= 4) return false;
+  const int before = font_count_;
+  init_shared_fonts();
+  for (int style = 0; style < style_count_; ++style) {
+    if (!styles_[style].rare) continue;
+    for (int index = before; index < font_count_; ++index) (void)add_font_to_style(styles_[style], index);
+  }
+  return font_count_ > before;
+#endif
+}
+
+int TextRenderer::select_font(Style& style, uint32_t codepoint) {
   for (int slot = 0; slot < style.font_count; ++slot) {
     const FT_Face face = fonts_[style.font_indices[slot]].face;
     if (FT_Get_Char_Index(face, codepoint) != 0) {
       return slot;
     }
+  }
+  if (style.rare && codepoint >= 0x1100 && load_rare_fonts()) {
+    for (int slot = 0; slot < style.font_count; ++slot) {
+      FT_Set_Pixel_Sizes(fonts_[style.font_indices[slot]].face, 0, static_cast<FT_UInt>(style.pixel_size));
+    }
+    return select_font(style, codepoint);
   }
   return 0;
 }

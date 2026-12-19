@@ -165,6 +165,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     if (audio_) Mix_CloseAudio();
     Mix_Quit();
     if (album_) fsdevUnmountDevice("album");
+    if (album_card_) fsdevUnmountDevice("albumsd");
     if (audctl_) audctlExit();
     if (lbl_) lblExit();
     if (setsys_) setsysExit();
@@ -186,20 +187,20 @@ class SwitchPlatform final : public Platform, public HomeShell {
     svcSetThreadCoreMask(CUR_THREAD_HANDLE, __builtin_ctz(others), others);
   }
 
-  // The album of the SD card is an ordinary folder. The one in the console's
-  // memory is mounted as "album:".
+  // Asked from the system rather than read from sdmc:/Nintendo/Album: with the
+  // system on the card (emuMMC) that folder has another name.
   std::vector<std::string> album_folders() override {
-    std::vector<std::string> out{"sdmc:/Nintendo/Album"};
-    if (!album_) {
+    const auto mount = [](const char* name, FsImageDirectoryId id, bool& mounted) {
+      if (mounted) return;
       FsFileSystem files{};
-      const Result opened = fsOpenImageDirectoryFileSystem(&files, FsImageDirectoryId_Nand);
-      if (R_FAILED(opened)) {
-        log_line("[xmb] album of the console memory: 0x%x", opened);
-      } else {
-        album_ = fsdevMountDevice("album", files) >= 0;  // closes `files` itself
-        if (!album_) log_line("[xmb] album of the console memory: cannot mount");
-      }
-    }
+      const Result opened = fsOpenImageDirectoryFileSystem(&files, id);
+      if (R_SUCCEEDED(opened)) mounted = fsdevMountDevice(name, files) >= 0;  // closes `files` itself
+      log_line("[xmb] %s: 0x%x%s", name, opened, mounted ? "" : ", not there");
+    };
+    mount("albumsd", FsImageDirectoryId_Sd, album_card_);
+    mount("album", FsImageDirectoryId_Nand, album_);
+    std::vector<std::string> out;
+    out.push_back(album_card_ ? "albumsd:" : "sdmc:/Nintendo/Album");
     if (album_) out.push_back("album:");
     return out;
   }
@@ -334,9 +335,9 @@ class SwitchPlatform final : public Platform, public HomeShell {
   void resume_title() override { (void)ask(home::Command::resume); }
   void close_title() override { (void)ask(home::Command::close_title); }
 
-  void home_options(bool lock_in_games) override {
-    lock_in_games_ = lock_in_games;
-    if (shown_) ready();
+  void home_options(const HomeOptions& options) override {
+    options_ = options;
+    if (shown_) ready("");
   }
   void take_music_back() override { (void)ask(home::Command::music_back); }
 
@@ -387,12 +388,15 @@ class SwitchPlatform final : public Platform, public HomeShell {
       sleeping_since_ = status.sleeping != 0 ? armGetSystemTick() : 0;
     }
   }
-  void ready() override {
+  void ready(const char* times) override {
     if (!home_.active) return;
     shown_ = true;
     home::Request request;
     request.command = home::Command::ready;
-    request.title = lock_in_games_ ? home::kLockInGames : 0;
+    request.title = (options_.lock_in_games ? home::kLockInGames : 0) | (options_.curtain ? home::kCurtain : 0) |
+                    static_cast<std::uint64_t>(options_.top) << home::kTopShift |
+                    static_cast<std::uint64_t>(options_.bottom) << home::kBottomShift;
+    std::snprintf(request.text, sizeof(request.text), "%s", times);
     (void)send(request);
   }
   bool leaving() const override { return leaving_; }
@@ -465,7 +469,6 @@ class SwitchPlatform final : public Platform, public HomeShell {
         case SystemAction::reboot: return ask(home::Command::reboot);
         case SystemAction::sleep: return ask(home::Command::sleep);
         case SystemAction::album: return ask(home::Command::album);
-        case SystemAction::internet: return ask(home::Command::internet);
         case SystemAction::mii: return ask(home::Command::mii);
         case SystemAction::browser: return ask(home::Command::browser, argument);
         default: break;  // these windows open on top of the menu
@@ -495,10 +498,33 @@ class SwitchPlatform final : public Platform, public HomeShell {
         return report("edit nickname", pselShowUserNicknameEditor(uid_value(argument)));
       case SystemAction::browser:
         return browse(argument);
-      case SystemAction::home_menu:
-        return home_menu();
-      case SystemAction::internet:
-        return internet();
+      case SystemAction::internet: {
+        // The console's own list of networks, the one its settings open.
+        const std::string why = window("network settings", [] {
+          const u32 as_settings = 1;
+          LibAppletArgs arguments;
+          libappletArgsCreate(&arguments, 1);
+          return libappletLaunch(AppletId_LibraryAppletNetConnect, &arguments, &as_settings, sizeof(as_settings),
+                                 nullptr, 0, nullptr);
+        });
+        if (why.empty()) return {};
+        return home_.active ? ask(home::Command::internet) : internet();
+      }
+      case SystemAction::change_pin:
+        return window("parental controls: PIN", [] { return pctlauthChangePasscode(); });
+      case SystemAction::amiibo_owner:
+      case SystemAction::amiibo_erase:
+      case SystemAction::amiibo_restore: {
+        const NfpLaAmiiboSettingsStartParam start{};
+        NfcDeviceHandle reader{};
+        return window("amiibo", [&] {
+          if (action == SystemAction::amiibo_owner) {
+            return nfpLaStartNicknameAndOwnerSettings(&start, nullptr, nullptr, nullptr, &reader, nullptr, nullptr);
+          }
+          return action == SystemAction::amiibo_erase ? nfpLaStartGameDataEraser(&start, nullptr, nullptr, &reader)
+                                                      : nfpLaStartRestorer(&start, nullptr, nullptr, &reader);
+        });
+      }
       case SystemAction::mii:
         return report("mii", miiLaShowMiiEdit(MiiSpecialKeyCode_Normal));
       case SystemAction::remap_buttons: {
@@ -568,6 +594,16 @@ class SwitchPlatform final : public Platform, public HomeShell {
       if (R_SUCCEEDED(setsysGetDeviceNickname(&nickname))) {
         out.nickname = one_line(fixed_string(nickname.nickname));
       }
+      SetSysProductModel model{};
+      if (R_SUCCEEDED(setsysGetProductModel(&model))) {
+        out.model = model == SetSysProductModel_Aula   ? "Switch OLED"
+                    : model == SetSysProductModel_Hoag ? "Switch Lite"
+                    : model == SetSysProductModel_Iowa ? "Switch v2"
+                    : model == SetSysProductModel_Nx   ? "Switch v1"
+                                                       : "";
+      }
+      SetSysSerialNumber serial{};
+      if (R_SUCCEEDED(setsysGetSerialNumber(&serial))) out.serial = one_line(fixed_string(serial.number));
     }
     u32 address = 0;
     if (nifm_ && R_SUCCEEDED(nifmGetCurrentIpAddress(&address)) && address != 0) {
@@ -677,6 +713,18 @@ class SwitchPlatform final : public Platform, public HomeShell {
         return yes_no(setsysGetConsoleInformationUploadFlag(&flag));
       case SystemOption::lock_screen: return yes_no(setsysGetLockScreenFlag(&flag));
       case SystemOption::usb3: return yes_no(setsysGetUsb30EnableFlag(&flag));
+      case SystemOption::battery_percent: return yes_no(setsysGetBatteryPercentageFlag(&flag));
+      case SystemOption::zoom: return yes_no(setsysGetZoomFlag(&flag));
+      case SystemOption::keyboard_layout: {
+        SetKeyboardLayout layout{};
+        return R_SUCCEEDED(setsysGetKeyboardLayout(&layout)) ? static_cast<int>(layout) : -1;
+      }
+      case SystemOption::parental_pin: {
+        if (R_FAILED(pctlInitialize())) return -1;
+        const Result result = pctlIsRestrictionEnabled(&flag);
+        pctlExit();
+        return yes_no(result);
+      }
       case SystemOption::sleep_handheld:
       case SystemOption::sleep_docked: {
         SetSysSleepSettings sleep{};
@@ -753,6 +801,11 @@ class SwitchPlatform final : public Platform, public HomeShell {
         return report("error reports", setsysSetConsoleInformationUploadFlag(on));
       case SystemOption::lock_screen: return report("lock screen", setsysSetLockScreenFlag(on));
       case SystemOption::usb3: return report("usb 3.0", setsysSetUsb30EnableFlag(on));
+      case SystemOption::battery_percent: return report("battery percentage", setsysSetBatteryPercentageFlag(on));
+      case SystemOption::zoom: return report("zoom", setsysSetZoomFlag(on));
+      case SystemOption::keyboard_layout:
+        return report("keyboard layout", setsysSetKeyboardLayout(static_cast<SetKeyboardLayout>(value)));
+      case SystemOption::parental_pin: return "ENOTSUP";  // only its own window changes it
       case SystemOption::sleep_handheld:
       case SystemOption::sleep_docked: {
         SetSysSleepSettings sleep{};
@@ -834,6 +887,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   std::vector<SystemEntry> system_list(SystemList list) override {
     switch (list) {
       case SystemList::networks: return networks();
+      case SystemList::nearby: return nearby();
       case SystemList::headphones: return headphones();
       case SystemList::pads: return pads();
       case SystemList::software: return software();
@@ -994,6 +1048,11 @@ class SwitchPlatform final : public Platform, public HomeShell {
     start_art();
     art_.search(kind, name);
   }
+  void theme_search(const ThemeQuery& query) override {
+    start_art();
+    art_.search_themes(query);
+  }
+  void art_stop_download() override { art_.stop_download(); }
   void art_cancel() override { art_.cancel(); }
   bool art_results(std::vector<ArtItem>& out) override { return art_.results(out); }
   void art_fetch(const ArtItem& item, const std::string& stem) override {
@@ -1212,23 +1271,6 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return report("spsmShutdown", fallback);
   }
 
-  // Presses HOME for the user. The system may accept the request and still do
-  // nothing, so success is measured: while the HOME menu is shown this app is
-  // suspended and the short sleep takes much longer.
-  static std::string home_menu() {
-    if (appletGetAppletType() == AppletType_LibraryApplet) {
-      return report("home menu", libappletRequestHomeMenu());
-    }
-    const u64 asked = armGetSystemTick();
-    const Result result =
-        appletPerformSystemButtonPressingIfInFocus(AppletSystemButtonType_HomeButtonShortPressing);
-    svcSleepThread(700'000'000);
-    const bool left = armTicksToNs(armGetSystemTick() - asked) > 1'000'000'000ULL;
-    log_line("[xmb] home menu -> 0x%08x, %s", result, left ? "shown" : "not shown");
-    if (left) return {};
-    return R_FAILED(result) ? error_code(result) : std::string("HOME");
-  }
-
   // Closing one of these windows without doing anything is reported as an error.
   template <typename Show>
   static std::string window(const char* what, Show show) {
@@ -1342,6 +1384,84 @@ class SwitchPlatform final : public Platform, public HomeShell {
       entry.active = !now.empty() && entry.name == now;
       if (!entry.name.empty()) out.push_back(std::move(entry));
     }
+    return out;
+  }
+
+  // CreateScanRequest (2) and GetScanData (47, since firmware 19) of nifm's
+  // IGeneralService. switchbrew.org names the calls, the layout of a row is
+  // described in the sources of the Eden emulator, see THIRD_PARTY_NOTICES.md.
+  std::vector<SystemEntry> nearby() const {
+    std::vector<SystemEntry> out;
+    if (!nifm_) return out;
+    if (hosversionBefore(19, 0, 0)) {  // rows of another shape that nobody has described
+      log_line("[xmb] Wi-Fi scan: not on this firmware");
+      return out;
+    }
+    struct Row {
+      u8 ssid_len;
+      char ssid[0x20];
+      u8 unknown[11];
+      u8 strength;
+      u8 unknown2[3];
+      u8 visible;
+      u8 security;  // 1 open, 2 password
+      u8 unknown3;
+      u8 available;
+    };
+    static_assert(sizeof(Row) == 52);
+    Service* general = nifmGetServiceSession_GeneralService();
+    Service scan{};
+    serviceAssumeDomain(general);
+    Result result = serviceDispatch(general, 2, .out_num_objects = 1, .out_objects = &scan);
+    if (R_FAILED(result)) {
+      log_line("[xmb] Wi-Fi scan: no request, 0x%08x", result);
+      return out;
+    }
+    serviceAssumeDomain(&scan);
+    result = serviceDispatch(&scan, 0);
+    u8 busy = 1;
+    for (int wait = 0; R_SUCCEEDED(result) && busy != 0 && wait < 80; ++wait) {
+      svcSleepThread(100'000'000);
+      result = serviceDispatchOut(&scan, 1, busy);
+    }
+    Result outcome = 0;
+    if (R_SUCCEEDED(result)) outcome = serviceDispatch(&scan, 2);
+    serviceClose(&scan);
+    std::vector<Row> rows(64);
+    s32 count = 0;
+    if (R_SUCCEEDED(result)) {
+      serviceAssumeDomain(general);
+      result = serviceDispatchOut(general, 47, count,
+                                  .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
+                                  .buffers = {{rows.data(), rows.size() * sizeof(Row)}});
+    }
+    log_line("[xmb] Wi-Fi scan: %d networks, scan 0x%08x, list 0x%08x", count, outcome, result);
+    if (R_FAILED(result)) return out;
+    const std::string now = network_name();
+    const std::vector<SystemEntry> saved = networks();
+    for (s32 i = 0; i < std::min<s32>(count, static_cast<s32>(rows.size())); ++i) {
+      const Row& row = rows[static_cast<std::size_t>(i)];
+      const std::string name = one_line(std::string(row.ssid, std::min<std::size_t>(row.ssid_len, sizeof(row.ssid))));
+      if (name.empty() || name.find('\0') != std::string::npos) continue;
+      const int signal = std::min<int>(row.strength, 3);
+      const auto same = std::find_if(out.begin(), out.end(), [&](const SystemEntry& one) { return one.name == name; });
+      if (same != out.end()) {  // the 2.4 and 5 GHz halves of one router
+        same->value = std::max(same->value, signal);
+        continue;
+      }
+      SystemEntry entry;
+      entry.id = std::to_string(out.size());
+      entry.name = name;
+      entry.value = signal;
+      entry.secured = row.security != 1;
+      entry.active = name == now;
+      entry.known = std::any_of(saved.begin(), saved.end(), [&](const SystemEntry& one) { return one.name == name; });
+      out.push_back(std::move(entry));
+    }
+    std::stable_sort(out.begin(), out.end(), [](const SystemEntry& a, const SystemEntry& b) {
+      return std::pair(a.active, a.value) > std::pair(b.active, b.value);
+    });
+    for (std::size_t i = 0; i < out.size(); ++i) out[i].id = std::to_string(i);
     return out;
   }
 
@@ -1563,7 +1683,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool leaving_ = false;
   bool handing_over_ = false;
   bool shown_ = false;
-  bool lock_in_games_ = false;
+  HomeOptions options_;
   u64 sleeping_since_ = 0;
   std::string self_;
   const u32 main_core_;  // where the frame loop runs
@@ -1580,6 +1700,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   int ui_volume_ = 74;
   int music_volume_ = 74;
   bool album_ = false;
+  bool album_card_ = false;
   std::string sound_folder_;
   ArtService art_;
 };

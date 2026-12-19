@@ -11,6 +11,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -26,6 +27,7 @@ namespace {
 constexpr std::size_t kMaxText = 6U << 20;
 constexpr std::size_t kMaxImage = 24U << 20;
 constexpr std::size_t kMaxVideo = 90U << 20;
+constexpr std::size_t kMaxTheme = 96U << 20;
 constexpr int kTrailerSeconds = 75;
 
 struct Json {
@@ -144,6 +146,7 @@ struct ArtService::Impl {
     Work work = Work::search;
     ArtKind kind = ArtKind::background;
     ArtItem item;
+    ThemeQuery themes;
     std::string name;
     std::string stem;
     std::uint64_t id = 0;
@@ -165,6 +168,8 @@ struct ArtService::Impl {
   std::atomic<std::uint64_t> arrived{0};
   std::set<std::uint64_t> tried;
 
+  std::atomic<bool> halt{false};  // the download of a theme was called off
+  bool whole = false;             // one file that shows its own progress, worker thread only
   unsigned working = 0;  // turn of the search being done, worker thread only
   bool is_search = false;
 
@@ -183,20 +188,28 @@ struct ArtService::Impl {
     sink.out->append(data, bytes);
     return bytes;
   }
-  static int progress(void* opaque, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-    return static_cast<Impl*>(opaque)->abandoned() ? 1 : 0;
+  static int progress(void* opaque, curl_off_t total, curl_off_t now, curl_off_t, curl_off_t) {
+    auto& self = *static_cast<Impl*>(opaque);
+    if (self.whole) {
+      if (total > 0) self.percent = static_cast<int>(now * 100 / total);
+      if (self.halt) return 1;
+    }
+    return self.abandoned() ? 1 : 0;
   }
 
-  bool get(const std::string& url, std::string& out, std::size_t limit, const std::string& bearer = {}) {
+  bool get(const std::string& url, std::string& out, std::size_t limit, const std::string& bearer = {},
+           const std::string& json = {}) {
     out.clear();
     CURL* handle = curl_easy_init();
     if (handle == nullptr) return false;
     Sink sink{this, &out, limit};
     curl_slist* headers = nullptr;
-    if (!bearer.empty()) {
-      headers = curl_slist_append(headers, ("Authorization: Bearer " + bearer).c_str());
-      curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers);
+    if (!bearer.empty()) headers = curl_slist_append(headers, ("Authorization: Bearer " + bearer).c_str());
+    if (!json.empty()) {
+      headers = curl_slist_append(headers, "Content-Type: application/json");
+      curl_easy_setopt(handle, CURLOPT_POSTFIELDS, json.c_str());
     }
+    if (headers != nullptr) curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, receive);
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &sink);
@@ -385,7 +398,117 @@ struct ArtService::Impl {
     return out;
   }
 
+  // GraphQL of themezer.net, open to everybody. Pages of pictures and names;
+  // the theme itself is fetched only when somebody asks for it.
+  void do_themes(const Job& job) {
+    const ThemeQuery& query = job.themes;
+    static constexpr const char* kOrders[] = {"Downloads", "Trending", "Created", "Updated"};
+    std::string text = "{ps3{themes(paginationArgs:{limit:" + std::to_string(kThemesPerPage) +
+                       ",page:" + std::to_string(query.page) + "},sort:" +
+                       kOrders[static_cast<std::size_t>(query.order)] + ",order:Desc,isNSFW:false";
+    if (query.dynamic != 0) text += std::string(",isDynamic:") + (query.dynamic == 1 ? "true" : "false");
+    if (!query.text.empty()) {
+      json_t* name = json_string(query.text.c_str());  // its escapes are those of GraphQL
+      char* quoted_name = json_dumps(name, JSON_ENCODE_ANY);
+      if (quoted_name != nullptr) text += std::string(",query:") + quoted_name;
+      std::free(quoted_name);
+      json_decref(name);
+    }
+    text += "){pageInfo{itemCount} nodes{hexId name downloadCount isDynamic customAuthor creator{username} "
+            "downloadUrl preview{thumbUrl}}}}}";
+    std::string body;
+    {
+      json_t* request = json_object();
+      json_object_set_new(request, "query", json_string(text.c_str()));
+      char* whole_request = json_dumps(request, JSON_COMPACT);
+      body = whole_request != nullptr ? whole_request : "";
+      std::free(whole_request);
+      json_decref(request);
+    }
+    std::string answer;
+    if (!get("https://api.themezer.net/graphql", answer, kMaxText, {}, body)) return;
+    const Json json(answer);
+    const json_t* themes = json_object_get(json_object_get(json_object_get(json.root, "data"), "ps3"), "themes");
+    const json_t* nodes = json_object_get(themes, "nodes");
+    const int total = static_cast<int>(json_integer_value(
+        json_object_get(json_object_get(themes, "pageInfo"), "itemCount")));
+    if (nodes == nullptr) log_line("[art] themezer: an answer without themes");
+    for (std::size_t i = 0; i < json_array_size(nodes); ++i) {
+      serve_fetches();  // nobody waits for the rest of the page
+      if (abandoned()) return;
+      const json_t* node = json_array_get(nodes, i);
+      ArtItem item;
+      item.kind = ArtKind::theme;
+      item.id = text_of(node, "hexId");
+      item.label = text_of(node, "name");
+      item.url = text_of(node, "downloadUrl");
+      item.total = total;
+      item.source = text_of(node, "customAuthor");
+      if (item.source.empty()) item.source = text_of(json_object_get(node, "creator"), "username");
+      item.source += "|" + std::to_string(json_integer_value(json_object_get(node, "downloadCount"))) +
+                     (json_is_true(json_object_get(node, "isDynamic")) ? "|1" : "|0");
+      const bool plain_id = !item.id.empty() && std::all_of(item.id.begin(), item.id.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+      });
+      if (!plain_id || !item.url.starts_with("https://api.themezer.net/")) continue;
+      // The site keeps WebP and converts on request.
+      std::string picture = text_of(json_object_get(node, "preview"), "thumbUrl");
+      if (const std::size_t end = picture.find(".webp"); end != std::string::npos) picture.insert(end + 5, "@jpg");
+      if (!picture.empty()) {
+        std::string path = thumb_path(picture);
+        if (!path.ends_with(".jpg")) path += ".jpg";
+        std::string bytes;
+        if (exists(path) || (get(picture, bytes, kMaxImage) && looks_like_image(bytes) && write_whole(path, bytes))) {
+          item.thumb = path;
+        }
+      }
+      const std::lock_guard lock(mutex);
+      if (job.turn == turn) found.push_back(std::move(item));
+    }
+  }
+
+  bool save_theme_file(const std::string& url, const std::string& path) {
+    std::string bytes;
+    whole = true;
+    const bool got = get(url, bytes, kMaxTheme);
+    whole = false;
+    if (!got || halt) return false;
+    if (!bytes.starts_with("P3TF")) {
+      log_line("[art] themezer: not a theme, %d bytes", static_cast<int>(bytes.size()));
+      return false;
+    }
+    return write_whole(path, bytes);
+  }
+
+  void do_fetch(const Job& job) {
+    const bool search = std::exchange(is_search, false);
+    bool ok = false;
+    switch (job.item.kind) {
+      case ArtKind::video: ok = save_trailer(job.item.url, job.stem + ".mp4"); break;
+      case ArtKind::theme: ok = save_theme_file(job.item.url, job.stem + ".p3t"); break;
+      default: ok = !save_picture(job.item.url, job.stem).empty(); break;
+    }
+    is_search = search;
+    state = ok ? 2 : 3;
+  }
+
+  // Downloads that were asked for while a search is going on.
+  void serve_fetches() {
+    while (!stopping) {
+      Job job;
+      {
+        const std::lock_guard lock(mutex);
+        const auto next = std::find_if(jobs.begin(), jobs.end(), [](const Job& one) { return one.work == Work::fetch; });
+        if (next == jobs.end()) return;
+        job = std::move(*next);
+        jobs.erase(next);
+      }
+      do_fetch(job);
+    }
+  }
+
   void do_search(const Job& job) {
+    if (job.kind == ArtKind::theme) return do_themes(job);
     std::set<std::string> seen;
     for (ArtItem& item : collect(job.kind, job.name)) {
       if (abandoned()) return;
@@ -537,10 +660,7 @@ struct ArtService::Impl {
       } else if (job.work == Work::request) {
         do_request(job);
       } else {
-        const bool ok = job.item.kind == ArtKind::video
-                            ? save_trailer(job.item.url, job.stem + ".mp4")
-                            : !save_picture(job.item.url, job.stem).empty();
-        state = ok ? 2 : 3;
+        do_fetch(job);
       }
     }
   }
@@ -603,6 +723,22 @@ void ArtService::search(ArtKind kind, const std::string& name) {
   impl_->push(std::move(job));
 }
 
+void ArtService::search_themes(const ThemeQuery& query) {
+  Impl::Job job;
+  job.work = Impl::Work::search;
+  job.kind = ArtKind::theme;
+  job.themes = query;
+  {
+    const std::lock_guard lock(impl_->mutex);
+    job.turn = ++impl_->turn;
+    impl_->found.clear();
+    impl_->searching = true;
+  }
+  impl_->push(std::move(job));
+}
+
+void ArtService::stop_download() { impl_->halt = true; }
+
 void ArtService::cancel() {
   const std::lock_guard lock(impl_->mutex);
   ++impl_->turn;
@@ -620,6 +756,7 @@ bool ArtService::results(std::vector<ArtItem>& out) {
 void ArtService::fetch(const ArtItem& item, const std::string& stem) {
   impl_->state = 1;
   impl_->percent = 0;
+  impl_->halt = false;
   Impl::Job job;
   job.work = Impl::Work::fetch;
   job.item = item;
