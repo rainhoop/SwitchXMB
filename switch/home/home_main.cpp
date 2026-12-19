@@ -1,11 +1,12 @@
 // The service that takes the place of qlaunch (program 0100000000001000). It
-// draws nothing: it opens SwitchXMB as a system window, starts and closes games, and answers the HOME and power buttons. The rules are in
+// draws nothing but a black picture (backdrop.cpp): it opens SwitchXMB as a system window, starts and closes games, and answers the HOME and power buttons. The rules are in
 // supervisor.cpp; this file only speaks to the system.
 //
 // How the system expects a HOME menu to behave (order of the calls, the
 // preselected user, saves made before the first start) follows sLaunch,
 // GPL-3.0, see THIRD_PARTY_NOTICES.md.
 
+#include "backdrop.hpp"
 #include "install.hpp"
 #include "jukebox.hpp"
 #include "log.hpp"
@@ -291,7 +292,7 @@ class Console final : public xmb::home::Host {
     u32 message = 0;
     while (R_SUCCEEDED(appletGetMessage(&message))) {
       switch (message) {
-        case 1: event = Event::foreground; return true;
+        case 1: backdrop_.show(); event = Event::foreground; return true;
         case 20: event = Event::home; return true;
         case 22: case 27: case 28: case 29: case 32: event = Event::sleep; return true;
         case 26: event = Event::awake; return true;
@@ -374,6 +375,7 @@ class Console final : public xmb::home::Host {
   std::uint32_t title_start(const xmb::home::Request& request) override {
     const std::uint32_t result = start_title(request);
     if (result != 0) give_back();
+    backdrop_.show();  // ready before HOME is pressed
     return result;
   }
 
@@ -461,6 +463,7 @@ class Console final : public xmb::home::Host {
     const std::uint64_t since = now_ms();
     const Result result = appletRequestToGetForeground();
     const std::uint64_t took = now_ms() - since;
+    backdrop_.show();
     if (R_FAILED(result) || took > 50) {
       write_log("asked for the screen -> 0x%x in %llu ms", result, static_cast<unsigned long long>(took));
     }
@@ -612,6 +615,7 @@ class Console final : public xmb::home::Host {
   u64 beats_ = 0;
   std::uint64_t asked_ = 0;
   MusicOut music_;
+  xmb::home::Backdrop backdrop_;
   std::uint64_t started_ = 0;
 };
 

@@ -52,6 +52,7 @@ constexpr Field kFields[] = {
     {"homebrew_memory", &Settings::homebrew_memory, 0, 1},
     {"lock_screen", &Settings::lock_screen, 0, 2},
     {"sort", &Settings::sort, 0, 3},
+    {"app_sort", &Settings::app_sort, 0, 3},
     {"game_view", &Settings::game_view, 0, 6},
     {"folder_view", &Settings::folder_view, 0, 7},
     {"icon_size", &Settings::icon_size, 0, 2},

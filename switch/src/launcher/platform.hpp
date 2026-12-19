@@ -37,6 +37,7 @@ struct HomebrewInfo {
   std::string author;
   std::string version;
   std::string icon;
+  std::int64_t changed = 0;  // of the file
 };
 
 struct DeviceStatus {
@@ -214,6 +215,8 @@ class Platform {
 
   // Memory the program can still get.
   virtual std::size_t free_memory() { return SIZE_MAX; }
+  // Only a test says yes: as if there was no memory for the picture.
+  virtual bool refuses_picture(const std::string& /*path*/) { return false; }
 
   // Loader-thread calls: may take seconds, never touch GL.
   virtual std::vector<TitleInfo> load_titles(const std::string& user) = 0;

@@ -1279,6 +1279,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       return false;
     }
     app.path = path;
+    if (struct stat info{}; stat(path.c_str(), &info) == 0) app.changed = static_cast<std::int64_t>(info.st_mtime);
     const std::size_t slash = path.rfind('/');
     app.name = path.substr(slash + 1, path.size() - slash - 5);
     NroAssetHeader assets{};

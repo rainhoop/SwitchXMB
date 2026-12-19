@@ -62,6 +62,8 @@ class FakeConsole final : public xmb::Platform {
     static const char* free = std::getenv("XMB_FREE_MB");
     return free != nullptr ? static_cast<std::size_t>(std::atoi(free)) << 20 : SIZE_MAX;
   }
+  int refusals = 0;  // the next pictures of the whole screen find no memory
+  bool refuses_picture(const std::string& path) override { return path.ends_with("|screen") && refusals > 0 && refusals-- > 0; }
   int titles = 40;
   int month = 11;
   int hour = 15;
@@ -98,8 +100,8 @@ class FakeConsole final : public xmb::Platform {
             {"00000000000000000000000000000002", "Гость", ""}};
   }
   std::vector<xmb::HomebrewInfo> load_homebrew() override {
-    return {{"sdmc:/hbmenu.nro", "Homebrew Menu", "switchbrew", "3.6.0", "sdmc:/icons/3.png"},
-            {"sdmc:/switch/tool/tool.nro", "Example Tool", "someone", "1.2", ""},
+    return {{"sdmc:/hbmenu.nro", "Homebrew Menu", "switchbrew", "3.6.0", "sdmc:/icons/3.png", 100},
+            {"sdmc:/switch/tool/tool.nro", "Example Tool", "Abel", "1.2", "", 200},
             {"sdmc:/switch/SwitchXMB (2).nro", "SwitchXMB", "rainhoop", new_version, ""}};
   }
   std::string new_version = "1.0.0";  // an old copy
@@ -602,6 +604,8 @@ int main(int argc, char** argv) {
       } else if (command == "sleep") {
         launcher.lock();
         step(0.1);
+      } else if (command == "refuse") {  // how many backgrounds find no memory
+        arguments >> console.refusals;
       } else if (command == "plan") {  // seconds until the console sleeps
         arguments >> console.sleep_plan;
       } else if (command == "has") {

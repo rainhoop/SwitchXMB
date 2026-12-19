@@ -39,6 +39,7 @@ struct Settings {
   int music_in_games = 1;  // goes on in a game, in place of the HOME menu only
   // Games
   int sort = 0;            // 0 recent, 1 name, 2 play time, 3 publisher
+  int app_sort = 1;        // homebrew: 0 last started, 1 name, 2 author, 3 newest file
   int game_view = 1;       // "All games": 0 list, 1 grid, 2 cover flow, 3 small grid, 4 large grid, 5 shelf, 6 names
   int folder_view = 0;     // 0 as above, else the same numbers + 1
   int icon_size = 1;       // of games in lists: 0 small, 1 normal, 2 large

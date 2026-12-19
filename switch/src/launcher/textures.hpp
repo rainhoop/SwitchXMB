@@ -26,6 +26,9 @@ class TextureStore {
  public:
   // After a path: the same picture once more, in its full size.
   static constexpr std::string_view kFull = "|full";
+  // The same picture to fill the screen, no larger than that needs. Lists use
+  // a small copy under the plain path, which must not end up as a background.
+  static constexpr std::string_view kScreen = "|screen";
 
   struct Entry {
     xmb::render::texture texture;
@@ -33,6 +36,9 @@ class TextureStore {
     bool failed = false;
     std::uint64_t used = 0;
     float fade = 0.0f;
+    int max_size = 0;
+    int refused = 0;         // times there was no memory for it
+    std::uint64_t again = 0;  // the frame of the next attempt
   };
 
   void start(xmb::render::renderer& renderer, Platform& platform) {
@@ -67,18 +73,36 @@ class TextureStore {
     if (path.empty() || renderer_ == nullptr) return nullptr;
     const auto found = entries_.find(path);
     if (found != entries_.end()) {
-      found->second.used = frame_;
-      return found->second.texture.valid() ? &found->second : nullptr;
+      Entry& known = found->second;
+      known.used = frame_;
+      if (known.texture.valid()) return &known;
+      if (!known.loading && known.refused > 0 && frame_ >= known.again) {
+        known.loading = true;
+        order(path, known.max_size);
+      }
+      return nullptr;
     }
     Entry& entry = entries_[path];
     entry.used = frame_;
     entry.loading = true;
-    {
-      const std::lock_guard lock(mutex_);
-      queue_.push_back({path, max_size});
-    }
-    wake_.notify_one();
+    entry.max_size = max_size;
+    order(path, max_size);
     return nullptr;
+  }
+
+  // The background of the menu: while there is no memory for it, every other
+  // picture waits and makes room.
+  void first(const std::string& path) {
+    if (path == first_) return;
+    leaving_ = std::exchange(first_, path);
+    const std::lock_guard lock(mutex_);
+    first_job_ = path;
+    hold_ = false;
+  }
+
+  void screen(int width, int height) {
+    const std::lock_guard lock(mutex_);
+    screen_ = {width, height};
   }
 
   [[nodiscard]] bool failed(const std::string& path) const {
@@ -86,8 +110,18 @@ class TextureStore {
     return found != entries_.end() && found->second.failed;
   }
 
+  // The background was asked for and is not there (yet).
+  [[nodiscard]] bool without_first() const {
+    const auto found = entries_.find(first_);
+    return found != entries_.end() && !found->second.texture.valid();
+  }
+
   // Drops a path so the next get() reads the file again.
   void forget(const std::string& path) {
+    drop(path);
+    drop(path + std::string(kScreen));
+  }
+  void drop(const std::string& path) {
     const auto found = entries_.find(path);
     if (found == entries_.end() || found->second.loading) return;
     bytes_ -= size_of(found->second);
@@ -114,17 +148,38 @@ class TextureStore {
       done_.erase(done_.begin(), done_.begin() + static_cast<std::ptrdiff_t>(count));
       waiting_ -= bytes;
     }
-    if (!ready.empty()) wake_.notify_one();
+    if (!leaving_.empty()) drop(std::exchange(leaving_, {}));
+    bool all = false, some = false;
     for (Done& item : ready) {
       const auto found = entries_.find(item.path);
       if (found == entries_.end()) continue;
       Entry& entry = found->second;
       entry.loading = false;
-      entry.failed = item.pixels.rgba.empty() ||
-                     !renderer_->create_texture(item.pixels.width, item.pixels.height,
-                                                item.pixels.rgba.data(), entry.texture);
+      const bool read = !item.pixels.rgba.empty() && !platform_->refuses_picture(item.path);
+      entry.failed = !read || !renderer_->create_texture(item.pixels.width, item.pixels.height,
+                                                         item.pixels.rgba.data(), entry.texture);
       bytes_ += size_of(entry);
+      if (!entry.failed) {
+        entry.refused = 0;
+      } else if (item.pixels.no_memory || !item.pixels.rgba.empty()) {
+        ++entry.refused;
+        entry.again = frame_ + (entry.refused <= 2 ? 20 : entry.refused <= kPatience ? 60 : 600);
+        some = true;
+        if (item.path == first_) {
+          all = all || entry.refused > 1;
+          log_line("[xmb] no memory for the background, attempt %d, %zu MB free", entry.refused,
+                   platform_->free_memory() >> 20);
+        }
+      }
     }
+    if (some) squeeze(all);
+    {
+      const auto found = entries_.find(first_);
+      const std::lock_guard lock(mutex_);
+      hold_ = found != entries_.end() && !found->second.texture.valid() && found->second.refused > 0 &&
+              found->second.refused <= kPatience && found->second.used + 60 > frame_;
+    }
+    wake_.notify_one();
     for (auto& [path, entry] : entries_) {
       if (entry.texture.valid()) entry.fade = std::min(1.0f, entry.fade + dt * 6.0f);
     }
@@ -144,6 +199,33 @@ class TextureStore {
   static constexpr std::size_t kKeepFree = 48u << 20;
   static constexpr std::size_t kMaxWaiting = 24u << 20;  // decoded, not uploaded yet
   static constexpr std::size_t kMaxEntries = 600;
+  static constexpr int kPatience = 5;  // attempts the others wait for
+
+  void order(const std::string& path, int max_size) {
+    {
+      const std::lock_guard lock(mutex_);
+      queue_.push_back({path, max_size});
+    }
+    wake_.notify_one();
+  }
+
+  // Lets go of everything that is not on the screen, with `all` of that too:
+  // small free places between the pictures become large ones.
+  void squeeze(bool all) {
+    for (auto it = entries_.begin(); it != entries_.end();) {
+      const Entry& entry = it->second;
+      const bool keep = !entry.texture.valid() || it->first == first_ || it->first.starts_with("romfs:/icons/") ||
+                        (!all && entry.used + 2 > frame_);
+      if (keep) {
+        ++it;
+        continue;
+      }
+      bytes_ -= size_of(entry);
+      renderer_->destroy_texture(it->second.texture);
+      it = entries_.erase(it);
+    }
+  }
+
 
   static std::size_t size_of(const Entry& entry) {  // with its smaller copies
     return static_cast<std::size_t>(entry.texture.width()) * static_cast<std::size_t>(entry.texture.height()) * 16 / 3;
@@ -204,29 +286,48 @@ class TextureStore {
     image.height = height;
   }
 
+  // Under mutex_: the background, else the newest, for that is what the user
+  // is looking at now. -1 = nothing to do.
+  [[nodiscard]] int pick() const {
+    for (std::size_t i = 0; i < queue_.size(); ++i) {
+      if (queue_[i].path == first_job_) return static_cast<int>(i);
+    }
+    return hold_ ? -1 : static_cast<int>(queue_.size()) - 1;
+  }
+
   void work() {
     while (true) {
       Job job;
+      ScreenSize screen;
       {
         std::unique_lock lock(mutex_);
-        wake_.wait(lock, [this] { return stop_ || (!queue_.empty() && waiting_ < kMaxWaiting); });
+        wake_.wait(lock, [this] { return stop_ || (waiting_ < kMaxWaiting && pick() >= 0); });
         if (stop_) return;
-        // Newest first: what the user is looking at now matters most.
-        job = std::move(queue_.back());
-        queue_.pop_back();
+        const int at = pick();
+        job = std::move(queue_[static_cast<std::size_t>(at)]);
+        queue_.erase(queue_.begin() + at);
+        screen = screen_;
       }
       Done done{job.path, {}};
       if (job.path.ends_with(kFull)) job.path.resize(job.path.size() - kFull.size());
+      if (job.path.ends_with(kScreen)) {
+        job.path.resize(job.path.size() - kScreen.size());
+      } else {
+        screen = {};
+      }
       const std::string kind = job.path.substr(job.path.rfind('.') + 1);
       const bool film = kind == "mp4" || kind == "webm" || kind == "mkv";
       try {
-        if (film ? video_still(job.path, done.pixels) : load_image_pixels(job.path.c_str(), done.pixels, job.max_size)) {
+        if (film ? video_still(job.path, done.pixels) : load_image_pixels(job.path.c_str(), done.pixels, job.max_size, screen)) {
           shrink(done.pixels, job.max_size);
         } else {
+          const bool no_memory = done.pixels.no_memory;
           done.pixels = {};
+          done.pixels.no_memory = no_memory;
         }
       } catch (const std::bad_alloc&) {
         done.pixels = {};
+        done.pixels.no_memory = true;
         log_line("[xmb] no memory for %s", job.path.c_str());
       }
       const std::lock_guard lock(mutex_);
@@ -240,6 +341,11 @@ class TextureStore {
   std::size_t bytes_ = 0;
   std::size_t waiting_ = 0;  // under mutex_
   bool short_ = false;       // of memory
+  std::string first_;        // the background, with kScreen
+  std::string leaving_;      // the one before it
+  std::string first_job_;    // = first_, under mutex_
+  bool hold_ = false;        // under mutex_
+  ScreenSize screen_;        // under mutex_
   std::unordered_map<std::string, Entry> entries_;
   std::uint64_t frame_ = 0;
   std::thread worker_;

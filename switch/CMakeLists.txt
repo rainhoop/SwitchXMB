@@ -45,7 +45,7 @@ set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BIN
 # The HOME menu replacement: a service in place of qlaunch and the loader that
 # opens SwitchXMB.nro for it. Both travel inside the .nro.
 add_executable(xmb_home home/home_main.cpp home/supervisor.cpp home/install.cpp
-  home/jukebox.cpp src/launcher/audio.cpp)
+  home/jukebox.cpp home/backdrop.cpp src/launcher/audio.cpp)
 target_compile_features(xmb_home PRIVATE cxx_std_23)
 target_compile_options(xmb_home PRIVATE -Wall -Wextra)
 target_compile_definitions(xmb_home PRIVATE XMB_VERSION="${XMB_VERSION}")

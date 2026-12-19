@@ -75,7 +75,24 @@ expect section:
 shot section
 press right
 settle
-expect apps:album
+expect apps:app:
+refute apps:album
+# Y sorts them, as it does with the games
+expect app:sdmc:/switch/tool/tool.nro
+press y
+wait 0.4
+expect panel=
+shot apps_sort
+press down
+press a
+settle
+expect app:sdmc:/switch/tool/tool.nro
+press y
+wait 0.4
+press up
+press a
+settle
+expect apps:app:
 press right
 settle
 expect network:status

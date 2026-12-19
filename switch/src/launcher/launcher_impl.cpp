@@ -3,6 +3,7 @@ module;
 #include "jukebox.hpp"
 #include "launcher/audio.hpp"
 #include "launcher/library.hpp"
+#include "launcher/moving.hpp"
 #include "launcher/music.hpp"
 #include "launcher/platform.hpp"
 #include "launcher/settings.hpp"
@@ -432,6 +433,7 @@ struct Launcher::Impl {
   std::vector<UserInfo> users;
   std::vector<TitleInfo> titles;
   std::vector<HomebrewInfo> homebrew;
+  std::map<std::string, std::int64_t> app_starts;
   std::vector<Photo> photos;
   MusicIndex music;
   std::unordered_map<std::string, int> song_at;  // path -> place in music.songs
@@ -533,11 +535,8 @@ struct Launcher::Impl {
   bool themes_known = false;
   std::thread scanner;         // reads the theme folders
   bool scanning = false;
-  MovingPicture moving;        // moving background of the theme
-  std::thread moving_loader;
-  std::atomic<bool> moving_stop{false};
-  std::atomic<bool> moving_done{false};
-  bool moving_ok = false;      // written by the loader before moving_done
+  MovingReader moving;         // moving background of the theme
+  int moving_refused = 0;      // uploads without memory
   texture moving_now;
   texture moving_next;
   int moving_at = -1;          // picture in moving_now
@@ -559,6 +558,18 @@ struct Launcher::Impl {
   float art_t = 0.0f;
   float own_t = 0.0f;         // how much the game's own picture fills the screen
   std::string wallpaper_now;
+  // The names of full-screen pictures in the store, kept to make them once.
+  struct ScreenKey {
+    std::string path, key;
+    const std::string& of(const std::string& wanted) {
+      if (wanted != path) {
+        path = wanted;
+        key = wanted.empty() ? wanted : wanted + std::string(TextureStore::kScreen);
+      }
+      return key;
+    }
+  };
+  ScreenKey wallpaper_key, art_key, art_next_key;
   double wallpaper_check = 0.0;
   std::string big_path;       // large cover on the right
   float big_t = 0.0f;
@@ -1247,6 +1258,7 @@ struct Launcher::Impl {
     begin_launch([this, path, host] {
       const std::string error = platform.launch_homebrew_app(path, host, settings.active_user);
       if (error.empty()) {
+        app_started(path);
         launched = true;
         launched_time = 0.0f;
       } else {
@@ -1259,6 +1271,7 @@ struct Launcher::Impl {
     begin_launch([this, path] {
       const std::string error = platform.launch_homebrew(path);
       if (error.empty()) {
+        app_started(path);
         exit = true;
       } else {
         message(S("Не удалось запустить приложение", "The app could not be started"), error);
@@ -1328,6 +1341,7 @@ struct Launcher::Impl {
     }
     load_icons();
     load_moving_background();
+    wallpaper_check = 0.0;  // at once, not a second later
     platform.load_sounds(theme.sounds ? theme.path + "/sounds" : std::string{});
   }
 
@@ -1350,60 +1364,48 @@ struct Launcher::Impl {
   }
 
   void stop_moving() {
-    moving_stop = true;
-    if (moving_loader.joinable()) moving_loader.join();
-    moving_stop = false;
-    moving_done = false;
-    moving_ok = false;
-    moving = {};
+    moving.stop();
     moving_at = -1;
     moving_after = -1;
+    moving_refused = 0;
   }
   void load_moving_background() {
     stop_moving();
     if (theme.moving.empty() || gfx == nullptr) return;
-    moving_loader = std::thread([this, path = theme.moving] {
-      platform.prepare_worker();
-      try {
-        moving_ok = platform.free_memory() > (110u << 20) && load_moving(path, moving, moving_stop);
-      } catch (const std::bad_alloc&) {
-        moving = {};
-        moving_ok = false;
-      }
-      if (!moving_ok && !moving_stop) log_line("[theme] cannot read %s", path.c_str());
-      moving_done = true;
-    });
+    moving.start(theme.moving, [this] { platform.prepare_worker(); });
   }
   // Uploads the picture of this moment, and the next one while they blend.
   // Returns how far the next one shows, < 0 = nothing to show.
   float update_moving() {
-    if (!moving_done || !moving_ok || (moving.format != 0 && !gfx->reads_dxt())) return -1.0f;
-    const double at = time * 1000.0 / moving.frame_ms;
+    if (!moving.ok() || moving_refused > 5) return -1.0f;
+    const MovingPicture& film = moving.picture();
+    if (film.format != 0 && !gfx->reads_dxt()) return -1.0f;
+    const double at = time * 1000.0 / film.frame_ms;
     const double whole = std::floor(at);
-    const int now = static_cast<int>(std::fmod(whole, moving.frames));
-    const float left = static_cast<float>((1.0 - (at - whole)) * moving.frame_ms);
-    const std::size_t size = moving.frame_size();
-    const auto put = [&](texture& into, int index) {
-      return gfx->update_texture(into, moving.width, moving.height, moving.format,
-                                 moving.data.data() + size * static_cast<std::size_t>(index), size);
+    const int now = static_cast<int>(std::fmod(whole, film.frames));
+    const int after = (now + 1) % film.frames;
+    const float left = static_cast<float>((1.0 - (at - whole)) * film.frame_ms);
+    moving.want(now, after);
+    const auto put = [&](texture& into, int& holds, int index) {
+      return moving.with(index, [&](const std::vector<std::uint8_t>& data) {
+        const bool good = gfx->update_texture(into, film.width, film.height, film.format, data.data(), data.size());
+        holds = good ? index : -1;
+        if (!good) ++moving_refused;
+        return good;
+      });
     };
     if (moving_at != now) {
       if (moving_after == now) {
         std::swap(moving_now, moving_next);
         std::swap(moving_at, moving_after);
-      } else if (!put(moving_now, now)) {
-        moving_ok = false;
-        return -1.0f;
+      } else {
+        (void)put(moving_now, moving_at, now);  // a slow card: the old one stays a little longer
       }
-      moving_at = now;
     }
-    if (moving.fade_ms == 0 || left >= static_cast<float>(moving.fade_ms)) return 0.0f;
-    const int after = (now + 1) % moving.frames;
-    if (moving_after != after) {
-      if (!put(moving_next, after)) return 0.0f;
-      moving_after = after;
-    }
-    return 1.0f - left / static_cast<float>(moving.fade_ms);
+    if (moving_at < 0) return -1.0f;
+    if (moving_at != now || film.fade_ms == 0 || left >= static_cast<float>(film.fade_ms)) return 0.0f;
+    if (moving_after != after && !put(moving_next, moving_after, after)) return 0.0f;
+    return 1.0f - left / static_cast<float>(film.fade_ms);
   }
 
   const std::vector<Theme>& all_themes() {  // read from the card once
@@ -1633,7 +1635,9 @@ struct Launcher::Impl {
       Icon icon = section.icon.empty() ? sys("icon_files_folder") : Icon{section.icon};
       add(("section:" + section.name).c_str(), section.name, icon, section_items(section));
     }
-    add("apps", S("Приложения", "Apps"), sys("xmb/apps"), app_items());
+    add("apps", S("Приложения", "Apps"), sys("xmb/apps"), app_items(),
+        titles_ready ? S("Положите приложения .nro в папку /switch на SD-карте", "Put .nro apps into /switch on the SD card")
+                     : S("Загрузка…", "Loading…"));
     add("network", S("Сеть", "Network"), sys("categories/icon_category_network"), network_items());
     return out;
   }
@@ -2899,6 +2903,10 @@ struct Launcher::Impl {
                          S("Закреплённые игры всегда стоят первыми.",
                            "Pinned games always come first."),
                          dot, &Settings::sort, sort_values()));
+    out.push_back(choice("app-sort", S("Порядок приложений", "Sort apps"),
+                         S("Homebrew во вкладке «Приложения». Там же: кнопка Y.",
+                           "Homebrew in the Apps column. Also there: Y button."),
+                         dot, &Settings::app_sort, app_sort_values()));
     out.push_back(choice("view", S("Вид «Все игры»", "View of All Games"),
                          S("Список, три сетки, карусель, полка или одни названия.",
                            "A list, three grids, cover flow, a shelf or names only."),
@@ -3977,12 +3985,73 @@ struct Launcher::Impl {
   }
 
   // ---------------------------------------------------------------- apps
+  std::vector<std::pair<int, std::string>> app_sort_values() const {
+    return {{0, S("По последнему запуску", "Last started")},
+            {1, S("По названию", "Title")},
+            {2, S("По автору", "Author")},
+            {3, S("Сначала новые файлы", "Newest files")}};
+  }
+  Options app_sort_options() {
+    Options out;
+    for (const auto& [value, label] : app_sort_values()) {
+      Option option;
+      option.label = label;
+      option.checked = settings.app_sort == value;
+      option.act = [this, value = value] {
+        settings.app_sort = value;
+        settings_changed();
+        if (columns.empty() || !stack.empty()) return;
+        active().selected = 0;
+        active().position = 0.0f;
+      };
+      out.push_back(std::move(option));
+    }
+    return out;
+  }
+  void sort_apps() {
+    const auto started = [this](const HomebrewInfo& app) {
+      const auto found = app_starts.find(app.path);
+      return found != app_starts.end() ? found->second : std::int64_t{0};
+    };
+    std::stable_sort(homebrew.begin(), homebrew.end(), [&](const HomebrewInfo& a, const HomebrewInfo& b) {
+      if (settings.app_sort == 0 && started(a) != started(b)) return started(a) > started(b);
+      if (settings.app_sort == 3 && a.changed != b.changed) return a.changed > b.changed;
+      if (settings.app_sort == 2) {
+        if (a.author.empty() != b.author.empty()) return b.author.empty();  // the unknown ones last
+        if (const int order = compare_names(a.author, b.author); order != 0) return order < 0;
+      }
+      const int order = compare_names(a.name, b.name);
+      return order != 0 ? order < 0 : a.path < b.path;
+    });
+  }
+  // When each app was started: lines "seconds path".
+  static constexpr const char* kAppStarts = XMB_DATA_DIR "/app_starts.txt";
+  void read_app_starts() {
+    std::FILE* file = std::fopen(kAppStarts, "r");
+    if (file == nullptr) return;
+    char line[1024];
+    while (std::fgets(line, sizeof(line), file) != nullptr) {
+      char* path = nullptr;
+      const std::int64_t when = std::strtoll(line, &path, 10);
+      std::string name = *path == ' ' ? path + 1 : "";
+      while (!name.empty() && (name.back() == '\n' || name.back() == '\r')) name.pop_back();
+      if (when > 0 && !name.empty()) app_starts[name] = when;
+    }
+    std::fclose(file);
+  }
+  void app_started(const std::string& path) {
+    app_starts[path] = static_cast<std::int64_t>(std::time(nullptr));
+    std::FILE* file = std::fopen(kAppStarts, "w");
+    if (file == nullptr) return;
+    for (const auto& [name, when] : app_starts) {
+      std::fprintf(file, "%lld %s\n", static_cast<long long>(when), name.c_str());
+    }
+    std::fclose(file);
+  }
+
   std::vector<Item> app_items() {
     std::vector<Item> out;
-    out.push_back(action("album", S("Альбом", "Album"),
-                         S("Системный альбом. Если открывается hbmenu, держите R при запуске.",
-                           "The console's album. If hbmenu opens instead, hold R while starting."),
-                         sys("ps3/images"), [this] { run_action(SystemAction::album); }));
+    sort_apps();
     for (const HomebrewInfo& app : homebrew) {
       Item item;
       item.key = "app:" + app.path;
@@ -4016,6 +4085,10 @@ struct Launcher::Impl {
           std::erase_if(box.rows, [](const auto& row) { return row.second.empty(); });
           open_dialog(std::move(box));
         }});
+        Option sort;
+        sort.label = S("Упорядочить", "Sort by");
+        sort.more = [this] { return app_sort_options(); };
+        options.push_back(std::move(sort));
         return options;
       };
       out.push_back(std::move(item));
@@ -4476,10 +4549,21 @@ struct Launcher::Impl {
     const HomeMenu& now = platform.home();
     const bool game = now.running != 0;
     if (game || !playing.empty()) {
-      const float top = 756.0f + side.shift;
-      draw_text(kSub, game ? S("Приостановлено", "Suspended") : S("Играет", "Now playing"), kRight, top,
+      Icon icon;
+      if (!game) {
+        icon = player_song.cover.empty() ? player_blank : Icon{player_song.cover, false, true};
+      } else if (now.app.empty()) {
+        icon = title_icon(now.running);
+      } else {
+        icon = sys("xmb/apps");
+      }
+      constexpr float kSize = 150.0f;
+      const float top = 660.0f + side.shift;
+      draw_icon(icon, kRight - kSize * 0.5f, top + kSize * 0.5f, kSize, side.alpha);
+      const float right = kRight - kSize - 34.0f;
+      draw_text(kSub, game ? S("Приостановлено", "Suspended") : S("Играет", "Now playing"), right, top + 62.0f,
                 0.75f * side.alpha, Align::right);
-      draw_text(kTitle, fit(kTitle, game ? running_name() : player_song.title, 780.0f), kRight, top + 42.0f, side.alpha,
+      draw_text(kTitle, fit(kTitle, game ? running_name() : player_song.title, 620.0f), right, top + 104.0f, side.alpha,
                 Align::right);
     }
     draw_text(kSub, L("Нажмите любую кнопку", "Press any button"), kLeft, 984.0f + lock_part(3).shift,
@@ -5487,11 +5571,12 @@ struct Launcher::Impl {
       case Button::y: {
         const Item* item = focused();
         if (repeat == 0 && (level.id == "themes" || level.id == "catalogue")) return look_at_themes();
-        if (repeat != 0 || item == nullptr || item->title_id == 0) return;
-        if (film_ready()) return open_cinema(item->title_id);
+        const bool app = item != nullptr && item->key.starts_with("app:") && stack.empty();
+        if (repeat != 0 || item == nullptr || (item->title_id == 0 && !app)) return;
+        if (!app && film_ready()) return open_cinema(item->title_id);
         Panel panel;
         panel.title = S("Упорядочить", "Sort by");
-        panel.options = sort_options();
+        panel.options = app ? app_sort_options() : sort_options();
         for (std::size_t i = 0; i < panel.options.size(); ++i) {
           if (panel.options[i].checked) panel.selected = static_cast<int>(i);
         }
@@ -5933,7 +6018,7 @@ struct Launcher::Impl {
     update_video(dt, calm);
 
     // Cross-fade through the wave: the old picture leaves before the new one.
-    const bool ready = !art_path.empty() && textures.get(art_path, 1920) != nullptr;
+    const bool ready = !art_path.empty() && textures.get(art_next_key.of(art_path), 1920) != nullptr;
     if (art_shown == art_path) {
       approach(art_t, ready ? 1.0f : 0.0f, dt, 5.0f);
     } else {
@@ -6398,6 +6483,7 @@ struct Launcher::Impl {
     if (time >= wallpaper_check) {  // a look at the card now and then, not every frame
       wallpaper_check = time + 1.0;
       wallpaper_now = wallpaper();
+      textures.first(wallpaper_key.of(wallpaper_now));
     }
     const bool own = !wallpaper_now.empty() && wallpaper_now == theme.picture;
     const bool hidden = art_t * ui_t > 0.995f || cinema_t > 0.995f;
@@ -6418,9 +6504,9 @@ struct Launcher::Impl {
     const auto veil = [&](float alpha, float dark = 0.36f) {
       gfx->draw_rect(whole, color{0.0f, 0.0f, 0.0f, dark * alpha});
     };
-    const auto cover = [&](const std::string& path, float alpha, float dark = 0.36f) {
+    const auto cover = [&](ScreenKey& name, const std::string& path, float alpha, float dark = 0.36f) {
       if (path.empty() || alpha <= 0.004f) return;
-      const TextureStore::Entry* entry = textures.get(path, 1920);
+      const TextureStore::Entry* entry = textures.get(name.of(path), 1920);
       if (entry == nullptr) return;
       gfx->draw_image(entry->texture,
                       fill_screen(static_cast<float>(entry->texture.width()),
@@ -6442,19 +6528,20 @@ struct Launcher::Impl {
     } else {
       const wave_look look = params.look;
       const float art = art_t * ui_t;
-      const float shown = std::max({textures.get(wallpaper_now, 1920) != nullptr ? 1.0f : 0.0f, art,
+      const float shown = std::max({textures.get(wallpaper_key.of(wallpaper_now), 1920) != nullptr ? 1.0f : 0.0f, art,
                                     film ? video_t * ui_t : 0.0f});
       params.look = {};
       gfx->draw_background(params);
       if (blend >= 0.0f) {
-        const rect at = fill_screen(static_cast<float>(moving.width), static_cast<float>(moving.height));
+        const rect at = fill_screen(static_cast<float>(moving.picture().width),
+                                    static_cast<float>(moving.picture().height));
         gfx->draw_image(moving_now, at, color{1.0f, 1.0f, 1.0f, 1.0f});
         if (blend > 0.004f) gfx->draw_image(moving_next, at, color{1.0f, 1.0f, 1.0f, blend});
         veil(1.0f, 0.18f);
       } else {
-        cover(wallpaper_now, 1.0f, theme.ps3 && own ? 0.10f : 0.36f);
+        cover(wallpaper_key, wallpaper_now, 1.0f, theme.ps3 && own ? 0.10f : 0.36f);
       }
-      cover(art_shown, art);
+      cover(art_key, art_shown, art);
       if (film) {
         gfx->draw_video(fill_screen(static_cast<float>(video_frame.width),
                                     static_cast<float>(video_frame.height)),
@@ -7432,6 +7519,7 @@ struct Launcher::Impl {
     height = std::max(1, h);
     s = static_cast<float>(height) / 1080.0f;
     select_styles();
+    textures.screen(width, height);
   }
 };
 
@@ -7445,6 +7533,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   d.gfx = &gfx;
   load_settings(d.settings);
   d.library.load();
+  d.read_app_starts();
   d.apply_language();
   d.load_current_theme();
   d.clock = d.platform.local_time();
@@ -7548,7 +7637,7 @@ int Launcher::background_percent() const {
 bool Launcher::settled() const {
   Impl& d = *impl_;
   if (d.loading() || d.booting || d.unpacking || d.scanning || d.asking || d.home_state_wanted || !d.unpack_checked || d.textures.busy()) return false;
-  if (d.moving_loader.joinable() && !d.moving_done) return false;
+  if (d.moving.busy()) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);
     if (d.inbox.titles || d.inbox.photos || d.inbox.homebrew) return false;
@@ -7569,6 +7658,7 @@ std::string Launcher::describe() const {
     out += " panel=" + panel.options[static_cast<std::size_t>(panel.selected)].label;
   }
   if (d.locked) out += " locked";
+  if (d.textures.without_first()) out += " no-background";
   if (d.dialog_open) out += " dialog";
   if (d.cinema) out += " film";
   if (d.viewer_open) {

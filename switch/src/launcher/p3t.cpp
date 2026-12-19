@@ -30,7 +30,7 @@ constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 constexpr std::size_t kMaxFile = 64u << 20;
 constexpr std::size_t kMaxPart = 16u << 20;
 constexpr std::size_t kMaxScene = 160u << 20;
-constexpr std::size_t kMaxMoving = 48u << 20;  // kept in memory while the theme is on
+constexpr std::size_t kMaxMoving = 48u << 20;  // on the card
 // Raised when the importer learns something, so old folders are redone.
 constexpr const char* kImportMark = "import=2";
 
@@ -794,10 +794,14 @@ std::size_t MovingPicture::frame_size() const {
                      : (w + 3) / 4 * ((h + 3) / 4) * static_cast<std::size_t>(block_size(format));
 }
 
-bool load_moving(const std::string& path, MovingPicture& out, const std::atomic<bool>& stop) {
+namespace {
+constexpr std::size_t kMovingHead = 28;
+}
+
+std::FILE* open_moving(const std::string& path, MovingPicture& out) {
   std::FILE* file = std::fopen(path.c_str(), "rb");
-  if (file == nullptr) return false;
-  std::array<std::uint8_t, 28> head{};
+  if (file == nullptr) return nullptr;
+  std::array<std::uint8_t, kMovingHead> head{};
   bool ok = std::fread(head.data(), 1, head.size(), file) == head.size() &&
             std::memcmp(head.data(), "XMBA", 4) == 0;
   const View view{head.data(), head.size()};
@@ -813,16 +817,19 @@ bool load_moving(const std::string& path, MovingPicture& out, const std::atomic<
     out.frame_ms = v[4];
     out.fade_ms = v[5];
     const std::size_t size = out.frame_size() * static_cast<std::size_t>(out.frames);
-    ok = size <= kMaxMoving;
-    if (ok) out.data.resize(size);
-    for (std::size_t at = 0; ok && at < size;) {
-      const std::size_t part = std::min<std::size_t>(size - at, 256u << 10);
-      ok = !stop && std::fread(out.data.data() + at, 1, part, file) == part;
-      at += part;
-    }
+    ok = size <= kMaxMoving && std::fseek(file, 0, SEEK_END) == 0 &&
+         std::ftell(file) >= static_cast<long>(kMovingHead + size);
   }
+  if (ok) return file;
   std::fclose(file);
-  return ok;
+  return nullptr;
+}
+
+bool read_moving(std::FILE* file, const MovingPicture& picture, int index, std::vector<std::uint8_t>& out) {
+  const std::size_t size = picture.frame_size();
+  out.resize(size);
+  return std::fseek(file, static_cast<long>(kMovingHead + size * static_cast<std::size_t>(index)), SEEK_SET) == 0 &&
+         std::fread(out.data(), 1, size, file) == size;
 }
 
 bool new_p3t_files() { return !unpacked_files().empty(); }

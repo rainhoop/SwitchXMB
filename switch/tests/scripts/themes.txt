@@ -119,3 +119,46 @@ press b
 settle
 press b
 settle
+# no memory for the background at first: it is tried again, not forgotten
+press a
+settle
+press a
+settle
+expect Zmoving
+refute no-background
+refuse 4
+press left
+wait 0.2
+expect sample
+press a
+wait 0.6
+expect no-background
+wait 8
+refute no-background
+shot background_after_refusals
+# one theme after another, quickly
+press left
+press a
+wait 0.1
+expect themes
+press left
+press a
+wait 0.1
+expect themes
+press left
+press a
+wait 0.1
+expect themes
+press right
+press a
+wait 0.1
+expect themes
+press right
+press a
+wait 0.1
+expect themes
+settle
+refute no-background
+shot background_after_hurry
+press b
+settle

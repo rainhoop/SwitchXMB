@@ -1,7 +1,7 @@
 #pragma once
 
-#include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -21,11 +21,14 @@ struct MovingPicture {
   int frames = 0;
   int frame_ms = 0;
   int fade_ms = 0;     // cross-fade at the end of every picture
-  std::vector<std::uint8_t> data;
   [[nodiscard]] std::size_t frame_size() const;
 };
 constexpr const char* kMovingFile = "/background.anim";
-bool load_moving(const std::string& path, MovingPicture& out, const std::atomic<bool>& stop);
+// Opens the file and checks it; nullptr = damaged. The pictures stay on the card
+// and are read one at a time: all of them together take more memory than the
+// menu has.
+std::FILE* open_moving(const std::string& path, MovingPicture& out);
+bool read_moving(std::FILE* file, const MovingPicture& picture, int index, std::vector<std::uint8_t>& out);
 
 // .p3t files in the themes folder that have not been unpacked yet, or were
 // unpacked by a version that could do less.

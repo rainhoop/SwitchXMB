@@ -144,10 +144,13 @@ int main() {
     const Theme flip = scene_to("Flip", sample::packed_scene(sample::scene()));
     check(!flip.moving.empty() && !flip.picture.empty() && flip.waves == 4, "pictures of a scene become a background");
     MovingPicture film;
-    const std::atomic<bool> go{false};
-    check(load_moving(flip.moving, film, go), "a moving background is read");
+    std::FILE* opened = open_moving(flip.moving, film);
+    check(opened != nullptr, "a moving background is read");
+    std::vector<std::uint8_t> one, two;
+    const bool got = opened != nullptr && read_moving(opened, film, 1, two) && read_moving(opened, film, 0, one);
+    if (opened != nullptr) std::fclose(opened);
     check(film.width == 256 && film.height == 128 && film.format == 1 && film.frames == 3 &&
-              film.data.size() == 3 * 16384 && film.data[16384] == 0xE0,
+              got && one.size() == 16384 && two.size() == 16384 && two[0] == 0xE0,
           "its pictures are in order");
     check(film.frame_ms == 250 && film.fade_ms == 100, "its speed comes from the script");
     const Theme solid = scene_to("Solid", sample::packed_scene(sample::scene(true)));
@@ -157,7 +160,7 @@ int main() {
     const P3tImport again = import_new_p3t();
     check(again.added == 0 && again.renewed.size() == 1 && !new_p3t_files(), "and unpacked once more");
     write(std::string(kThemeDir) + "/Flip/background.anim", "XMBA");
-    check(!load_moving(flip.moving, film, go), "a damaged background is refused");
+    check(open_moving(flip.moving, film) == nullptr, "a damaged background is refused");
     store("sdmc:/bad.p3t", {'n', 'o'});
     check(!import_p3t("sdmc:/bad.p3t", std::string(kThemeDir) + "/Bad").empty(), "another file is refused");
     // Damaged files may fail, but must not crash or hang.
