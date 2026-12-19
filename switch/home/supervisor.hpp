@@ -84,6 +84,7 @@ class Supervisor {
   std::uint64_t closing_since_ = 0;
   bool lock_in_games_ = false;
   bool locked_ = false;
+  std::uint64_t covered_since_ = 0;  // asleep over a game, with our black picture in front of it
   Music music_ = Music::none;
   std::uint64_t music_at_ = 0;       // homebrew in the menu's place: start a little later
   bool first_ = true;

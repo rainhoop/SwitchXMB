@@ -1,6 +1,9 @@
 # Options, folders, hiding, views, information and errors.
 press a
 settle
+expect game:all
+press down
+settle
 press x
 wait 0.6
 expect panel=Запустить

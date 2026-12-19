@@ -178,6 +178,23 @@ Colour sticker(const Shape& s, const Point& p) {
   return over(hex(0x5a1030, 0.40f * step(-7.0f, -2.5f, d)), c);
 }
 
+// Clear glass cut to the shape of the glyph: what is behind shows through, the
+// edge gathers the light, a soft sheen lies on the upper half.
+Colour glass(const Shape& s, const Point& p) {
+  const float body = 0.36f + 0.18f * step(0.35f, 1.0f, p.h);
+  const float curve = p.h + 0.10f * std::sin(p.u * 3.14159f);
+  const float sheen = 0.46f * step(0.62f, 0.10f, curve) * step(0.56f, 0.50f, curve) * step(1.6f, 3.4f, p.d);
+  const float lit = 0.5f - 0.5f * (p.ny * 0.86f + p.nx * 0.50f);  // the light comes from the upper left
+  const float rim = step(3.6f, 0.6f, p.d) * (0.66f + 0.34f * lit);
+  const float inner = step(7.5f, 3.2f, p.d) * step(2.2f, 3.8f, p.d) * (1.0f - lit) * 0.22f;
+  Colour c = mix(hex(0xf2f7ff), hex(0xffffff), rim);
+  c = mix(c, hex(0x5d7188), inner);
+  c.a = cover(p.d) * std::min(1.0f, body + sheen + 0.92f * rim);
+  Colour under = shadow(s, p, 0.46f);
+  under.a *= p.d > 0.0f ? 0.35f : 1.0f;  // clear: hardly any of it inside
+  return over(under, c);
+}
+
 void draw(const Shape& shape, Style style, const std::string& path) {
   SDL_Surface* out = SDL_CreateRGBSurfaceWithFormat(0, kOut, kOut, 32, SDL_PIXELFORMAT_RGBA32);
   for (int oy = 0; oy < kOut; ++oy) {
@@ -217,15 +234,16 @@ int main(int argc, char** argv) {
   if (argc < 2) return 2;
   namespace fs = std::filesystem;
   const fs::path root = argv[1];
-  static constexpr std::array<std::pair<const char*, Style>, 8> kSets{{
-      {"night", chrome}, {"emerald", plain<0xb4e6d4>}, {"ocean", plain<0xb5d6f2>}, {"aurora", outline},
+  static constexpr std::array<std::pair<const char*, Style>, 9> kSets{{
+      {"icon_sets/glass", glass}, {"night", chrome}, {"emerald", plain<0xb4e6d4>}, {"ocean", plain<0xb5d6f2>}, {"aurora", outline},
       {"neon", plain<0xdcc0f0>}, {"graphite", pixels}, {"sunset", plain<0xf5cdb4>}, {"sakura", sticker}}};
   for (const auto& entry : fs::recursive_directory_iterator(root / "icons")) {
     if (entry.path().extension() != ".png") continue;
     Shape shape;
     if (!load(entry.path().string(), shape)) return 1;
     for (const auto& [name, style] : kSets) {
-      const fs::path to = root / "themes" / name / "icons" / fs::relative(entry.path(), root / "icons");
+      const bool theme = std::string(name).find('/') == std::string::npos;
+      const fs::path to = (theme ? root / "themes" / name : root / name) / "icons" / fs::relative(entry.path(), root / "icons");
       fs::create_directories(to.parent_path());
       draw(shape, style, to.string());
     }

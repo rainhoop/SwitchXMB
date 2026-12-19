@@ -74,7 +74,7 @@ expect picture:none
 press b
 settle
 refute picture:
-# icons of another theme, then back
+# icons of another theme, the glass ones, then back
 hold up 20
 settle
 press down 2
@@ -88,13 +88,25 @@ press down
 settle
 press a
 wait 1
-expect icons:romfs:/themes/neon
+expect icons:romfs:/themes/
 press b
 settle
 shot icons_changed
 press a
 settle
 press up
+press right 2
+settle
+expect icons:romfs:/icon_sets/glass
+shot icon_grid_glass
+press a
+wait 1
+press b
+settle
+shot icons_glass
+press a
+settle
+press left 2
 press a
 settle
 expect icons:of-theme

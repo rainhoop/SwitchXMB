@@ -1,6 +1,9 @@
 # Choosing a cover, a background and a film for a game.
 settle
 wait 1
+expect game:all
+press down
+settle
 expect game:0100
 shot big_cover
 press x

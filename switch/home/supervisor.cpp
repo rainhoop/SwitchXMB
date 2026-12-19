@@ -17,6 +17,7 @@ constexpr std::uint64_t kMenuHealthy = 60'000;
 constexpr std::uint64_t kTitleSettles = 1'500;  // suspending a game that is still starting breaks am
 constexpr std::uint64_t kSwitchWait = 1'500;
 constexpr std::uint32_t kScreenSettles = 300;
+constexpr std::uint64_t kSleepFails = 5'000;
 
 }  // namespace
 
@@ -77,6 +78,7 @@ void Supervisor::start_menu() {
     if (host_.music_start()) music_ = Music::playing;
   }
   switching_ = false;
+  covered_since_ = 0;
   ready_ = false;
   pending_ = {};
   menu_since_ = host_.now_ms();
@@ -108,6 +110,14 @@ void Supervisor::step() {
 
   if (switching_ && host_.now_ms() - switching_since_ >= kSwitchWait) {
     host_.log("home: the screen was not confirmed, going on");
+    start_menu();
+  }
+
+  // The console refused to sleep: the game must not stay behind the black picture.
+  if (covered_since_ != 0 && host_.now_ms() - covered_since_ >= kSleepFails) {
+    host_.log("sleep: no word about waking up, going on");
+    host_.music_pause(false);
+    locked_ = true;
     start_menu();
   }
 
@@ -319,14 +329,24 @@ void Supervisor::on_event(Event event) {
         host_.applet_tell(going);
         host_.pause(100);  // a few frames to notice
       }
+      // The game leaves the screen before the sleep, else its last frame is the
+      // first thing to be seen after it, until the lock screen has been opened.
+      if (screen_ == Screen::title && lock_in_games_ && !switching_ && covered_since_ == 0 &&
+          host_.now_ms() - title_since_ >= kTitleSettles) {
+        host_.home_front();
+        host_.pause(kScreenSettles);
+        covered_since_ = host_.now_ms();
+      }
       host_.sleep();
       return;
     case Event::awake:
       host_.awake();
       host_.music_pause(false);
       if (screen_ == Screen::title && lock_in_games_ && !switching_) {
-        host_.home_front();
-        host_.pause(kScreenSettles);
+        if (covered_since_ == 0) {
+          host_.home_front();
+          host_.pause(kScreenSettles);
+        }
         locked_ = true;
         return start_menu();
       }

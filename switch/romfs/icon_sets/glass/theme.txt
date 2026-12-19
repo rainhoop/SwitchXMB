@@ -1,0 +1,6 @@
+name=Glass
+name_ru=Стекло
+author=rainhoop
+top=#16242f
+bottom=#5d8296
+icons=color

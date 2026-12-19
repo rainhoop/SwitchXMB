@@ -7,6 +7,8 @@ expect song=Долгая дорога
 expect place=2 / 3
 shot home_music
 # Starting a game leaves the queue to the service
+press down
+settle
 press a
 wait 1
 called launch

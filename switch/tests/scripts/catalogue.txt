@@ -15,6 +15,17 @@ expect settings/theme/catalogue:find
 press down
 settle
 expect tz:A104
+# One press too many to the left does not leave the catalogue
+press left 3
+tap 0.1 0.5
+settle
+expect settings/theme/catalogue:
+press down
+settle
+press up 9
+press down
+settle
+expect tz:A104
 shot catalogue
 # Y: the picture over the whole screen, a better one is fetched
 press y

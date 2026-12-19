@@ -1,5 +1,7 @@
 # English, strip status bar, optional columns, per-game art, touch.
 settle
+press down
+settle
 wait 1.5
 called music sdmc:/switch/SwitchXMB/titles/0100000000010000/music.ogg
 shot art

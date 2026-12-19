@@ -4,6 +4,9 @@ wait 1.5
 shot boot
 press a
 settle
+expect game:all
+press down
+settle
 expect game:0100
 shot game
 press down 3

@@ -100,7 +100,7 @@ constexpr std::array<wave_look, 12> kWaveLooks{{
     {2, 0.00f, 0.00f, 0.15f, 0.15f, 5.2f, 0.10f, 0.8f, 1.0f, 0.3f, 0.13f, 1.00f, 1.6f, 0.0f},
     {1, 0.00f, 0.00f, 0.30f, 0.24f, 1.4f, 0.48f, 0.9f, 1.5f, 0.8f, 0.145f, 1.00f, 0.6f, 0.0f},
     {3, -0.10f, 0.20f, 0.30f, 0.62f, 1.0f, 0.42f, 0.9f, 1.5f, 0.2f, 0.11f, 0.62f, 0.0f, 0.0f, 0, 1.0f},
-    {2, -0.02f, 0.08f, 0.24f, 0.20f, 1.2f, 0.36f, 0.9f, 1.2f, 0.5f, 0.10f, 0.92f, 0.8f, 0.0f},
+    {1, -0.10f, 0.00f, 0.26f, 0.36f, 1.2f, 0.30f, 0.9f, 1.0f, 0.4f, 0.11f, 0.95f, 1.0f, 0.0f, 2, 0.35f},
 }};
 
 enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kClock, kLockClock, kStyleCount };
@@ -774,18 +774,23 @@ struct Launcher::Impl {
     if (!placed && titles_ready) {
       placed = true;
       for (std::size_t i = 0; i < columns.size(); ++i) {
-        if (columns[i].id == "game") focus_first_game(columns[i].level, running_game());
+        if (columns[i].id == "game") focus_all_games(columns[i].level);
       }
     }
   }
 
-  // `wanted`, when it is in the list, else the first one.
-  static void focus_first_game(Level& level, std::uint64_t wanted = 0) {
-    const bool listed = std::any_of(level.items.begin(), level.items.end(), [wanted](const Item& item) {
-      return wanted != 0 && item.title_id == wanted;
-    });
+  // The menu opens on "All games".
+  static void focus_all_games(Level& level) {
     for (std::size_t i = 0; i < level.items.size(); ++i) {
-      if (level.items[i].title_id == 0 || (listed && level.items[i].title_id != wanted)) continue;
+      if (level.items[i].key != "all") continue;
+      level.selected = static_cast<int>(i);
+      level.position = static_cast<float>(i);
+      return;
+    }
+  }
+  static void focus_first_game(Level& level) {
+    for (std::size_t i = 0; i < level.items.size(); ++i) {
+      if (level.items[i].title_id == 0) continue;
       level.selected = static_cast<int>(i);
       level.position = static_cast<float>(i);
       return;
@@ -1936,6 +1941,7 @@ struct Launcher::Impl {
   }
 
   static constexpr const char* kStandardIcons = "standard";
+  static constexpr const char* kGlassIcons = "romfs:/icon_sets/glass";  // belongs to no theme
 
   // The settings a theme brings; whatever it leaves out stays as it is.
   static Settings with_theme(Settings out, const Theme& t) {
@@ -2045,8 +2051,10 @@ struct Launcher::Impl {
       out.push_back(std::move(item));
     };
     constexpr const char* kOwn = "romfs:/icons/";
+    const Theme glass = load_theme(kGlassIcons, russian);
     const Theme* chosen = nullptr;  // what the theme itself shows
     if (!theme.icon_set.empty()) {
+      if (theme.icon_set == kGlassIcons) chosen = &glass;
       for (const Theme& entry : all_themes()) {
         if (entry.path == theme.icon_set && entry.icons) chosen = &entry;
       }
@@ -2057,6 +2065,8 @@ struct Launcher::Impl {
         S("Меняются вместе с темой", "Change together with the theme"), chosen,
         chosen != nullptr ? chosen->path + "/icons/" : kOwn);
     add(kStandardIcons, S("Стандартные", "Standard"), S("Белые, как на PS3", "White, as on PS3"), nullptr, kOwn);
+    add(kGlassIcons, S("Стекло", "Glass"), S("Прозрачные, сквозь них видны волны", "Clear, the waves show through"),
+        &glass, glass.path + "/icons/");
     for (const Theme& entry : all_themes()) {
       if (!entry.icons) continue;
       add(entry.path, entry.name,
@@ -2081,6 +2091,7 @@ struct Launcher::Impl {
   std::string icons_name() {
     if (settings.icons.empty()) return S("Из темы", "From the theme");
     if (settings.icons == kStandardIcons) return S("Стандартные", "Standard");
+    if (settings.icons == kGlassIcons) return S("Стекло", "Glass");
     for (const Theme& entry : all_themes()) {
       if (entry.path == settings.icons && entry.icons) return entry.name;
     }
@@ -5537,7 +5548,8 @@ struct Launcher::Impl {
         if (cover) return select(level.selected - step);
         if (grid && level.selected % across != 0) return select(level.selected - 1);
         if (!stack.empty()) {
-          if (repeat == 0) go_back();
+          // Easily pressed once too often while leafing: only B leaves the catalogue.
+          if (repeat == 0 && level.id != "catalogue") go_back();
           return;
         }
         return go_category(category - 1);
@@ -5677,7 +5689,7 @@ struct Launcher::Impl {
       if (hit >= 0 && hit < static_cast<int>(columns.size())) go_category(hit);
       return;
     }
-    if (!stack.empty() && x < 440.0f && !wide_mode(active())) {
+    if (!stack.empty() && x < 440.0f && !wide_mode(active()) && active().id != "catalogue") {
       return go_back();
     }
     if (settings.game_video != 2 && film_ready() && x > film_box.x && x < film_box.x + film_box.width &&
@@ -7484,6 +7496,16 @@ struct Launcher::Impl {
       if (soft > 0.004f && blur_a.valid()) gfx->draw_target(blur_a, screen, blend_mode::alpha, soft);
       gfx->draw_rect(screen, color{0.0f, 0.0f, 0.0f, std::max(0.14f * blur_t, 0.26f * strong)});
     }
+    const bool covered = lock_t > 0.999f;  // by the lock screen: nothing of the menu is drawn
+    if (!covered) draw_menu(bar, under);
+    draw_lock();
+    if (const float black = std::max(launch_t, dark_t); black > 0.004f) {
+      fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, black});
+    }
+    gfx->end_frame();
+  }
+
+  void draw_menu(float bar, float under) {
     draw_cross(under);
     draw_big_cover(under);
     draw_player();
@@ -7507,11 +7529,6 @@ struct Launcher::Impl {
       draw_text(kPanel, notice, 960.0f, 1028.0f, a, Align::center);
     }
     draw_boot();
-    draw_lock();
-    if (const float black = std::max(launch_t, dark_t); black > 0.004f) {
-      fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, black});
-    }
-    gfx->end_frame();
   }
 
   void set_size(int w, int h) {

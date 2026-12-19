@@ -52,6 +52,14 @@ void main() {
   float g16 = g4 * g4; g16 *= g16;
   float g64 = g16 * g16; g64 *= g64;
 
+  if (u_form.y > 1.5) {  // veil: only the light that passes through
+    float rim = 1.0 - abs(v);
+    float a = 1.0 - exp(-density * (1.0 + u_material.z * exp(-rim * 16.0)) * path);
+    a *= smoothstep(0.0, 1.5, rim / max(fwidth(v), 1e-5)) * smoothstep(0.0, 0.05 + 0.95 * u_form.z, rim + 0.012);
+    a *= u_material.y * (0.55 + 0.45 * v_look.y) * u_gain / (1.0 + 0.25 * v_look.w);
+    color = vec4(mix(u_light, vec3(1.0), smoothstep(0.35, 1.0, a) * 0.65) * min(a, 1.0), 1.0);
+    return;
+  }
   if (u_form.y > 0.5) {  // curtain: bright hem, rays fading upwards
     float up = 0.5 * (v + 1.0);
     float u = v_look.y;

@@ -5,4 +5,4 @@ wait 4.2
 shot startup_warning
 wait 3.2
 settle
-expect game:0100
+expect game:all

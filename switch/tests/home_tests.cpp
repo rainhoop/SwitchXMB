@@ -255,16 +255,34 @@ void later_tests() {
     r.world.say(Command::ready, kLockInGames);
     r.steps();
     r.game();
+    r.world.clock += 3000;
     r.world.events.push_back(Event::sleep);
     r.world.events.push_back(Event::awake);
     r.steps();
-    check(r.world.took() == "sleep;home;menu;" && r.world.seen.locked == 1 && r.world.seen.title == 5, "the lock screen comes before the game");
+    check(r.world.took() == "home;sleep;menu;" && r.world.seen.locked == 1 && r.world.seen.title == 5, "the lock screen comes before the game");
     r.world.say(Command::ready, kLockInGames);
     r.ask(Command::resume);
     check(r.world.took() == "game;" && r.home.screen() == Run::Screen::title, "and then the game");
     r.world.clock += 3000;
     r.to_menu();
     check(r.world.seen.locked == 0, "an ordinary visit to the menu is not locked");
+    r.world.say(Command::ready, kLockInGames);
+    r.ask(Command::resume);
+    (void)r.world.took();
+    r.world.events.push_back(Event::sleep);  // right after the start: am must not be disturbed
+    r.world.events.push_back(Event::awake);
+    r.steps();
+    check(r.world.took() == "sleep;home;menu;" && r.world.seen.locked == 1, "a game that has just started is covered later");
+    r.world.say(Command::ready, kLockInGames);
+    r.ask(Command::resume);
+    r.world.clock += 3000;
+    (void)r.world.took();
+    r.world.events.push_back(Event::sleep);
+    r.steps();
+    check(r.world.took() == "home;sleep;", "the game leaves the screen before the sleep");
+    r.world.clock += 6000;
+    r.steps();
+    check(r.world.took() == "menu;" && r.world.seen.locked == 1, "a sleep that never came does not leave a black screen");
   }
 }
 

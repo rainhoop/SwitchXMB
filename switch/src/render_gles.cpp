@@ -481,7 +481,8 @@ struct renderer::impl {
     glEnable(GL_BLEND);
     // Premultiplied: the cloth adds its light and takes some of what is behind
     // it, so shaded sides are darker and crossing folds keep their shape.
-    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
+    // The flat veil is light alone: it brightens what is there and never darkens.
+    glBlendFuncSeparate(GL_ONE, look.kind == 2 ? GL_ONE_MINUS_SRC_COLOR : GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
     glDrawElementsInstanced(GL_TRIANGLES, silk_index_count, GL_UNSIGNED_SHORT, nullptr, look.sheets);
     ++draw_calls;
     if (params.sparks > 0.0f) {
@@ -491,7 +492,13 @@ struct renderer::impl {
       ++draw_calls;
     }
     glBindVertexArray(0);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    blend_over();
+  }
+
+  // What is opaque stays opaque: with one formula for colour and alpha every
+  // half-transparent shape left a hole in the picture it was drawn into.
+  static void blend_over() {
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   }
 
   static void apply_blend(blend_mode mode) {
@@ -503,7 +510,7 @@ struct renderer::impl {
     } else if (mode == blend_mode::additive_premultiplied) {
       glBlendFunc(GL_ONE, GL_ONE);
     } else {
-      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      blend_over();
     }
   }
 

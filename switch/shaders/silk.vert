@@ -37,7 +37,7 @@ float gust(float u, float s) {
 // Screen x, screen y (both in half screen heights) and depth.
 vec3 cloth(float u, float v, float s) {
   float t = u_time;
-  if (u_form.y > 0.5) {  // a hanging curtain that folds sideways
+  if (u_form.y > 0.5 && u_form.y < 1.5) {  // a hanging curtain that folds sideways
     float a = u * 6.0 + t * 0.17 + s * 2.4, b = u * 14.0 - t * 0.23 + s * 1.1;
     float x = u * u_aspect + u_motion.y * (0.34 * sin(a) + 0.13 * sin(b)) + v * 0.07;
     float z = u_motion.y * (0.42 * cos(a) + 0.15 * cos(b));
@@ -50,6 +50,10 @@ vec3 cloth(float u, float v, float s) {
   float a = u_shape.w * open * v;
   float b = u_shape.w * u_motion.y * (sin(ripple + u * 2.1 + t * 0.26 + s * 1.7) +
                                       0.38 * sin(ripple * 1.9 - u * 3.3 - t * 0.19 + s * 3.1));
+  if (u_form.y > 1.5) {  // a smooth veil, seen without perspective
+    float q = cos(turn), w = sin(turn);
+    return vec3(u * u_aspect, centre(u, s) + a * q - b * w, a * w + b * q);
+  }
   // Creases run slantwise over the cloth, strongest where the wind is.
   float wind = gust(u, s);
   b += u_shape.w * 0.115 * wind * (1.0 - 0.7 * u_form.z) *
@@ -62,7 +66,7 @@ vec3 cloth(float u, float v, float s) {
 float hash(float n) { return fract(sin(n) * 43758.5453); }
 
 // The eye stands 2.6 half screens away from the cloth.
-vec2 seen(vec3 p) { return p.xy * (2.6 / max(2.6 - p.z, 1.2)); }
+vec2 seen(vec3 p) { return u_form.y > 1.5 ? p.xy : p.xy * (2.6 / max(2.6 - p.z, 1.2)); }
 
 void main() {
   v_corner = vec2(0.0);
@@ -102,6 +106,6 @@ void main() {
   gl_Position = vec4(at.x / u_aspect, at.y, 0.0, 1.0);
   v_place = vec2(u, p.z);
   float light = 0.5 + 0.5 * sin(u * 2.4 - u_time * 0.31 + s * 2.2 + v * 0.8);
-  if (u_form.y > 0.5) light = u;  // the curtain draws its rays along u
+  if (u_form.y > 0.5 && u_form.y < 1.5) light = u;  // the curtain draws its rays along u
   v_look = vec4(v, light, 0.0, s);
 }
