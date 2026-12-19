@@ -210,6 +210,15 @@ enum class SystemAction {
   amiibo_owner,
   amiibo_erase,
   amiibo_restore,
+  restart_menu,  // SwitchXMB itself; the launcher leaves afterwards
+};
+
+// What the service should know, in place of the HOME menu only.
+struct HomeOptions {
+  bool lock_in_games = false;
+  bool power_to_menu = false;  // music plays: the power button only turns the screen off
+  bool dark = false;           // it is off
+  bool operator==(const HomeOptions&) const = default;
 };
 
 // SwitchXMB in the place of the HOME menu, see switch/home.
@@ -221,6 +230,7 @@ struct HomeMenu {
   std::string app;            // the suspended "game" is this .nro
   bool locked = false;        // the console woke up in a game: lock screen first
   bool old_service = false;   // of another version, knows less
+  std::uint32_t power_keys = 0;  // presses of the power button, with power_to_menu
   home::Music music = home::Music::none;  // what the service does with ours
 };
 
@@ -257,7 +267,7 @@ class Platform {
   virtual const HomeMenu& home() = 0;
   virtual void resume_title() = 0;
   virtual void close_title() = 0;  // returns at once, home() tells when it is gone
-  virtual void home_options(bool lock_in_games) = 0;
+  virtual void home_options(const HomeOptions& options) = 0;
   virtual void take_music_back() = 0;  // home().music tells when
   // Compares megabytes on the card: on a worker thread.
   virtual home::InstallState home_install_state() = 0;
@@ -310,6 +320,7 @@ class Platform {
 
   // No dimming and no sleep while something is watched or listened to.
   virtual void keep_awake(bool on) = 0;
+  virtual void backlight(bool on) = 0;
 
   // Artwork from the internet, see artwork.hpp.
   virtual void art_key(const std::string& key) = 0;

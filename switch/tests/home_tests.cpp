@@ -103,6 +103,7 @@ struct World final : Host {
   void home_front() override { calls += "home;"; }
   void sleep() override { calls += "sleep;"; }
   void awake() override {}
+  void light() override { calls += "light;"; }
   void power(bool reboot) override { calls += reboot ? "reboot;" : "off;"; }
   int failed_starts() override { return starts; }
   void set_failed_starts(int count) override { starts = count; }
@@ -235,6 +236,36 @@ void later_tests() {
     r.world.events.push_back(Event::awake);
     r.steps();
     check(quiet && !r.world.muted, "silent while the console sleeps");
+  }
+  {  // music with the screen off
+    Run r;
+    r.world.say(Command::ready);
+    r.steps();
+    r.world.took();
+    r.world.events.push_back(Event::power_button);
+    r.steps();
+    check(r.world.took() == "tell;sleep;", "the power button sends the console to sleep");
+    r.world.say(Command::ready, kPowerToMenu);
+    r.steps();
+    r.world.events.push_back(Event::power_button);
+    r.steps();
+    check(r.world.took() == "tell;" && r.world.seen.power_keys == 1 && r.world.seen.sleeping == 0, "with music only the menu hears of it");
+    r.world.say(Command::ready, kPowerToMenu | kScreenOff);
+    r.steps();
+    r.world.events.push_back(Event::home);
+    r.steps();
+    check(r.world.took() == "tell;" && r.world.seen.power_keys == 2, "HOME lights the screen too");
+    r.world.events.push_back(Event::power_button);
+    r.steps();
+    check(r.world.took() == "tell;sleep;", "a menu that does not answer is not waited for");
+    r.world.say(Command::ready, kPowerToMenu | kScreenOff);
+    r.steps();
+    r.world.events.push_back(Event::sleep);
+    r.steps();
+    check(r.world.took() == "tell;sleep;", "an empty battery is not for the menu to decide");
+    r.world.applet = false;
+    r.steps(2);
+    check(r.world.took().starts_with("light;"), "a menu that breaks off leaves no dark screen");
   }
   {
     Run r;

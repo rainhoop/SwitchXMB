@@ -30,6 +30,8 @@ enum class Command : std::uint32_t {
 
 // Options the menu sends along with Command::ready, in Request::title.
 inline constexpr std::uint64_t kLockInGames = 1;  // a lock screen also after sleeping in a game
+inline constexpr std::uint64_t kPowerToMenu = 2;  // music plays: the power button only tells the menu
+inline constexpr std::uint64_t kScreenOff = 4;    // the menu has turned the backlight off
 // Request::text of Command::ready: how long opening took, for home.log.
 
 enum class Music : std::uint32_t { none, playing, handed_over };
@@ -55,6 +57,8 @@ struct Status {
   std::uint32_t locked = 0;      // woke up in a game: lock screen first, then back to it
   Music music = Music::none;
   char app[256] = {};            // the suspended "game" is this .nro
+  // Since 1.13
+  std::uint32_t power_keys = 0;  // counts presses of the power button left to the menu
 };
 
 inline constexpr std::size_t kOldStatus = 32;  // before 1.7

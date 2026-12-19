@@ -10,7 +10,7 @@
 // so the rules are tested on a computer (tests/home_tests.cpp).
 namespace xmb::home {
 
-enum class Event { home, foreground, sleep, awake, card_removed, reboot, shutdown };
+enum class Event { home, foreground, sleep, awake, card_removed, reboot, shutdown, power_button };
 
 class Host {
  public:
@@ -43,6 +43,7 @@ class Host {
 
   virtual void sleep() = 0;
   virtual void awake() = 0;  // writes down how the night went
+  virtual void light() = 0;  // the backlight, after a menu that left it off
   virtual void power(bool reboot) = 0;
 
   // Starts of the console that never reached the menu; kept on the card.
@@ -72,6 +73,8 @@ class Supervisor {
   void give_up(const char* why);
   void forget_title();
   void go_to_bed();
+  void lit();
+  void tell_power();
   void note(const char* format, std::uint64_t ms);
   Status status() const;
 
@@ -84,6 +87,10 @@ class Supervisor {
   int closing_ = 0;                  // 1 asked to exit, 2 killed
   std::uint64_t closing_since_ = 0;
   bool lock_in_games_ = false;
+  bool power_to_menu_ = false;
+  bool dark_ = false;                // the menu plays music with the screen off
+  bool power_unheard_ = false;       // the menu has not answered the last press
+  std::uint32_t power_keys_ = 0;
   bool locked_ = false;
   // Power pressed in a game: the menu opens behind the black picture first, so
   // that the lock screen is there the moment the console wakes up.

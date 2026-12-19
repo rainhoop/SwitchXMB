@@ -335,7 +335,8 @@ struct renderer::impl {
   GLuint silk_vao = 0;
   GLuint silk_indices = 0;
   GLsizei silk_index_count = 0;
-  GLuint glass_texture = 0;  // blurred scene shown through the panes
+  GLuint glass_texture = 0;  // blurred
+  GLuint glass_sharp = 0;  // blurred scene shown through the panes
   std::array<GLuint, 3> video_planes{};
   int video_width = 0;
   int video_height = 0;
@@ -761,7 +762,7 @@ struct renderer::impl {
         *program = {};
       }
     }
-    glass_texture = 0;
+    glass_texture = glass_sharp = 0;
     ready = false;
   }
 };
@@ -1136,6 +1137,7 @@ void renderer::destroy_render_target(render_target& value) {
       value.texture_ == impl_->glass_texture) {
     impl_->glass_texture = 0;
   }
+  if (impl_ != nullptr && value.texture_ != 0 && value.texture_ == impl_->glass_sharp) impl_->glass_sharp = 0;
   if (value.framebuffer_ != 0) {
     const GLuint framebuffer = value.framebuffer_;
     glDeleteFramebuffers(1, &framebuffer);
@@ -1279,12 +1281,26 @@ void renderer::draw_background(const background_params& params) {
   impl_->draw_waves(params);
 }
 
-void renderer::set_glass_source(const render_target& blurred) {
-  if (impl_) impl_->glass_texture = blurred.texture_;
+void renderer::set_glass_source(const render_target& sharp, const render_target& blurred) {
+  if (!impl_) return;
+  impl_->glass_texture = blurred.texture_;
+  impl_->glass_sharp = sharp.texture_;
 }
 
-void renderer::draw_glass(const rect& destination, color tint, float amount) {
-  if (!impl_ || !impl_->ready || destination.empty() || impl_->glass_texture == 0) return;
+bool renderer::copy_screen(render_target& into) {
+  if (!impl_ || !into.valid() || into.samples_ > 1) return false;
+  impl_->flush_shapes();
+  impl_->flush_batch();
+  glDisable(GL_SCISSOR_TEST);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, into.framebuffer_);
+  glBlitFramebuffer(0, 0, into.width_, into.height_, 0, 0, into.width_, into.height_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glBindFramebuffer(GL_FRAMEBUFFER, impl_->current_framebuffer);
+  return true;
+}
+
+void renderer::draw_glass(const rect& pane, color tint, float amount, const glass_look& look) {
+  if (!impl_ || !impl_->ready || pane.empty() || impl_->glass_texture == 0) return;
   impl_->flush_shapes();
   impl_->flush_batch();
   const GLuint p = impl_->glass_program;
@@ -1292,10 +1308,20 @@ void renderer::draw_glass(const rect& destination, color tint, float amount) {
   glUniform2f(impl::at(p, "u_viewport"), static_cast<float>(impl_->frame_width),
               static_cast<float>(impl_->frame_height));
   glUniform1i(impl::at(p, "u_texture"), 0);
+  glUniform1i(impl::at(p, "u_sharp"), 1);
   glUniform1f(impl::at(p, "u_tint"), amount);
+  const float radius = std::min(look.radius, std::min(pane.width, pane.height) * 0.5f);
+  glUniform4f(impl::at(p, "u_size"), pane.width * 0.5f, pane.height * 0.5f, look.shadow, look.unit);
+  glUniform4f(impl::at(p, "u_shape"), radius, std::clamp(look.lens, 1.0f, std::max(radius, 1.0f)), look.thickness, look.frost);
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, impl_->glass_sharp != 0 ? impl_->glass_sharp : impl_->glass_texture);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, impl_->glass_texture);
-  impl_->draw_custom_quad(destination, tint);
+  impl_->draw_custom_quad({pane.x - look.shadow, pane.y - look.shadow, pane.width + look.shadow * 2.0f,
+                           pane.height + look.shadow * 2.0f}, tint);
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glActiveTexture(GL_TEXTURE0);
 }
 
 bool renderer::add_depth(render_target& target) {

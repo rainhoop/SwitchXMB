@@ -1,0 +1,67 @@
+# Music with the screen off, in place of the HOME menu.
+settle
+wait 1
+called music back;
+wait 1
+expect song=Долгая дорога
+# The power button turns only the screen off
+power
+wait 0.5
+expect dark
+called screen off;
+press a
+wait 0.5
+expect dark
+expect song=
+# and on again: the lock screen with a small window of the player
+power
+wait 1.5
+refute dark
+called screen on;
+expect locked
+shot lock_music
+press y
+wait 0.3
+expect paused
+expect locked
+shot lock_music_paused
+press y
+press r
+wait 0.5
+expect song=Огни за рекой
+expect locked
+quiet
+wait 1
+heard
+# Nobody there: dark again instead of asleep, the music plays on
+wait 31
+expect dark
+called screen off;
+# The battery runs low: the console sleeps after all
+battery 9
+wait 2
+called sleep ;
+sleep
+wait 1.5
+refute dark
+called screen on;
+expect paused
+press a
+wait 1
+refute locked
+# SwitchXMB itself opens again
+press left 5
+settle
+expect users
+press up 5
+settle
+press a
+settle
+press down
+settle
+expect power:restart
+shot power
+press a
+wait 0.5
+called restart_menu ;
+exit

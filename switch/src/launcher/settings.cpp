@@ -48,6 +48,7 @@ constexpr Field kFields[] = {
     {"game_music", &Settings::game_music, 0, 1},
     {"music_shuffle", &Settings::music_shuffle, 0, 1},
     {"music_repeat", &Settings::music_repeat, 0, 2},
+    {"music_dark", &Settings::music_dark, 0, 4},
     {"music_in_games", &Settings::music_in_games, 0, 1},
     {"homebrew_memory", &Settings::homebrew_memory, 0, 1},
     {"lock_screen", &Settings::lock_screen, 0, 2},

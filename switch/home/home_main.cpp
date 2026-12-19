@@ -297,7 +297,7 @@ class Console final : public xmb::home::Host {
         case 22: case 27: case 28: case 29: case 32:
           // 22 is the power button; the rest is the system: heat, empty battery, idle time, TV.
           if (message != 22) write_log("the system asks for sleep, message %u", message);
-          event = Event::sleep;
+          event = message == 22 ? Event::power_button : Event::sleep;
           return true;
         case 26: event = Event::awake; return true;
         case 33:
@@ -516,6 +516,14 @@ class Console final : public xmb::home::Host {
     write_log("awake after %llu min, battery %d%% -> %d%%, %s, busy for %llu s of it",
               static_cast<unsigned long long>(minutes), before_.percent, now.percent,
               clock_text(now.time).c_str(), static_cast<unsigned long long>(beats_ * kStep / 1'000'000'000));
+  }
+  void light() override {
+    Result result = lblInitialize();
+    if (R_SUCCEEDED(result)) {
+      result = lblSwitchBacklightOn(0);
+      lblExit();
+    }
+    write_log("the menu left the screen off, on again -> 0x%x", result);
   }
   static void log_clock() { write_log("it is %s", clock_text(power_now().time).c_str()); }
   void beat() { ++beats_; }

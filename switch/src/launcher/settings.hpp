@@ -37,6 +37,7 @@ struct Settings {
   int music_shuffle = 0;
   int music_repeat = 0;    // 0 off, 1 the queue, 2 one song
   int music_in_games = 1;  // goes on in a game, in place of the HOME menu only
+  int music_dark = 2;      // with the screen off: 0 no, then at most 1 half an hour, 2 an hour, 3 three, 4 without end
   // Games
   int sort = 0;            // 0 recent, 1 name, 2 play time, 3 publisher
   int app_sort = 1;        // homebrew: 0 last started, 1 name, 2 author, 3 newest file

@@ -217,6 +217,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   int drawn = 0;
   bool driver_short = false;  // the graphics driver lives on the reserve
   bool asleep = false;
+  bool resting = false;
   bool unseen = false;  // opened right before the sleep: black until the console wakes up
   double busy = 0.0;  // CPU time of the frames
 
@@ -237,6 +238,23 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     }
     if (asleep) log_line("[xmb] awake");
     asleep = false;
+    if (launcher.dark()) {  // music with the screen off: ten looks a second, no picture
+      if (!resting) {
+        resting = true;
+        launcher.render();  // black
+        SDL_GL_SwapWindow(window);
+      }
+      svcSleepThread(100'000'000);
+      const u64 here = armGetSystemTick();
+      const double passed = static_cast<double>(here - last) * ticks_to_seconds;
+      last = here;
+      SDL_PumpEvents();
+      SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+      pad.poll(launcher, std::min(passed, 0.15));
+      launcher.update(passed);
+      continue;
+    }
+    resting = false;
     const u64 now = armGetSystemTick();
     const double elapsed = static_cast<double>(now - last) * ticks_to_seconds;
     last = now;

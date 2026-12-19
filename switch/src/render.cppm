@@ -212,6 +212,16 @@ class scene_mesh {
   friend class renderer;
 };
 
+// In pixels.
+struct glass_look {
+  float radius = 24.0f;
+  float lens = 24.0f;       // width of the edge that bends the light
+  float thickness = 20.0f;  // how far it bends it
+  float frost = 0.6f;       // 0 = clear, 1 = all blurred
+  float shadow = 0.0f;      // width of the shadow around it
+  float unit = 1.0f;        // one unit of the layout
+};
+
 struct scene_draw {
   const float* model = nullptr;  // 16 numbers, column by column
   color tint{};
@@ -356,10 +366,11 @@ class renderer {
   // intersecting translucent triangles cannot be solved by painter ordering.
   void draw_textured_triangles(std::span<const triangle_draw> draws);
 
-  // Frosted glass panes show `blurred` (a blurred copy of the frame) through
-  // themselves. Set it once per frame before draw_glass().
-  void set_glass_source(const render_target& blurred);
-  void draw_glass(const rect& destination, color tint, float amount);
+  // Panes of liquid glass show what is behind them: `sharp` and its blurred
+  // copy. Set both before draw_glass().
+  void set_glass_source(const render_target& sharp, const render_target& blurred);
+  bool copy_screen(render_target& into);  // of the same size as the screen
+  void draw_glass(const rect& pane, color tint, float amount, const glass_look& look);
 
   // 3D scenes. Corners are eight numbers: place, normal, place in the picture.
   bool create_scene_mesh(std::span<const float> corners, std::span<const std::uint16_t> indices, scene_mesh& out);

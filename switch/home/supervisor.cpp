@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace xmb::home {
 namespace {
@@ -29,6 +30,7 @@ Status Supervisor::status() const {
   out.locked = locked_ ? 1 : 0;
   out.sleeping = bed_ != Bed::none ? 1 : 0;
   out.music = bed_ != Bed::none ? Music::none : music_;  // nothing to take over before the sleep
+  out.power_keys = power_keys_;
   app_.copy(out.app, sizeof(out.app) - 1);
   std::strncpy(out.version, XMB_VERSION, sizeof(out.version) - 1);
   return out;
@@ -78,8 +80,11 @@ void Supervisor::start_menu() {
     music_at_ = 0;
     if (host_.music_start()) music_ = Music::playing;
   }
+  lit();
   switching_ = false;
   ready_ = false;
+  power_to_menu_ = false;
+  power_unheard_ = false;
   pending_ = {};
   menu_since_ = host_.now_ms();
   if (!host_.applet_start(Request{}, status())) {
@@ -90,6 +95,17 @@ void Supervisor::start_menu() {
   screen_ = Screen::menu;
   error_ = 0;
   locked_ = false;
+}
+
+// Whatever happened to a menu that had turned the screen off.
+void Supervisor::lit() {
+  if (std::exchange(dark_, false)) host_.light();
+}
+
+void Supervisor::tell_power() {
+  ++power_keys_;
+  power_unheard_ = true;
+  host_.applet_tell(status());
 }
 
 void Supervisor::menu_missed(const char* why) {
@@ -166,6 +182,9 @@ void Supervisor::read_requests() {
         ready_ = true;
         first_ = false;
         lock_in_games_ = (request.title & kLockInGames) != 0;
+        power_to_menu_ = (request.title & kPowerToMenu) != 0;
+        dark_ = (request.title & kScreenOff) != 0;
+        power_unheard_ = false;
         break;
       case Command::sleep: on_event(Event::sleep); break;
       case Command::close_title:
@@ -197,6 +216,7 @@ void Supervisor::applet_finished() {
   const Screen was = screen_;
   if (was == Screen::menu) read_requests();
   host_.applet_stop();
+  lit();
   screen_ = Screen::nothing;
   if (was != Screen::menu) {
     start_menu();
@@ -301,6 +321,7 @@ void Supervisor::on_home() {
       host_.home_front();
       return;
     case Screen::menu:
+      if (dark_) return tell_power();  // only lights the screen
       if (pending_.command == Command::homebrew) {  // a homebrew app runs in its place
         pending_ = {};
         host_.applet_stop();
@@ -332,6 +353,12 @@ void Supervisor::on_event(Event event) {
       note("home: the screen is free after %llu ms", host_.now_ms() - switching_since_);
       host_.pause(kScreenSettles);
       return start_menu();
+    case Event::power_button:
+      // A menu that does not answer must not keep the console from sleeping.
+      if (screen_ == Screen::menu && power_to_menu_ && !power_unheard_ && pending_.command == Command::none) {
+        return tell_power();
+      }
+      return on_event(Event::sleep);
     case Event::sleep:
       if (bed_ != Bed::none) return;  // on the way already
       host_.music_pause(true);

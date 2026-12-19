@@ -60,6 +60,7 @@ namespace {
 using xmb::render::background_params;
 using xmb::render::blend_mode;
 using xmb::render::color;
+using xmb::render::glass_look;
 using xmb::render::rect;
 using xmb::render::render_target;
 using xmb::render::renderer;
@@ -546,6 +547,7 @@ struct Launcher::Impl {
   int moving_after = -1;
   SceneStage stage;            // or its 3D scene
   double stage_time = 0.0;
+  double front_wait = 0.0;
   bool unpack_checked = false;
   Rgb top{};         // as drawn now
   Rgb bottom{};
@@ -635,6 +637,9 @@ struct Launcher::Impl {
   render_target scene_raw;  // resolved, its edges not smoothed yet
   render_target blur_a;
   render_target blur_b;
+  render_target front;      // the menu so far, behind windows of glass
+  render_target front_a;    // blurred
+  render_target front_b;
   float scene_scale = 0.0f;
   bool scene_aa = false;
   float auto_scale = 1.0f;  // of the waves
@@ -682,7 +687,14 @@ struct Launcher::Impl {
   bool locked = false;
   bool lock_resumes = false;  // unlocking returns to the game
   bool lock_touched = false;
-  std::optional<bool> lock_told;  // the service knows this much
+  std::optional<HomeOptions> home_told;  // the service knows this much
+  // Music with the screen off.
+  bool dark = false;
+  bool dark_by_hand = false;       // from the menu: any button lights it
+  bool dark_ends = false;          // asked the console to sleep
+  float dark_for = 0.0f;
+  float dark_silent = 0.0f;
+  std::uint32_t power_keys = 0;
   float lock_t = 0.0f;
   float idle = 0.0f;          // seconds without a button
   float idle_check = 0.0f;
@@ -1721,6 +1733,13 @@ struct Launcher::Impl {
       out.push_back(action("sleep", S("Спящий режим", "Sleep"), {}, sys("xmb/moon"),
                            [this] { run_action(SystemAction::sleep); }));
     }
+    out.push_back(action("restart", S("Перезапустить SwitchXMB", "Restart SwitchXMB"),
+                         S("Меню закроется и откроется снова.", "The menu closes and opens again."),
+                         sys("xmb/restart"), [this] {
+      const std::string error = platform.run(SystemAction::restart_menu, {});
+      if (!error.empty()) return message(S("Не удалось перезапустить", "Could not restart"), error);
+      exit = true;
+    }));
     out.push_back(action("reboot", S("Перезапустить консоль", "Restart the console"), {},
                          sys("xmb/restart"), [this] {
       confirm(S("Перезапустить консоль?", "Restart the console?"),
@@ -2304,10 +2323,10 @@ struct Launcher::Impl {
                           {4, S("Вечер", "Evening")},
                           {5, S("Ночь", "Night")}}));
     out.push_back(choice("panels", S("Панели", "Panels"),
-                         S("Размытие делает фон под меню и окнами матовым, как стекло.",
-                           "Frosted glass blurs the background under menus and windows."),
+                         S("Жидкое стекло преломляет у краёв то, что под ним.",
+                           "Liquid glass bends what is behind it at its edges."),
                          dot, &Settings::panels,
-                         {{0, S("С размытием", "Frosted")}, {1, S("Прозрачные", "Clear")}}));
+                         {{0, S("Жидкое стекло", "Liquid glass")}, {1, S("Прозрачные", "Clear")}}));
     out.push_back(action("save-theme", S("Сохранить как тему…", "Save as a theme…"),
                          S("Записывает нынешний вид в новую папку темы.",
                            "Writes the current look to a new theme folder."),
@@ -3153,6 +3172,15 @@ struct Launcher::Impl {
                            "Plays /switch/SwitchXMB/titles/<ID>/music.ogg (or .mp3, .flac) "
                            "while the game is focused."),
                          dot, &Settings::game_music));
+    out.push_back(choice("music-dark", S("Музыка с погашенным экраном", "Music with the screen off"),
+                         platform.home().active
+                             ? S("Пока играет песня, кнопка питания гасит только экран. Потом консоль засыпает сама.",
+                                 "While a song plays, the power button turns only the screen off. Later the console falls asleep by itself.")
+                             : S("Экран гасится в меню плеера. Кнопкой питания — только когда SwitchXMB стоит вместо меню HOME.",
+                                 "The player menu turns the screen off. The power button does it only in place of the HOME menu."),
+                         dot, &Settings::music_dark,
+                         {{0, S("Выкл.", "Off")}, {1, S("До 30 минут", "Up to 30 minutes")}, {2, S("До часа", "Up to an hour")},
+                          {3, S("До 3 часов", "Up to 3 hours")}, {4, S("Без ограничения", "No limit")}}));
     if (platform.home().active) {
       out.push_back(toggle("music-in-games", S("Музыка в играх", "Music in games"),
                            S("Песня из плеера играет дальше в игре и приложении, поверх их звука.",
@@ -3231,6 +3259,8 @@ struct Launcher::Impl {
       return bytes_text(free) + S(" свободно из ", " free of ") + bytes_text(total);
     };
     row("SwitchXMB", "SwitchXMB", kVersion);
+    row("Автор", "Author", "rainhoop");
+    row("Репозиторий", "Repository", "github.com/rainhoop/SwitchXMB");
     row("Консоль", "Console", info.nickname.empty() || info.model.empty() ? info.nickname + info.model
                                                                              : info.nickname + " (" + info.model + ")");
     row("Прошивка", "Firmware", info.firmware);
@@ -4455,6 +4485,7 @@ struct Launcher::Impl {
   // is behind it shows after waking up.
   void lock() {
     dark_t = 1.0f;
+    if (dark) light_up();  // the console sleeps now, its own way
     if (settings.lock_screen == 0) return;
     locked = true;
     lock_t = 1.0f;
@@ -4484,8 +4515,8 @@ struct Launcher::Impl {
   // it left this menu on for a whole night, so the menu keeps the time itself.
   static constexpr float kLockIdle = 30.0f;
   void update_idle(float dt) {
-    if (!platform.home().active || exit || launched) return;
-    if (kept_awake && !locked) idle = 0.0f;
+    if (!platform.home().active || exit || launched || dark) return;
+    if (kept_awake && !locked && !music_stays()) idle = 0.0f;
     idle += dt;
     if (idle < kLockIdle) return;
     if (!locked) {
@@ -4497,16 +4528,72 @@ struct Launcher::Impl {
     }
     log_line("[xmb] nobody here for %.0f s%s: sleep", static_cast<double>(idle), locked ? ", locked" : "");
     touched();
+    if (music_stays()) return go_dark(false);
     platform.run(SystemAction::sleep, {});
+  }
+  // ---- music with the screen off. Nothing is drawn then and the main loop
+  // rests; the processor only decodes the song.
+  bool music_plays() const { return !playing.empty() && !paused && !held; }
+  // The power button turns only the screen off. Outside of the HOME menu's
+  // place that button belongs to the system.
+  bool music_stays() const {
+    const HomeMenu& home = platform.home();
+    return settings.music_dark != 0 && music_plays() && home.active && !home.old_service && !lock_resumes;
+  }
+  void go_dark(bool by_hand) {
+    if (dark) return;
+    log_line("[xmb] screen off, the music plays on");
+    lock();
+    dark = true;
+    dark_by_hand = by_hand;
+    dark_ends = false;
+    dark_for = dark_silent = 0.0f;
+    platform.backlight(false);
+  }
+  void light_up() {
+    if (!dark) return;
+    log_line("[xmb] screen on after %.0f s", static_cast<double>(dark_for));
+    dark = dark_by_hand = false;
+    dark_t = 1.0f;
+    platform.backlight(true);
+    touched();
+  }
+  void update_dark(float dt) {
+    if (const std::uint32_t keys = platform.home().power_keys; keys != power_keys) {
+      power_keys = keys;
+      if (dark) {
+        light_up();
+      } else if (music_stays()) {
+        go_dark(false);
+      } else {
+        platform.run(SystemAction::sleep, {});  // the song ended at this very moment
+      }
+    }
+    if (!dark) return;
+    dark_for += dt;
+    dark_silent = music_plays() ? 0.0f : dark_silent + dt;
+    static constexpr std::array<float, 5> kLongest{3600.0f, 1800.0f, 3600.0f, 10800.0f, 1.0e9f};
+    const bool empty = device.battery >= 0 && device.battery <= 10 && !device.charging;
+    if (dark_ends || (dark_silent < 20.0f && dark_for < kLongest[static_cast<std::size_t>(settings.music_dark)] && !empty)) return;
+    dark_ends = true;
+    log_line("[xmb] music with the screen off ends after %.0f s: %s", static_cast<double>(dark_for),
+             empty ? "the battery is low" : dark_silent > 0.0f ? "it is over" : "long enough");
+    if (!paused && !playing.empty()) toggle_pause();
+    if (platform.home().active) {
+      platform.run(SystemAction::sleep, {});
+    } else {
+      light_up();  // the system sends the console to sleep by itself
+    }
   }
   void touched() {
     idle = 0.0f;
     idle_check = 0.0f;
   }
   void update_lock(float dt) {
-    if (const bool in_games = settings.lock_screen == 2; platform.home().active && lock_told != in_games) {
-      lock_told = in_games;
-      platform.home_options(in_games);
+    const HomeOptions wanted{settings.lock_screen == 2, dark || music_stays(), dark};
+    if (platform.home().active && home_told != wanted) {
+      home_told = wanted;
+      platform.home_options(wanted);
     }
     approach(dark_t, 0.0f, dt, 5.0f);
     if (locked) {
@@ -4602,11 +4689,11 @@ struct Launcher::Impl {
     const LockPart side = lock_part(1);
     const HomeMenu& now = platform.home();
     const bool game = now.running != 0;
-    if (game || !playing.empty()) {
+    if (!playing.empty()) {
+      draw_lock_music(side.alpha, side.shift);
+    } else if (game) {
       Icon icon;
-      if (!game) {
-        icon = player_song.cover.empty() ? player_blank : Icon{player_song.cover, false, true};
-      } else if (now.app.empty()) {
+      if (now.app.empty()) {
         icon = title_icon(now.running);
       } else {
         icon = sys("xmb/apps");
@@ -4615,13 +4702,41 @@ struct Launcher::Impl {
       const float top = 660.0f + side.shift;
       draw_icon(icon, kRight - kSize * 0.5f, top + kSize * 0.5f, kSize, side.alpha);
       const float right = kRight - kSize - 34.0f;
-      draw_text(kSub, game ? S("Приостановлено", "Suspended") : S("Играет", "Now playing"), right, top + 62.0f,
-                0.75f * side.alpha, Align::right);
-      draw_text(kTitle, fit(kTitle, game ? running_name() : player_song.title, 620.0f), right, top + 104.0f, side.alpha,
-                Align::right);
+      draw_text(kSub, S("Приостановлено", "Suspended"), right, top + 62.0f, 0.75f * side.alpha, Align::right);
+      draw_text(kTitle, fit(kTitle, running_name(), 620.0f), right, top + 104.0f, side.alpha, Align::right);
     }
     draw_text(kSub, L("Нажмите любую кнопку", "Press any button"), kLeft, 984.0f + lock_part(3).shift,
               lock_part(3).alpha * (0.62f + 0.22f * std::sin(static_cast<float>(time) * 2.2f)));
+  }
+
+  // A small window in the corner: cover, song, how far it is.
+  void draw_lock_music(float alpha, float shift) {
+    if (alpha <= 0.004f) return;
+    constexpr float kW = 620.0f;
+    constexpr float kH = 168.0f;
+    constexpr float kX = 1780.0f - kW;
+    const float y = 640.0f + shift;
+    if (glass()) {
+      pane(kX, y, kW, kH, 36.0f, alpha, 0.30f);
+    } else {
+      xmb::render::rounded_rect_style frame;
+      frame.corner_radius = 36.0f * s;
+      frame.border_width = 2.0f * s;
+      frame.border_color = color{1.0f, 1.0f, 1.0f, 0.30f * alpha};
+      gfx->draw_rounded_rect(box(kX, y, kW, kH), color{0.0f, 0.0f, 0.0f, 0.35f * alpha}, frame);
+    }
+    draw_icon(player_song.cover.empty() ? player_blank : Icon{player_song.cover, false, true}, kX + 84.0f, y + kH * 0.5f,
+              124.0f, alpha);
+    const float x = kX + 168.0f;
+    const float end = kX + kW - 34.0f;
+    draw_text(kPanel, fit(kPanel, player_song.title, end - x), x, y + 50.0f, alpha);
+    const std::string& who = player_song.artist.empty() ? player_song.album : player_song.artist;
+    draw_text(kSub, fit(kSub, paused ? S("Пауза", "Paused") : who, end - x), x, y + 84.0f, 0.75f * alpha);
+    const double length = audio.duration();
+    const float part = length > 0.0 ? clamp01(static_cast<float>(audio.position() / length)) : 0.0f;
+    fill(x, y + 108.0f, end - x, 4.0f, color{1.0f, 1.0f, 1.0f, 0.22f * alpha});
+    fill(x, y + 108.0f, (end - x) * part, 4.0f, color{1.0f, 1.0f, 1.0f, 0.92f * alpha});
+    draw_text(kSmall, S("L / R  песня    Y  пауза", "L / R  song    Y  pause"), x, y + 144.0f, 0.62f * alpha);
   }
 
   void stop_player() {
@@ -4656,7 +4771,7 @@ struct Launcher::Impl {
     }
     approach(player_t, player_open ? 1.0f : 0.0f, dt, 11.0f);
     const bool awake = (watching() && !video.paused() && !video.ended()) || cinema ||
-                       (player_open && !paused);
+                       (player_open && !paused) || music_stays() || (dark && !dark_ends);
     if (awake != kept_awake) {
       kept_awake = awake;
       platform.keep_awake(awake);
@@ -4770,6 +4885,7 @@ struct Launcher::Impl {
     shuffle.checked = settings.music_shuffle != 0;
     rows.push_back(std::move(shuffle));
     for (Option& row : song_options(player_song, {}, false)) rows.push_back(std::move(row));
+    if (music_plays()) rows.push_back({S("Погасить экран", "Turn the screen off"), [this] { go_dark(true); }});
     rows.push_back({S("Выключить музыку", "Stop the music"), [this] { stop_player(); }});
     return rows;
   }
@@ -5332,9 +5448,17 @@ struct Launcher::Impl {
   bool interactive() const { return !booting && ui_t > 0.5f && !pending_launch && !launched; }
 
   void press(Button button, int repeat) {
+    if (dark) {
+      if (dark_by_hand && repeat == 0) light_up();
+      return;
+    }
     touched();
     if (locked) {
-      if (repeat == 0) unlock();
+      if (repeat != 0) return;
+      if (!playing.empty() && button == Button::l) return previous();
+      if (!playing.empty() && button == Button::r) return skip(1, true);
+      if (!playing.empty() && button == Button::y) return toggle_pause();
+      unlock();
       return;
     }
     if (booting) {
@@ -5652,6 +5776,7 @@ struct Launcher::Impl {
   void touch(Touch phase, float nx, float ny) {
     const float x = nx * 1920.0f;
     const float y = ny * 1080.0f;
+    if (dark) return;  // in a pocket
     touched();
     if (locked) {
       if (phase == Touch::down) lock_touched = true;
@@ -6007,6 +6132,7 @@ struct Launcher::Impl {
     offer_update();
     update_release();
     update_closing(dt);
+    update_dark(dt);
     update_lock(dt);
     update_idle(dt);
     update_lists(dt);
@@ -6657,6 +6783,7 @@ struct Launcher::Impl {
     gfx->destroy_render_target(scene_msaa);
     gfx->destroy_render_target(blur_a);
     gfx->destroy_render_target(blur_b);
+    release_front();
   }
 
   // The picture of the menu background, "" = none.
@@ -6675,11 +6802,53 @@ struct Launcher::Impl {
   // ---------------------------------------------------------------- glass
   bool glass() const { return settings.panels == 0 && blur_a.valid() && blur_b.valid(); }
 
-  // Blurs what is behind the box; `tint` is how much of the theme colour covers it.
-  void pane(float x, float y, float w, float h, float alpha, float tint) {
+  // A pane of liquid glass; `tint` is how much of the theme colour is in it.
+  void pane(float x, float y, float w, float h, float radius, float alpha, float tint) {
     if (alpha <= 0.004f) return;
-    const auto tone = [&](std::size_t n) { return mix(top[n], bottom[n], 0.35f) * 0.55f; };
-    gfx->draw_glass(box(x, y, w, h), color{tone(0), tone(1), tone(2), alpha}, tint);
+    const auto tone = [&](std::size_t n) { return mix(top[n], bottom[n], 0.35f) * 0.40f; };
+    glass_look look;
+    look.unit = s;
+    look.radius = radius * s;
+    look.lens = radius * s;
+    look.thickness = std::min(radius, 48.0f) * 0.9f * s;
+    look.frost = 0.94f;
+    look.shadow = 26.0f * s;
+    gfx->draw_glass(box(x, y, w, h), color{tone(0), tone(1), tone(2), alpha}, tint, look);
+  }
+
+  // What is on the screen by now, with its blurred copy, for the windows that
+  // open over the menu: icons and labels bend at their edges too.
+  void look_through() {
+    if (!glass()) return;
+    if (!front.valid() && time >= front_wait) {
+      const bool made = gfx->create_render_target(width, height, front) &&
+                        gfx->create_render_target(blur_a.width(), blur_a.height(), front_a) &&
+                        gfx->create_render_target(blur_a.width(), blur_a.height(), front_b);
+      if (!made) {
+        release_front();
+        front_wait = time + 5.0;  // the background alone will do
+      }
+    }
+    if (!front.valid() || !gfx->copy_screen(front)) return;
+    gfx->end_frame();
+    blur(front, front_a, front_b);
+    gfx->set_default_target();
+    gfx->begin_frame(width, height, false);
+    gfx->set_glass_source(front, front_a);
+  }
+  void release_front() {
+    gfx->destroy_render_target(front);
+    gfx->destroy_render_target(front_a);
+    gfx->destroy_render_target(front_b);
+  }
+  void blur(const render_target& from, render_target& a, render_target& b) {
+    gfx->set_target(&a);
+    gfx->begin_frame(a.width(), a.height(), false);
+    gfx->draw_target(from, rect{0.0f, 0.0f, static_cast<float>(a.width()), static_cast<float>(a.height())});
+    gfx->end_frame();
+    const int radius = std::max(2, static_cast<int>(std::lround(9.0f * s)));
+    gfx->draw_blur(a, b, 0, radius);
+    gfx->draw_blur(b, a, 1, radius);
   }
 
   // A hairline that fades out at both ends.
@@ -6790,14 +6959,7 @@ struct Launcher::Impl {
 
     own_t = std::max(art_t, film ? video_t : 0.0f);
     if ((blur_t > 0.004f || spot_t > 0.004f || glass()) && blur_a.valid() && blur_b.valid()) {
-      gfx->set_target(&blur_a);
-      gfx->begin_frame(blur_a.width(), blur_a.height(), false);
-      gfx->draw_target(scene, rect{0.0f, 0.0f, static_cast<float>(blur_a.width()),
-                                   static_cast<float>(blur_a.height())});
-      gfx->end_frame();
-      const int radius = std::max(2, static_cast<int>(std::lround(9.0f * s)));
-      gfx->draw_blur(blur_a, blur_b, 0, radius);
-      gfx->draw_blur(blur_b, blur_a, 1, radius);
+      blur(scene, blur_a, blur_b);
     }
   }
 
@@ -7235,9 +7397,11 @@ struct Launcher::Impl {
     if (alpha <= 0.004f) return;
     const int style = settings.status_style;
     const float y = 111.0f;
-    if (glass() && style == 0) pane(1336.0f, 83.0f, 584.0f, 56.0f, alpha, 0.25f);
-    if (glass() && style == 2) pane(0.0f, 83.0f, 1920.0f, 56.0f, alpha, 0.25f);
-    if (style == 0) {
+    if (glass() && style == 0) pane(1346.0f, 79.0f, 496.0f, 64.0f, 32.0f, alpha, 0.20f);
+    if (glass() && style == 2) pane(54.0f, 79.0f, 1788.0f, 64.0f, 32.0f, alpha, 0.20f);
+    if (glass()) {
+      // the pane has its own edges
+    } else if (style == 0) {
       xmb::render::rounded_rect_style frame;
       frame.corner_radius = 4.0f * s;
       frame.border_width = 2.0f * s;
@@ -7344,19 +7508,20 @@ struct Launcher::Impl {
                      std::min(1.0f, bottom[2] * 0.5f + 0.5f), 1.0f};
     const auto veil = [&](float a) { return color{tint.r, tint.g, tint.b, a * t}; };
     const auto shade = [&](float a) { return color{0.0f, 0.0f, 0.0f, a * t}; };
-    // A sheet of light from the edge of the list to the edge of the screen:
-    // brightest at its left side, gone after a third of the width.
     if (glass()) {
-      pane(x, 0.0f, 1920.0f - x, 1080.0f, t, 0.50f);
-      horizontal_gradient(x, x + 120.0f, 0.0f, 1080.0f, veil(0.30f), veil(0.15f));
-      horizontal_gradient(x + 120.0f, x + 520.0f, 0.0f, 1080.0f, veil(0.15f), veil(0.02f));
+      look_through();
+      pane(x - 16.0f, 20.0f, 1916.0f - kPanelX, 1040.0f, 48.0f, t, 0.42f);
     } else {
+      // A sheet of light from the edge of the list to the edge of the screen:
+      // brightest at its left side, gone after a third of the width.
       horizontal_gradient(x, 1920.0f, 0.0f, 1080.0f, shade(0.20f), shade(0.34f));
       horizontal_gradient(x, x + 250.0f, 0.0f, 1080.0f, veil(0.26f), veil(0.20f));
       horizontal_gradient(x + 250.0f, x + 420.0f, 0.0f, 1080.0f, veil(0.20f), veil(0.0f));
     }
-    horizontal_gradient(x - 26.0f, x, 0.0f, 1080.0f, shade(0.0f), shade(0.16f));
-    fill(x - 2.0f, 0.0f, 2.0f, 1080.0f, color{1.0f, 1.0f, 1.0f, 0.55f * t});
+    if (!glass()) {
+      horizontal_gradient(x - 26.0f, x, 0.0f, 1080.0f, shade(0.0f), shade(0.16f));
+      fill(x - 2.0f, 0.0f, 2.0f, 1080.0f, color{1.0f, 1.0f, 1.0f, 0.55f * t});
+    }
 
     const float slide = panel_slide * 130.0f;
     const float content = t * (1.0f - std::abs(panel_slide));
@@ -7375,7 +7540,12 @@ struct Launcher::Impl {
       const Option& option = panel->options[static_cast<std::size_t>(i)];
       const bool selected = i == panel->selected;
       float text_x = x + 20.0f + slide;
-      if (selected) {
+      if (selected && glass()) {
+        xmb::render::rounded_rect_style bar;
+        bar.corner_radius = 25.0f * s;
+        gfx->draw_rounded_rect(box(x - 4.0f, y - 25.0f, 1892.0f - kPanelX, 50.0f),
+                               color{1.0f, 1.0f, 1.0f, 0.17f * shown}, bar);
+      } else if (selected) {
         horizontal_gradient(x, x + 480.0f, y - 25.0f, y + 25.0f, color{1.0f, 1.0f, 1.0f, 0.16f * shown},
                             color{1.0f, 1.0f, 1.0f, 0.0f});
       }
@@ -7420,13 +7590,11 @@ struct Launcher::Impl {
     if (!dialog || dialog_t <= 0.004f) return;
     const float t = smooth(dialog_t);
     fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, 0.22f * t});
-    if (glass()) pane(0.0f, 198.0f, 1920.0f, 682.0f, t, 0.45f);
-    for (const float y : {198.0f, 879.0f}) {
-      if (glass()) {
-        hairline(0.0f, 1920.0f, y, 0.75f * t);
-      } else {
-        fill(0.0f, y, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.35f * t});
-      }
+    if (glass()) {
+      look_through();
+      pane(110.0f, 190.0f, 1700.0f, 700.0f, 64.0f, t, 0.40f);
+    } else {
+      for (const float y : {198.0f, 879.0f}) fill(0.0f, y, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.35f * t});
     }
     const Dialog& d = *dialog;
     if (!d.rows.empty()) {
@@ -7705,7 +7873,7 @@ struct Launcher::Impl {
     gfx->set_default_target();
     gfx->begin_frame(width, height, true, color{0.0f, 0.0f, 0.0f, 1.0f});
     if (targets) {
-      gfx->set_glass_source(blur_a);
+      gfx->set_glass_source(scene, blur_a);
       gfx->draw_target(scene, screen);
       // Art and films chosen for the game are there to be seen: they only darken.
       const float spot = smooth(spot_t) * (1.0f - cinema_t);
@@ -7740,11 +7908,16 @@ struct Launcher::Impl {
       const float wide = w * 0.5f + 60.0f;
       const color dark{0.0f, 0.0f, 0.0f, 0.62f * a};
       const color clear{0.0f, 0.0f, 0.0f, 0.0f};
-      horizontal_gradient(960.0f - wide, 960.0f - wide * 0.5f, 985.0f, 1051.0f, clear, dark);
-      fill(960.0f - wide * 0.5f, 985.0f, wide, 66.0f, dark);
-      horizontal_gradient(960.0f + wide * 0.5f, 960.0f + wide, 985.0f, 1051.0f, dark, clear);
-      hairline(960.0f - wide, 960.0f + wide, 984.0f, 0.6f * a);
-      hairline(960.0f - wide, 960.0f + wide, 1050.0f, 0.6f * a);
+      if (glass()) {
+        look_through();
+        pane(960.0f - w * 0.5f, 983.0f, w, 68.0f, 34.0f, a, 0.45f);
+      } else {
+        horizontal_gradient(960.0f - wide, 960.0f - wide * 0.5f, 985.0f, 1051.0f, clear, dark);
+        fill(960.0f - wide * 0.5f, 985.0f, wide, 66.0f, dark);
+        horizontal_gradient(960.0f + wide * 0.5f, 960.0f + wide, 985.0f, 1051.0f, dark, clear);
+        hairline(960.0f - wide, 960.0f + wide, 984.0f, 0.6f * a);
+        hairline(960.0f - wide, 960.0f + wide, 1050.0f, 0.6f * a);
+      }
       draw_text(kPanel, notice, 960.0f, 1028.0f, a, Align::center);
     }
     draw_boot();
@@ -7836,6 +8009,7 @@ void Launcher::resize(int width, int height) {
 void Launcher::press(Button button, int repeat) { impl_->press(button, repeat); }
 void Launcher::touch(Touch phase, float x, float y) { impl_->touch(phase, x, y); }
 void Launcher::lock() { impl_->lock(); }
+bool Launcher::dark() const { return impl_->dark; }
 void Launcher::update(double dt) { impl_->update(dt); }
 void Launcher::render() { impl_->render(); }
 bool Launcher::exit_requested() const { return impl_->exit; }
@@ -7895,6 +8069,7 @@ std::string Launcher::describe() const {
     out += " panel=" + panel.options[static_cast<std::size_t>(panel.selected)].label;
   }
   if (d.locked) out += " locked";
+  if (d.dark) out += " dark";
   if (d.textures.without_first()) out += " no-background";
   if (d.dialog_open) out += " dialog";
   if (d.cinema) out += " film";

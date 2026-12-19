@@ -170,7 +170,13 @@ class FakeConsole final : public xmb::Platform {
     if (error.empty()) installed = xmb::home::InstallState::absent;
     return error;
   }
-  void home_options(bool lock_in_games) override { calls += lock_in_games ? "lock games;" : "lock menu;"; }
+  void home_options(const xmb::HomeOptions& options) override {
+    if (!std::exchange(told_once, true) || options.lock_in_games != told.lock_in_games) calls += options.lock_in_games ? "lock games;" : "lock menu;";
+    told = options;
+  }
+  xmb::HomeOptions told;
+  bool told_once = false;
+  void backlight(bool on) override { calls += on ? "screen on;" : "screen off;"; }
   void take_music_back() override {
     calls += "music back;";
     xmb::home::Playlist left;
@@ -197,7 +203,7 @@ class FakeConsole final : public xmb::Platform {
     static const char* names[] = {"shutdown", "reboot", "sleep", "album", "controllers",
                                   "create_user", "edit_user_icon", "edit_user_name",
                                   "browser", "internet", "mii", "remap_buttons", "update_pads",
-                                  "change_pin", "amiibo_owner", "amiibo_erase", "amiibo_restore"};
+                                  "change_pin", "amiibo_owner", "amiibo_erase", "amiibo_restore", "restart_menu"};
     calls += std::string(names[static_cast<int>(action)]) + " " + argument + ";";
     return error;
   }
@@ -206,7 +212,8 @@ class FakeConsole final : public xmb::Platform {
     text = std::exchange(typed, {});
     return true;
   }
-  xmb::DeviceStatus status() override { return {82, false, 1, 2}; }
+  xmb::DeviceStatus status() override { return {battery, false, 1, 2}; }
+  int battery = 82;
   xmb::SystemInfo system_info() override {
     return {"21.0.1", "Switch", "192.168.0.24", "Домашняя сеть", "192.168.0.1", "192.168.0.1, 1.1.1.1", 48ULL << 30, 128ULL << 30, 9ULL << 30, 26ULL << 30, "Switch OLED", "XTW00000000000"};
   }
@@ -645,6 +652,12 @@ int main(int argc, char** argv) {
       } else if (command == "sleep") {
         launcher.lock();
         step(0.1);
+      } else if (command == "power") {  // the power button, as the service tells it
+        check(console.told.power_to_menu, where + "the menu wants to hear of the power button");
+        ++console.menu.power_keys;
+        step(0.1);
+      } else if (command == "battery") {
+        arguments >> console.battery;
       } else if (command == "refuse") {  // how many backgrounds find no memory
         arguments >> console.refusals;
       } else if (command == "plan") {  // seconds until the console sleeps

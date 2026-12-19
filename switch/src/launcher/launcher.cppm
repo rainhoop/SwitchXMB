@@ -44,6 +44,7 @@ class Launcher {
 
   // Clock over everything until a button is pressed; for waking up.
   void lock();
+  [[nodiscard]] bool dark() const;  // music with the screen off: nothing to draw
 
   void update(double dt);
   void render();

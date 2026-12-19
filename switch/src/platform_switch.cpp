@@ -174,6 +174,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     if (album_) fsdevUnmountDevice("album");
     if (album_card_) fsdevUnmountDevice("albumsd");
     if (audctl_) audctlExit();
+    backlight(true);
     if (lbl_) lblExit();
     if (setsys_) setsysExit();
     if (nifm_) nifmExit();
@@ -347,8 +348,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
   void resume_title() override { (void)ask(home::Command::resume); }
   void close_title() override { (void)ask(home::Command::close_title); }
 
-  void home_options(bool lock_in_games) override {
-    lock_in_games_ = lock_in_games;
+  void home_options(const HomeOptions& options) override {
+    options_ = options;
     if (shown_) ready("");
   }
   void take_music_back() override { (void)ask(home::Command::music_back); }
@@ -368,18 +369,27 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return why;
   }
 
+  // The launcher leaves and opens again. "" or why it will not come back.
+  std::string restart_menu() {
+    if (home_.active) {
+      // To the service this is homebrew that closes at once; then the menu opens.
+      if (const std::string why = ask(home::Command::homebrew); !why.empty()) return why;
+      handing_over_ = true;  // leave properly, an update changes the files at the end
+    } else if (envHasNextLoad() && R_SUCCEEDED(envSetNextLoad(self_.c_str(), ("\"" + self_ + "\"").c_str()))) {
+      __nx_applet_exit_mode = 0;
+    } else {
+      return xmb::tr("Этот загрузчик не умеет запускать другие .nro.", "This loader cannot start another .nro.");
+    }
+    return {};
+  }
+
   std::string apply_update(const std::string& path) override {
     if (!complete_nro(path)) {
       log_line("[xmb] update: %s is incomplete", path.c_str());
       return xmb::tr("Файл скопирован не полностью: ", "The file is incomplete: ") + path;
     }
-    if (home_.active) {
-      // To the service this is homebrew that closes at once; then the menu opens.
-      if (const std::string why = ask(home::Command::homebrew); !why.empty()) return why;
-      handing_over_ = true;  // leave properly, the files change hands at the end
-    } else if (envHasNextLoad() && R_SUCCEEDED(envSetNextLoad(self_.c_str(), ("\"" + self_ + "\"").c_str()))) {
-      __nx_applet_exit_mode = 0;
-    }
+    // Without a loader that starts it again the update still happens.
+    if (const std::string why = restart_menu(); !why.empty() && home_.active) return why;
     g_update_from = path;
     g_update_to = self_;
     return {};
@@ -424,6 +434,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       home_.locked = status.locked != 0;
       home_.music = status.music;
       home_.app = fixed_string(status.app);
+      home_.power_keys = status.power_keys;
       home_.old_service = fixed_string(status.version) != XMB_VERSION;
       sleeping_since_ = status.sleeping != 0 ? armGetSystemTick() : 0;
     }
@@ -433,7 +444,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
     shown_ = true;
     home::Request request;
     request.command = home::Command::ready;
-    request.title = lock_in_games_ ? home::kLockInGames : 0;
+    request.title = (options_.lock_in_games ? home::kLockInGames : 0) | (options_.power_to_menu ? home::kPowerToMenu : 0) |
+                    (options_.dark ? home::kScreenOff : 0);
     std::snprintf(request.text, sizeof(request.text), "%s", times);
     (void)send(request);
   }
@@ -501,6 +513,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   std::string run(SystemAction action, const std::string& argument) override {
     log_line("[xmb] system action %d", static_cast<int>(action));
     log_flush();
+    if (action == SystemAction::restart_menu) return restart_menu();
     if (home_.active) {
       switch (action) {
         case SystemAction::shutdown: return ask(home::Command::shutdown);
@@ -1131,6 +1144,12 @@ class SwitchPlatform final : public Platform, public HomeShell {
     }, this);
   }
 
+  void backlight(bool on) override {
+    if (lit_ == on) return;
+    lit_ = on;
+    if (!lbl_) return;
+    (void)report(on ? "backlight on" : "backlight off", on ? lblSwitchBacklightOn(0) : lblSwitchBacklightOff(0));
+  }
   void keep_awake(bool on) override { (void)report("media playback state", appletSetMediaPlaybackState(on)); }
 
   // -------------------------------------------------------------- artwork
@@ -1863,7 +1882,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool leaving_ = false;
   bool handing_over_ = false;
   bool shown_ = false;
-  bool lock_in_games_ = false;
+  HomeOptions options_;
+  bool lit_ = true;
   u64 sleeping_since_ = 0;
   std::string self_;
   const u32 main_core_;  // where the frame loop runs
