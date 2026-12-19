@@ -64,6 +64,7 @@ class FakeConsole final : public xmb::Platform {
   }
   int refusals = 0;  // the next pictures of the whole screen find no memory
   bool refuses_picture(const std::string& path) override { return path.ends_with("|screen") && refusals > 0 && refusals-- > 0; }
+  bool english = std::getenv("XMB_ENGLISH") != nullptr;  // for the pictures of README
   int titles = 40;
   int month = 11;
   int hour = 15;
@@ -77,14 +78,17 @@ class FakeConsole final : public xmb::Platform {
         "Легенда о затерянном острове", "Super Racer 8 Deluxe", "Космический рейс 2",
         "Pixel Quest", "Хроники забытого королевства: Полное издание с дополнениями и бонусами",
         "Cooking Party", "Тетрис навсегда", "Forest Walk", "Город машин", "Night Train"};
+    static const char* english_names[] = {
+        "The Lost Island", "Super Racer 8 Deluxe", "Cosmic Flight 2", "Pixel Quest", "Chronicles of a Forgotten Kingdom",
+        "Cooking Party", "Blocks Forever", "Forest Walk", "City of Cars", "Night Train"};
     static const char* authors[] = {"Northwind Games", "Studio Aurora", "Мельница"};
     std::vector<xmb::TitleInfo> out;
     for (int i = 0; i < titles; ++i) {
       xmb::TitleInfo title;
       title.id = kFirstTitle + static_cast<std::uint64_t>(i) * 0x2000;
-      title.name = names[i % 10];
+      title.name = english ? english_names[i % 10] : names[i % 10];
       if (i >= 10) title.name += " " + std::to_string(i / 10 + 1);
-      title.author = authors[i % 3];
+      title.author = authors[i % (english ? 2 : 3)];
       title.version = "1." + std::to_string(i % 7) + ".0";
       // One game without an icon checks the placeholder.
       if (i != 6) title.icon = "sdmc:/icons/" + std::to_string(i % 8) + ".png";
@@ -334,7 +338,7 @@ class FakeConsole final : public xmb::Platform {
     std::mktime(&out);
     return out;
   }
-  bool russian() override { return true; }
+  bool russian() override { return !english; }
   bool application_mode() override { return application; }
   void play(xmb::Sound) override { ++sounds; }
   void set_volumes(int ui, int music) override {

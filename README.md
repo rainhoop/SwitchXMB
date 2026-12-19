@@ -1,231 +1,213 @@
 # SwitchXMB
 
-Лаунчер для Nintendo Switch в стиле меню PlayStation 3 (XMB). Homebrew `.nro`
-на C++23 и OpenGL ES 3, автор — rainhoop. [English](README.en.md) ·
-[Что изменилось](CHANGELOG.md)
+A launcher for Nintendo Switch in the style of the PlayStation 3 menu (XMB). A homebrew `.nro` in C++23 and
+OpenGL ES 3 by rainhoop. [Русский](README.ru.md) · [Changes (in Russian)](CHANGELOG.md)
 
-![Главное меню](docs/images/menu.png)
+![The main menu](docs/images/menu.png)
 
-| Игра с обложкой | Плеер |
+| A game with its cover | The player | The settings |
+|---|---|---|
+| ![A game](docs/images/game.png) | ![The player](docs/images/player.png) | ![The settings](docs/images/settings.png) |
+
+The pictures come from the test build on a PC; the games and songs in them are made up.
+
+## What it does
+
+- **Games.** All installed games with their real names and icons, started with A. Pinning, hiding, your own folders,
+  four sort orders, deleting. Seven folder views: a list, three grids, a carousel, a shelf and names only; each of
+  your folders can have its own. The cover on the right, the icon size and the line under the name can be changed.
+- **Game details.** Version, size, play time, number of starts.
+- **Its own waves.** Eleven kinds: Ribbon (as on the PS3), Silk, Threads, Aurora, Tide, Dunes, Pulse, Helix, Bend,
+  Haze and Breeze, with sparks, eighteen colours and a change of day and night. The cloth is lit: its folds have a
+  bright and a shaded side, highlights and perspective. Drawn for this project.
+- **Panels as on the PS3.** An options menu of full height, dialogs as a band. The background behind them is blurred;
+  the blur can be turned off.
+- **Themes.** Nine built-in ones with their own waves and icons, PS3 themes from `.p3t` files, your own in a folder on
+  the card, "Save as a theme". Icons can come from another theme: Settings → Theme Settings → Icons.
+- **Themezer catalogue.** PS3 themes from themezer.net: browse, search, sort, download and apply in the menu.
+  Settings → Theme Settings → Themezer theme catalogue.
+- **Focus on the game.** The neighbouring rows are dimmed a little. This can be turned off or made stronger, with a
+  blurred and dark background, in Settings → Game Settings.
+- **Artwork.** A cover, background and film for every game from Steam, Nintendo, SteamGridDB, the console's icon or the
+  album, with a preview and undo. The film plays with sound on the right, in place of the cover; Y opens it full screen.
+- **Console settings** in the menu: Wi-Fi search and saved networks, Bluetooth search, controllers and sensors, data
+  management (archive, delete, saves), notifications, display and TV, sound, time zone, sleep, name, language and
+  region. Installing firmware, setting up parental controls, calibration and resets stay in the standard menu.
+- **Apps.** Every `.nro` on the card, the system album, the browser.
+- **Users.** Choosing the profile that counts the play time, creating and editing profiles.
+- **Power.** Sleep, restart and power off, with a confirmation.
+- **Photos and films.** Screenshots and clips of the console's album, from the card and the internal memory, by day.
+  Films play with sound, pause and seeking. The system album is the first row.
+- **Music.** A player with covers: albums, artists, songs, genres, favourites, your own playlists and `.m3u`, search,
+  queue, repeat and shuffle. Reads the tags of MP3, FLAC, OGG, Opus, M4A, AAC, WAV, WMA, APE and AIFF. Music goes on
+  when the player screen is closed. Photos and music can both be hidden: Settings → Menu Settings.
+- Russian and English, gamepad and touch screen.
+
+## Installing
+
+You need a console that already runs homebrew (Atmosphère).
+
+1. Download `SwitchXMB.nro` from [Releases](https://github.com/rainhoop/SwitchXMB/releases) and copy it to `/switch/`
+   on the SD card.
+2. Open hbmenu by **holding R while starting any game** and choose SwitchXMB. It also works from the album, but the
+   system limits that mode.
+
+To open SwitchXMB instead of hbmenu, rename `/hbmenu.nro` to `/switch/hbmenu.nro` and copy `SwitchXMB.nro` as
+`/hbmenu.nro`. hbmenu stays in the Apps section. "Leave SwitchXMB" then opens SwitchXMB again, so leave with the HOME button.
+
+Settings and the key from the old folder `/switch/OpenXMB` are copied at the first start; the old folder is not changed.
+
+## In place of the HOME menu
+
+Settings → HOME Menu → "Put SwitchXMB in place of the HOME menu". Needs Atmosphère. **This is experimental: back up the
+SD card first.** After a restart SwitchXMB opens right away and with the HOME button; the game is suspended meanwhile,
+A on it goes back, X can close it.
+
+While the replacement is installed:
+
+- there are no system settings, eShop or news: they are part of the standard menu;
+- homebrew from the Apps section runs in place of one of the installed games and gets its memory. The files of the game
+  are not changed: a loader is put into `atmosphere/contents/<game ID>` for the start and removed right after it. Another
+  game can be chosen for this in its own menu with X; it can be turned off in Settings → HOME Menu;
+- a modified system always carries the risk of a ban, and replacing the menu does not reduce it.
+
+It writes `atmosphere/contents/0100000000001000/exefs.nsp` (a service in place of qlaunch) and
+`atmosphere/contents/0100000000001013/exefs.nsp` (the loader). If another replacement is already there, it is kept
+beside them and comes back when SwitchXMB is removed.
+
+To get the standard menu back, use the same section of the settings. If the console does not reach the menu twice in a
+row, SwitchXMB removes the replacement itself. By hand: switch the console off and delete
+`atmosphere/contents/0100000000001000` on a computer.
+
+Music from the player goes on in games ("Music in games" in Sound Settings). After sleep a lock screen shows the
+time, date, battery and the suspended game; it can be used in games too. After 30 seconds without a button the console
+goes back to sleep.
+
+The log of the service is `/switch/SwitchXMB/home.log`; the log of the previous start of the menu is `log-before.txt`
+and a crash report of the menu is `crash.txt`, in the same folder.
+
+## Updates
+
+- **From the internet.** Settings → SwitchXMB Update → "Check for updates", then "Download and update". The file comes
+  from the Releases page of this project; its size and SHA-256 are checked. Once a day the menu looks by itself and only
+  tells about a new version; this can be turned off there.
+- **From the SD card.** Copy the new `.nro` to the root, `/switch` or `/switch/SwitchXMB`, with a name that begins with
+  `SwitchXMB`. The menu offers the update the next time it opens.
+
+Your settings stay. The previous version is kept in `/switch/SwitchXMB/`. If SwitchXMB is in place of the HOME menu, the
+service is updated as well and asks for a restart.
+
+## Controls
+
+| Button | Action |
 |---|---|
-| ![Игра](docs/images/game.png) | ![Плеер](docs/images/player.png) |
+| D-pad, stick | Move |
+| A / B | Choose / back |
+| X or + | Options of the chosen row |
+| Y | Sort the games |
+| − | Game information |
+| L / R | Next section; 8 rows inside a folder |
+| ZL / ZR | 8 rows up / down |
 
-Снимки сделаны в тестовой сборке на ПК, игры и песни на них выдуманы.
+In the player: A pauses, L / R change the song, left / right seek, Y shuffles, − repeats, up adds to the favourites,
+down opens the queue, X the options, and B goes back to the list while the music plays on. Watching a film: A pauses,
+left / right seek, L / R open the neighbouring files, B closes.
 
-## Что умеет
+A touch chooses a row, a second one opens it, a long one shows its options.
 
-- **Игры.** Все установленные игры с настоящими названиями и значками, запуск
-  кнопкой A. Закрепление, скрытие, свои папки, четыре порядка сортировки,
-  удаление. Семь видов папок: список, три сетки, карусель, полка, одни названия;
-  у ваших папок вид может быть свой. Обложка справа, размер значков и строка под названием настраиваются.
-- **Сведения об игре.** Версия, размер, время в игре, число запусков.
-- **Свои волны.** Одиннадцать видов: «Лента» (как на PS3), «Шёлк», «Нити», «Сияние»,
-  «Прилив», «Дюны», «Импульс», «Спираль», «Изгиб», «Дымка», «Бриз», с искрами,
-  восемнадцатью цветами, сменой дня и ночи. Ткань освещена: у складок есть светлая и теневая
-  сторона, блики и перспектива. Нарисованы для этого проекта.
-- **Панели как на PS3.** Меню параметров во всю высоту, окна полосой. Фон под
-  ними размывается, размытие можно выключить.
-- **Темы.** Девять готовых со своими волнами и значками, темы PS3 из файлов `.p3t`, свои в папке на карте,
-  «Сохранить как тему». Значки можно взять из другой темы: Настройки → Тема → Значки.
-- **Каталог Themezer.** Темы PS3 с themezer.net: просмотр, поиск, порядок, загрузка и включение
-  прямо в меню. Настройки → Тема → Каталог тем Themezer.
-- **Фокус на игре.** Соседние строки чуть приглушаются. Можно выключить или сделать сильнее,
-  с размытым и тёмным фоном: Настройки → Игры.
-- **Оформление игр.** Обложка, фон и видео для каждой игры: из Steam, Nintendo,
-  SteamGridDB, значка консоли и альбома — с предпросмотром и отменой. Ролик со
-  звуком играет справа, на месте обложки. Y открывает его на весь экран.
-- **Настройки консоли** прямо в меню: поиск сетей Wi-Fi, сохранённые сети, поиск Bluetooth-устройств,
-  контроллеры и сенсоры, управление данными (архив, удаление, сохранения), уведомления, экран
-  и телевизор, звук, часовой пояс, сон, имя, язык и регион. Установка прошивки, включение родительского контроля,
-  калибровка и сброс остаются в стандартном меню.
-- **Приложения.** Все `.nro` с карты, системный альбом, браузер.
-- **Пользователи.** Выбор профиля для счётчика времени, создание и правка.
-- **Питание.** Сон, перезапуск и выключение с подтверждением.
-- **Фото и видео.** Снимки и ролики из альбома консоли, и с карты, и из её памяти, по дням.
-  Видео идёт со звуком, с паузой и перемоткой. Системный альбом открывается первым пунктом.
-- **Музыка.** Плеер с обложками: альбомы, исполнители, песни, жанры, избранное, свои плейлисты
-  и `.m3u`, поиск, очередь, повтор и порядок вперемешку. Читает теги MP3, FLAC, OGG, Opus, M4A,
-  AAC, WAV, WMA, APE и AIFF. Музыка играет и тогда, когда экран плеера закрыт.
-  Оба раздела можно скрыть: Настройки → Настройки меню.
-- Русский и английский язык, геймпад и сенсорный экран.
+## Your own files
 
-## Установка
+Everything is in `/switch/SwitchXMB/` on the SD card.
 
-Нужна приставка, на которой уже работает homebrew (Atmosphère).
-
-1. Скачайте `SwitchXMB.nro` со страницы
-   [Releases](https://github.com/rainhoop/SwitchXMB/releases) и скопируйте в
-   `/switch/` на SD-карте.
-2. Откройте hbmenu, **удерживая R при запуске любой игры**, и выберите
-   SwitchXMB. Из альбома он тоже работает, но система ограничивает такой режим.
-
-Чтобы SwitchXMB открывался вместо hbmenu, переименуйте `/hbmenu.nro` в
-`/switch/hbmenu.nro`, а `SwitchXMB.nro` скопируйте как `/hbmenu.nro`. hbmenu
-останется в разделе «Приложения». Пункт «Выйти» в таком варианте снова откроет
-SwitchXMB, поэтому выходите кнопкой HOME.
-
-Настройки и ключ из старой папки `/switch/OpenXMB` копируются при первом
-запуске, старая папка не меняется.
-
-## Вместо меню HOME
-
-Настройки → Меню HOME → «Поставить SwitchXMB вместо меню HOME». Нужен Atmosphère.
-**Функция пробная, сделайте копию SD-карты.** После перезапуска консоли SwitchXMB
-открывается сразу и по кнопке HOME; игра при этом приостанавливается, A на ней
-возвращает в игру, X — закрыть.
-
-Пока стоит замена:
-
-- системных настроек, eShop и новостей нет: они часть стандартного меню;
-- homebrew из раздела «Приложения» запускается вместо одной из установленных игр и
-  получает её память. Файлы игры не меняются: загрузчик кладётся в
-  `atmosphere/contents/<ID игры>` на время запуска и сразу убирается. Другую игру для
-  этого можно выбрать в её меню по X, отключить — в Настройки → Меню HOME;
-- изменённая система всегда несёт риск бана, замена меню его не уменьшает.
-
-На карту пишутся `atmosphere/contents/0100000000001000/exefs.nsp` (служба вместо
-qlaunch) и `atmosphere/contents/0100000000001013/exefs.nsp` (загрузчик). Если там
-уже стоит другая замена, она сохраняется рядом и возвращается при удалении.
-
-Вернуть стандартное меню: тот же раздел настроек. Если консоль не доходит до меню
-два включения подряд, SwitchXMB убирает замену сам. Вручную: выключите консоль и
-удалите на компьютере папку `atmosphere/contents/0100000000001000`.
-
-Музыка из плеера продолжает играть в игре (Настройки → Звук → «Музыка в играх»).
-После сна показывается экран блокировки: часы, дата, заряд, название приостановленной игры; его можно включить и для игр.
-Через 30 секунд без нажатий консоль засыпает снова.
-
-Журнал службы — `/switch/SwitchXMB/home.log`, прошлого запуска меню —
-`log-before.txt`, отчёт о сбое меню — `crash.txt` там же.
-
-## Обновление
-
-- **Из интернета.** Настройки → Обновление SwitchXMB → «Проверить обновления», затем «Скачать и обновить».
-  Файл берётся со страницы Releases этого проекта, размер и контрольная сумма SHA-256 сверяются.
-  Раз в день меню проверяет само и только сообщает о новой версии; это выключается там же.
-- **С SD-карты.** Скопируйте новый `.nro` в корень, `/switch` или `/switch/SwitchXMB`, имя начинается с
-  `SwitchXMB`. При следующем открытии меню предложит обновиться.
-
-Настройки сохраняются. Прошлая версия остаётся в `/switch/SwitchXMB/`. Если SwitchXMB стоит вместо меню HOME,
-служба обновится сама и попросит перезапуск.
-
-## Управление
-
-| Кнопка | Действие |
+| Path | What for |
 |---|---|
-| Крестовина, стик | Перемещение |
-| A / B | Выбрать / назад |
-| X или + | Параметры выбранного пункта |
-| Y | Сортировка игр |
-| − | Информация об игре |
-| L / R | Соседний раздел, в папке — на 8 строк |
-| ZL / ZR | На 8 строк вверх / вниз |
+| `wallpapers/` | Pictures for the background of the menu |
+| `themes/<Name>.p3t` | A PS3 theme, see below |
+| `themes/<Theme>/theme.txt` | Your own theme, see below |
+| `titles/<game ID>/icon.png` or `.jpg` | Cover of a game |
+| `titles/<game ID>/background.png` or `.jpg` | Background of a game |
+| `titles/<game ID>/video.mp4`, `.webm`, `.mkv` | Film of a game, best at 480p. The sound comes from the file or from `video.m4a` beside it |
+| `titles/<game ID>/music.ogg`, `.mp3`, `.flac`, `.wav` | Music of a game |
+| `content/<Section>/` | Your own section of the menu: folders with `item.json` as in MaXMB |
+| `music/` (and `/music` in the root of the card) | The Music section. The cover comes from the file or from `cover.jpg` beside it |
+| `playlists/` | Playlists made in SwitchXMB, as `.m3u8` |
+| `log.txt` | Log of the last start |
 
-В плеере: A — пауза, L / R — песни, влево / вправо — перемотка, Y — вперемешку, − — повтор,
-вверх — в избранное, вниз — очередь, X — параметры, B — к списку, музыка продолжает играть.
-При просмотре видео: A — пауза, влево / вправо — перемотка, L / R — соседние файлы, B — закрыть.
+The ID of a game is in its options, under "Information".
 
-Касание выбирает пункт, повторное касание открывает, долгое — параметры.
+What you choose in "Artwork" is kept beside these files as `picked_icon`, `picked_background` and `picked_video` and is
+used first. Your own files are not changed: "Standard" brings them back.
 
-## Свои файлы
+## PS3 themes
 
-Всё лежит в `/switch/SwitchXMB/` на SD-карте.
+Put a `.p3t` file into `/switch/SwitchXMB/themes/` and open Settings → Theme Settings → Theme. The file is unpacked once into a
+folder of the same name. You can also just leave it there: it is unpacked at the next start.
 
-| Путь | Зачем |
-|---|---|
-| `wallpapers/` | Картинки для фона меню |
-| `themes/<Имя>.p3t` | Тема PS3, см. ниже |
-| `themes/<Тема>/theme.txt` | Своя тема, см. ниже |
-| `titles/<ID игры>/icon.png` или `.jpg` | Обложка игры |
-| `titles/<ID игры>/background.png` или `.jpg` | Фон игры |
-| `titles/<ID игры>/video.mp4`, `.webm`, `.mkv` | Видео игры, лучше 480p. Звук берётся из файла или из `video.m4a` рядом |
-| `titles/<ID игры>/music.ogg`, `.mp3`, `.flac`, `.wav` | Музыка игры |
-| `content/<Раздел>/` | Свой раздел в меню, папки с `item.json` как в MaXMB |
-| `music/` (и `/music` в корне карты) | Раздел «Музыка». Обложка берётся из файла или из `cover.jpg` рядом |
-| `playlists/` | Плейлисты, сделанные в SwitchXMB, в формате `.m3u8` |
-| `log.txt` | Журнал последнего запуска |
+The background, icons, menu sounds, name and the picture for the list are taken over. The colours are matched to the
+picture of the theme. Its font and pointer are not used. Dynamic themes made of video frames show an animated
+background. A theme with a real 3D scene shows the largest picture of that scene, without motion, or the wave if there
+is none. SwitchXMB contains no themes by Sony.
 
-ID игры показан в её параметрах, пункт «Информация».
+## Your own theme
 
-То, что выбрано в «Оформлении», хранится рядом как `picked_icon`,
-`picked_background` и `picked_video` и имеет приоритет. Ваши файлы при этом не
-меняются: пункт «Стандартное» возвращает их.
-
-## Темы PS3
-
-Положите файл `.p3t` в `/switch/SwitchXMB/themes/` и откройте
-Настройки → Тема → Тема. Файл один раз распакуется в папку с тем же именем.
-Файл можно и просто положить: он распакуется при следующем запуске.
-
-Переносятся фон, значки, звуки меню, название и картинка для списка. Цвета
-подбираются по картинке темы. Шрифт и указатель темы не переносятся. Динамические
-темы, сделанные из кадров видео, показывают анимированный фон. У тем с настоящей
-трёхмерной сценой фоном становится её самая большая картинка, без движения; если такой нет, идёт волна.
-Тем Sony в SwitchXMB нет.
-
-## Своя тема
-
-Папка в `/switch/SwitchXMB/themes/` с файлом `theme.txt`. Обязательных строк нет.
+A folder in `/switch/SwitchXMB/themes/` with a file `theme.txt`. No line is required.
 
 ```
-name=Моя тема
-top=#001413        цвет сверху
-bottom=#00584a     цвет снизу
-wave=#3fd9bd       цвет волн
-ink=#ffffff        цвет текста и значков
+name=My theme
+top=#001413        colour at the top
+bottom=#00584a     colour at the bottom
+wave=#3fd9bd       colour of the waves
+ink=#ffffff        colour of the text and icons
 waves=ribbon       ribbon, silk, threads, aurora, tide, dunes, pulse,
                    helix, bend, smoke, breeze, none
 speed=100          0–200
 brightness=100     40–140
-sparks=1           0 или 1
-panels=glass       glass (с размытием) или classic
-status=frame       frame, plain или strip
-icons=color        значки в папке icons/ цветные; без строки они красятся в ink
-icon_set=          папка другой темы, из которой взять значки, или standard
+sparks=1           0 or 1
+panels=glass       glass (with blur) or classic
+status=frame       frame, plain or strip
+icons=color        the icons in icons/ have colours; without this line they are painted in ink
+icon_set=          folder of another theme to take icons from, or standard
 ```
 
-Пояснения справа в настоящий файл писать не нужно. Рядом можно положить
-`background.png` или `.jpg`, `preview.png` для списка тем, папку `icons/` (имена как в `switch/romfs/icons/`) и
-папку `sounds/` (`up`, `down`, `ok`, `cancel`, `notice`, `launch` в `.ogg` или `.wav`).
+Leave the explanations on the right out of the real file. Beside it you can put `background.png` or `.jpg`,
+`preview.png` for the list of themes, a folder `icons/` (names as in `switch/romfs/icons/`) and a folder `sounds/`
+(`up`, `down`, `ok`, `cancel`, `notice`, `launch` as `.ogg` or `.wav`).
 
-## Что уходит в интернет
+## What goes to the internet
 
-Раз в день и по кнопке «Проверить обновления» меню спрашивает api.github.com о последнем релизе. В запросе только
-название и версия SwitchXMB. Проверка раз в день выключается: Настройки → Обновление SwitchXMB.
+Once a day and with "Check for updates" the menu asks api.github.com about the latest release. The request holds
+nothing but the name and version of SwitchXMB. The daily check can be turned off: Settings → SwitchXMB Update.
 
-Каталог тем обращается к themezer.net, только когда вы его открыли: туда уходят слова поиска.
-Темы принадлежат их авторам, темы 18+ не показываются.
+The theme catalogue contacts themezer.net only when you have opened it, and sends the words of your search. Themes
+belong to their authors; 18+ themes are not shown.
 
-Название игры уходит, только когда вы открыли «Оформление» или включили
-«Автозагрузку фонов». Оно отправляется на store.steampowered.com,
-searching.nintendo-europe.com и, если указан ваш ключ, на steamgriddb.com.
+The name of a game is sent only when you open "Artwork" or turn on "Download backgrounds". It goes to
+store.steampowered.com, searching.nintendo-europe.com and, with your own key, steamgriddb.com.
 
-## Ограничения
+## Limits
 
-- SwitchXMB — приложение, а не замена файла системного меню. Кнопка HOME,
-  обновление прошивки, родительский контроль, перенос данных, eShop и параметры
-  телевизора остаются в меню HOME.
-- Часть настроек консоль применяет после перезапуска.
-- Музыка играет, пока открыт SwitchXMB. С запуском игры она останавливается,
-  если SwitchXMB не стоит вместо меню HOME.
-- Видео декодирует процессор, одним ядром. Файлы больше 1080p не открываются.
+- Without the HOME menu replacement SwitchXMB is an ordinary app: the HOME button opens the standard menu.
+- Firmware updates, setting up parental controls, data transfer and the eShop always stay in the standard HOME menu.
+- The console applies some settings only after a restart.
+- Music plays while SwitchXMB is open. It stops when a game starts, unless SwitchXMB is in place of the HOME menu.
+- Films are decoded by the processor, on one core. Files larger than 1080p do not open.
 
-## Сборка
+## Building
 
-Нужны devkitPro (devkitA64, libnx) и пакеты `switch-mesa`, `switch-sdl2`, `switch-sdl2_image`,
+You need devkitPro (devkitA64, libnx) and the packages `switch-mesa`, `switch-sdl2`, `switch-sdl2_image`,
 `switch-sdl2_mixer`, `switch-ffmpeg`, `switch-curl`, `switch-jansson`, `switch-freetype`, `switch-harfbuzz`,
-`switch-libpng`, `switch-libjpeg-turbo`. Ниже — команды для контейнеров, в которых собирается проект.
+`switch-libpng` and `switch-libjpeg-turbo`. These are the commands for the containers the project is built in:
 
 ```powershell
 docker exec switchxmb-dev bash -lc 'source /opt/devkitpro/devkita64.sh && cd /work && cmake -S . -B build-switch -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake && cmake --build build-switch'
 docker exec switchxmb-test bash -lc 'cd /work && switch/tools/run_tests.sh'
 ```
 
-Готовый файл: `build-switch/SwitchXMB.nro`. Файлы для страницы Releases готовит `switch/tools/release.sh`,
-порядок выпуска — в `docs/RELEASE.md`. Тесты рисуют кадры программно, без
-консоли; проверка на самой приставке описана в `docs/CONSOLE_TEST.md`.
+The result is `build-switch/SwitchXMB.nro`. `switch/tools/release.sh` prepares the files for the Releases page, and
+`docs/RELEASE.md` describes the steps. The tests draw in software, without a console; the checks on a real one are in
+`docs/CONSOLE_TEST.md`. These two documents are in Russian.
 
-## Лицензии
+## Licences
 
-Код — GPL-3.0 (`LICENSE`), сторонние части перечислены в
-`THIRD_PARTY_NOTICES.md`. Файлов Sony и Nintendo в проекте нет.
+The code is GPL-3.0 (`LICENSE`); other people's parts are listed in `THIRD_PARTY_NOTICES.md`. There are no files of Sony
+or Nintendo in this project.
