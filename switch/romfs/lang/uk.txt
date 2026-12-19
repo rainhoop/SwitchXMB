@@ -1,0 +1,737 @@
+# Українська. English text, TAB, translation. Check: switch/tools/languages.py
+The console refused	Консоль відмовила
+Error code: 	Код помилки: 
+Unpacking PS3 themes…	Розпакування тем PS3…
+%llu min	%llu хв
+%llu h %llu min	%llu год %llu хв
+Never played	Ще не запускалася
+Today	Сьогодні
+Yesterday	Вчора
+%.1f GB	%.1f ГБ
+%.0f MB	%.0f МБ
+Could not close: 	Не вдалося закрити: 
+Closing: 	Закриття: 
+A game is suspended: \"	Призупинено гру: \"
+An app is suspended: \"	Призупинено застосунок: \"
+\". Close it? Unsaved progress will be lost.	\". Закрити? Незбережений прогрес буде втрачено.
+OK	Гаразд
+Cancel	Скасувати
+\nSwitchXMB is running in applet mode. Hold R while starting any game to run it with full access.	\nSwitchXMB працює в режимі аплета. Утримуйте R під час запуску будь-якої гри, щоб відкрити його з повним доступом.
+The action failed	Дія не вдалася
+Close and start	Закрити й запустити
+Check that the game card is inserted and the game is not corrupted.	Перевірте, чи вставлено картку гри та чи не пошкоджено гру.
+Start SwitchXMB by holding R while launching any game: applet mode may not be allowed to start games.	Запустіть SwitchXMB, утримуючи R під час відкриття будь-якої гри: режим аплета може не дозволяти запуск ігор.
+The game could not be started	Не вдалося запустити гру
+To give the app all the memory, \"	Щоб віддати застосунку всю пам'ять, \"
+\" has to be closed. Unsaved progress will be lost. Without that the app gets less memory.	\" потрібно закрити. Незбережений прогрес буде втрачено. Без цього застосунок отримає менше пам'яті.
+Keep it	Не закривати
+The app could not be started	Не вдалося запустити застосунок
+Could not write to the SD card	Не вдалося записати на картку SD
+Folder name	Назва теки
+On	Увімк.
+Off	Вимк.
+The console refused the setting	Консоль відхилила налаштування
+Wireless controllers stop working while Bluetooth is off. Use the touch screen or attached Joy-Con to turn it back on.	Без Bluetooth бездротові контролери не працюють. Щоб увімкнути його знову, скористайтеся сенсорним екраном або приєднаними Joy-Con.
+Turn off	Вимкнути
+Users	Користувачі
+Settings	Налаштування
+Photos & videos	Фото та відео
+Music	Музика
+Reading the music…	Читання музики…
+Put music into /music or /switch/SwitchXMB/music on the SD card	Покладіть музику в /music або /switch/SwitchXMB/music на картці SD
+Game	Ігри
+No games installed	Немає встановлених ігор
+Loading…	Завантаження…
+Apps	Застосунки
+Put .nro apps into /switch on the SD card	Покладіть застосунки .nro у /switch на картці SD
+Network	Мережа
+Power	Живлення
+Shut down, restart or leave SwitchXMB.	Вимкнути, перезапустити або вийти зі SwitchXMB.
+Create new user	Створити користувача
+Opens the console's profile setup.	Відкриває створення профілю консолі.
+Active profile: play time is counted for it	Активний профіль: для нього рахується час гри
+Use this profile	Використовувати цей профіль
+Active	Активний
+Change icon	Змінити значок
+Change nickname	Змінити псевдонім
+Leave SwitchXMB	Вийти зі SwitchXMB
+Returns to the homebrew menu.	Повертає до меню homebrew.
+Sleep	Сон
+Restart the console	Перезапустити консоль
+Restart the console?	Перезапустити консоль?
+Restart	Перезапустити
+Turn off the console	Вимкнути консоль
+Turn off the console?	Вимкнути консоль?
+Theme Settings	Налаштування теми
+Themes, colour, waves, picture and panels.	Теми, колір, хвилі, картинка та панелі.
+Game Settings	Налаштування ігор
+Order, view, artwork and hidden games.	Порядок, вигляд, зображення та приховані ігри.
+Display Settings	Налаштування екрана
+Screen brightness, status bar and background quality.	Яскравість, рядок стану та якість тла.
+Sound Settings	Налаштування звуку
+Interface volume and game music.	Гучність інтерфейсу та музика ігор.
+Internet Settings	Налаштування інтернету
+Wi-Fi, saved networks and airplane mode.	Wi-Fi, збережені мережі та режим польоту.
+Bluetooth Settings	Налаштування Bluetooth
+Wireless headphones, speakers and controllers.	Бездротові навушники, колонки та контролери.
+Controllers and Sensors	Контролери та датчики
+Pairing, buttons, vibration, touch screen and NFC.	З'єднання, кнопки, вібрація, сенсорний екран і NFC.
+Data Management	Керування даними
+Free space, games, save data and where screenshots go.	Вільне місце, ігри, збереження та місце знімків екрана.
+Notification Settings	Налаштування сповіщень
+Volume and what the console tells about.	Гучність і про що повідомляє консоль.
+Date and Time Settings	Налаштування дати й часу
+Time, time zone and the look of the clock.	Час, часовий пояс і вигляд годинника.
+Menu Settings	Налаштування меню
+Language, font, startup screen and extra categories.	Мова, шрифт, початковий екран і додаткові розділи.
+Power Save Settings	Налаштування енергозбереження
+When the console goes to sleep.	Коли консоль засинає.
+Console Settings	Налаштування консолі
+Name, language and region of the console, updates and more.	Назва, мова та регіон консолі, оновлення тощо.
+HOME Menu	Меню HOME
+Start SwitchXMB in place of the standard menu, or bring that back.	Запускати SwitchXMB замість стандартного меню або повернути його.
+SwitchXMB Update	Оновлення SwitchXMB
+A new version is on the SD card.	На картці SD є нова версія.
+New versions from the internet or the SD card.	Нові версії з інтернету або з картки SD.
+A new version is out on GitHub.	На GitHub вийшла нова версія.
+Found 	Доступна: 
+System Information	Відомості про систему
+Versions, storage and SwitchXMB status.	Версії, пам'ять і стан SwitchXMB.
+Restore Default Settings	Скинути налаштування
+Folders, pinned and hidden games are kept.	Теки, закріплені та приховані ігри залишаться.
+Restore the default SwitchXMB settings?	Скинути налаштування SwitchXMB до стандартних?
+Restore	Скинути
+Checking the files…	Перевірка файлів…
+Not available	Недоступно
+There is no atmosphere folder on the SD card: only Atmosphère can replace the menu.	На картці SD немає теки atmosphere: замінити меню може лише Atmosphère.
+Update	Оновити
+Put SwitchXMB in place of the HOME menu	Поставити SwitchXMB замість меню HOME
+The service on the card is from another version.	Служба на картці від іншої версії.
+Opens when the console starts and with the HOME button.	Відкривається під час запуску консолі та кнопкою HOME.
+Full memory for apps	Уся пам'ять для застосунків
+Homebrew runs in place of an installed game and gets its memory. The game and its saves are not changed.	Homebrew працює замість установленої гри й отримує її пам'ять. Гра та її збереження не змінюються.
+In place of which game	Замість якої гри
+No suitable game	Немає відповідної гри
+. Pick another one in its own menu with the X button.	. Іншу можна вибрати в її меню кнопкою X.
+The game is chosen automatically again	Гра знову вибирається автоматично
+Lock screen	Екран блокування
+Shows the clock after sleep until a button is pressed. In games the console falls asleep a couple of seconds later.	Після сну показує годинник, доки не натиснуто кнопку. В іграх консоль засинає на кілька секунд пізніше.
+In the menu	У меню
+In the menu and games	У меню та в іграх
+Restore the standard HOME menu	Повернути стандартне меню HOME
+Removes the SwitchXMB service and restarts the console.	Прибирає службу SwitchXMB і перезапускає консоль.
+Restore the standard HOME menu? The console restarts and a running game closes. SwitchXMB stays as an ordinary app.	Повернути стандартне меню HOME? Консоль перезапуститься, а відкрита гра закриється. SwitchXMB залишиться звичайним застосунком.
+If the console does not start	Якщо консоль не запускається
+How to get the standard menu back without SwitchXMB.	Як повернути стандартне меню без SwitchXMB.
+Getting the HOME menu back	Повернення меню HOME
+After two failed starts SwitchXMB brings the standard menu back by itself. By hand: turn the console off, put the SD card into a computer and delete the folder atmosphere/contents/0100000000001000.	Після двох невдалих запусків SwitchXMB сам повертає стандартне меню. Вручну: вимкніть консоль, вставте картку SD у комп'ютер і видаліть теку atmosphere/contents/0100000000001000.
+Experimental. Back up the SD card.\nWhile it is installed, System Settings, eShop and News are not available. A modified system always carries the risk of a ban.\n	Експериментально. Зробіть копію картки SD.\nДоки встановлено, Параметри консолі, eShop і Новини недоступні. Змінена система завжди має ризик блокування.\n
+Another menu replacement is installed. It is kept and comes back on removal.\n	Встановлено іншу заміну меню. Її буде збережено, і вона повернеться після видалення.\n
+Install	Встановити
+Could not install	Не вдалося встановити
+SwitchXMB updated to 	SwitchXMB оновлено до 
+. The HOME menu service follows after a restart of the console. A running game closes.	. Служба меню HOME оновиться після перезапуску консолі. Відкрита гра закриється.
+Done. SwitchXMB opens in place of the HOME menu after a restart.	Готово. Після перезапуску SwitchXMB відкриється замість меню HOME.
+Could not restore the menu	Не вдалося повернути меню
+Done. The standard menu returns after a restart.	Готово. Стандартне меню повернеться після перезапуску.
+Later	Пізніше
+Theme applied	Тему застосовано
+Standard	Стандартна
+PS3 wave, a new colour every month	Хвиля PS3, щомісяця новий колір
+PS3 theme	Тема PS3
+Own theme	Власна тема
+View in large	Показати великою
+Delete the theme	Видалити тему
+Icons applied	Значки застосовано
+From the theme	З теми
+Change together with the theme	Змінюються разом із темою
+White, as on PS3	Білі, як на PS3
+Glass	Скло
+Clear, the waves show through	Прозорі, крізь них видно хвилі
+Icons of a PS3 theme	Значки теми PS3
+Icons of a theme	Значки теми
+Icons can be taken from any theme	Значки можна взяти з будь-якої теми
+Y: view in large  ·  PS3 themes: .p3t files in /switch/SwitchXMB/themes	Y: показати великою  ·  Теми PS3: файли .p3t у /switch/SwitchXMB/themes
+Cannot open theme 	Не вдалося відкрити тему 
+PS3 themes added: 	Додано тем PS3: 
+PS3 themes updated	Теми PS3 оновлено
+Theme name	Назва теми
+A theme with this name already exists	Тема з такою назвою вже є
+Theme saved	Тему збережено
+Theme	Тема
+Bundled themes, PS3 themes (.p3t) and your own.	Вбудовані теми, теми PS3 (.p3t) і власні.
+Themezer theme catalogue	Каталог тем Themezer
+Thousands of PS3 themes from themezer.net: search, preview, download.	Тисячі тем PS3 з themezer.net: пошук, перегляд, завантаження.
+Icons	Значки
+The icon set of any theme, PS3 themes included.	Значки з будь-якої теми, зокрема PS3.
+Original	Оригінальний
+Color	Колір
+Background colour. Original changes every month, like on PS3.	Колір тла. Оригінальний змінюється щомісяця, як на PS3.
+Waves	Хвилі
+Ribbon	Стрічка
+Silk	Шовк
+Threads	Нитки
+Aurora	Сяйво
+Tide	Приплив
+Dunes	Дюни
+Pulse	Пульс
+Helix	Спіраль
+Bend	Вигин
+Haze	Серпанок
+Breeze	Бриз
+None	Немає
+Wave speed	Швидкість хвиль
+Still	Нерухомі
+Slow	Повільно
+Normal	Звичайно
+Fast	Швидко
+Wave brightness	Яскравість хвиль
+Sparkles	Іскри
+Glittering dust along the waves.	Блискучий пил уздовж хвиль.
+Waves over pictures	Хвилі поверх картинок
+Waves stay visible over game backgrounds and your picture.	Хвилі видно поверх тла ігор і вашої картинки.
+Background picture	Картинка тла
+A screenshot or a file from /switch/SwitchXMB/wallpapers.	Знімок екрана або файл із /switch/SwitchXMB/wallpapers.
+Set	Вибрано
+Time of day	Час доби
+The background gets darker in the evening and at night.	Тло темнішає ввечері та вночі.
+By the clock	За годинником
+Day	День
+Morning	Ранок
+Dusk	Сутінки
+Evening	Вечір
+Night	Ніч
+Panels	Панелі
+Frosted glass blurs the background under menus and windows.	Матове скло розмиває тло під меню та вікнами.
+Frosted	Матові
+Clear	Прозорі
+Save as a theme…	Зберегти як тему…
+Writes the current look to a new theme folder.	Записує поточний вигляд у нову теку теми.
+The picture is now the menu background	Картинка тепер тло меню
+No picture	Без картинки
+The picture is removed	Картинку прибрано
+Album	Альбом
+ min	 хв
+ h	 год
+Sleep in handheld mode	Сон у портативному режимі
+When nobody presses a button.	Коли ніхто не натискає кнопок.
+Never	Ніколи
+Sleep on TV	Сон на телевізорі
+While the console is docked.	Коли консоль у док-станції.
+Save the battery in sleep	Берегти заряд уві сні
+With Wi-Fi on, the firmware keeps waking the sleeping console and can drain it overnight.	З увімкненим Wi-Fi система постійно будить сонну консоль і може розрядити її за ніч.
+Asks for three presses after sleep.	Після сну просить натиснути кнопку тричі.
+Stop the console from waking up for background tasks? Games and updates will not download in sleep and no notifications arrive. Wi-Fi goes off in sleep and returns afterwards. The lines go into atmosphere/config/system_settings.ini and can be taken out here.	Заборонити консолі прокидатися для фонових завдань? Ігри й оновлення не завантажуватимуться уві сні, сповіщення не надходитимуть. Wi-Fi уві сні вимикається, а потім повертається. Рядки додаються в atmosphere/config/system_settings.ini, прибрати їх можна тут.
+Allow background tasks in sleep again? The lines of SwitchXMB leave system_settings.ini.	Знову дозволити фонові завдання уві сні? Рядки SwitchXMB буде прибрано з system_settings.ini.
+Turn on	Увімкнути
+Could not write	Не вдалося записати
+Done. Takes effect after a restart of the console.	Готово. Запрацює після перезапуску консолі.
+Unavailable	Недоступно
+The console does not let this program read its settings.	Консоль не дозволяє цій програмі читати її налаштування.
+The console may need a restart.	Можливо, знадобиться перезапуск консолі.
+Console name	Назва консолі
+Phones and other consoles nearby see it.	Її бачать телефони та інші консолі поруч.
+The console refused the name	Консоль відхилила назву
+System windows theme	Тема системних вікон
+Keyboard, album and HOME Menu. 	Клавіатура, альбом і меню HOME. 
+Light	Світла
+Dark	Темна
+Console language	Мова консолі
+For games and system windows. Changes after a restart of the console.	Для ігор і системних вікон. Зміниться після перезапуску консолі.
+Console region	Регіон консолі
+Some games choose their languages by it. 	Деякі ігри вибирають за ним мову. 
+Europe	Європа
+The Americas	Америка
+Japan	Японія
+Australia and New Zealand	Австралія та Нова Зеландія
+Hong Kong, Taiwan and Korea	Гонконг, Тайвань і Корея
+Update games automatically	Оновлювати ігри автоматично
+The console downloads game updates.	Консоль завантажує оновлення ігор.
+Download system updates	Завантажувати оновлення системи
+With custom firmware, check that it supports a new version before updating.	З власною прошивкою перед оновленням перевірте, чи підтримує вона нову версію.
+Send error reports	Надсилати звіти про помилки
+Error information goes to Nintendo.	Відомості про помилки отримує Nintendo.
+USB 3.0 in the dock	USB 3.0 у док-станції
+Faster, but can disturb wireless controllers. 	Швидше, але може заважати бездротовим контролерам. 
+Battery percentage	Відсоток заряду
+In the console's windows. SwitchXMB always shows it.	У вікнах консолі. SwitchXMB показує його завжди.
+Magnifier	Лупа
+Two presses of HOME magnify the picture of a game.	Два натискання HOME збільшують зображення гри.
+USB keyboard layout	Розкладка USB-клавіатури
+Parental controls	Батьківський контроль
+Press A to change the PIN.	Натисніть A, щоб змінити PIN.
+No restrictions. Only the standard menu can turn them on.	Обмежень немає. Увімкнути їх може лише стандартне меню.
+Mii editor	Редактор Mii
+What is missing here	Чого тут бракує
+What only the standard HOME menu can do.	Що вміє лише стандартне меню HOME.
+Only in the standard HOME menu	Лише у стандартному меню HOME
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	Встановлення оновлення системи, увімкнення батьківського контролю, перенесення на іншу консоль, переміщення ігор між карткою та консоллю, калібрування стіків і руху, скидання до заводських налаштувань. Описаних і безпечних викликів для цього немає.
+Connection status	Стан з'єднання
+Connection	З'єднання
+Cable	Кабель
+IP address	IP-адреса
+Gateway	Шлюз
+Search for Wi-Fi networks	Пошук мереж Wi-Fi
+Networks nearby and their signal. The list updates by itself.	Мережі поруч та їхній сигнал. Список оновлюється сам.
+Set up the connection	Налаштувати з'єднання
+The console's window: choice of a network, password, manual setup.	Вікно консолі: вибір мережі, пароль, ручне налаштування.
+Wireless communication	Бездротовий зв'язок
+Off is airplane mode: no Wi-Fi.	Вимкнено — це режим польоту: без Wi-Fi.
+Saved networks	Збережені мережі
+The console joins them by itself.	Консоль під'єднується до них сама.
+Reading…	Читання…
+Searching…	Пошук…
+Search again	Шукати знову
+A search takes a few seconds.	Пошук триває кілька секунд.
+Password	Пароль
+Open	Відкрита
+  ·  saved	  ·  збережена
+The console is in this network	Консоль у цій мережі
+Join \"	Під'єднатися до \"
+\"? The console's window opens: choose this network there	\"? Відкриється вікно консолі: виберіть там цю мережу
+ and enter the password.	 і введіть пароль.
+Connected	З'єднано
+Signal 	Сигнал 
+ of 4	 з 4
+No networks in sight	Мереж не видно
+Check that Wi-Fi is on. The console's window may show more: press A.	Перевірте, чи ввімкнено Wi-Fi. Вікно консолі може показати більше: натисніть A.
+No saved networks	Немає збережених мереж
+Wireless controllers and headphones need it.	Потрібен бездротовим контролерам і навушникам.
+The console's window: pairing of controllers. It has no separate one for headphones, they are in \"Search for devices\".	Вікно консолі: з'єднання контролерів. Для навушників окремого немає, вони в \"Пошук пристроїв\".
+Search for devices	Пошук пристроїв
+Headphones and speakers nearby.	Навушники та колонки поруч.
+Forget controllers	Забути контролери
+Removes the pairing with every wireless controller.	Прибирає зв'язок з усіма бездротовими контролерами.
+Forget all wireless controllers? They have to be paired again: with their pairing button or by attaching the Joy-Con.	Забути всі бездротові контролери? Їх доведеться з'єднати знову: кнопкою з'єднання або приєднавши Joy-Con.
+Forget	Забути
+The controllers are forgotten	Контролери забуто
+Paired with the console	З'єднано з консоллю
+Found nearby	Знайдено поруч
+Put the headphones or the speaker into pairing mode. With Bluetooth sound no more than two wireless controllers work.	Увімкніть у навушниках або колонці режим з'єднання. Зі звуком Bluetooth працюють щонайбільше два бездротові контролери.
+Nothing found yet	Поки нічого не знайдено
+Nothing found	Нічого не знайдено
+Disconnect	Від'єднати
+Disconnecting…	Від'єднання…
+Connect	Під'єднати
+Connecting…	Під'єднання…
+The device is forgotten	Пристрій забуто
+Pair and order	З'єднати й упорядкувати
+The console's window: new controllers and player numbers.	Вікно консолі: нові контролери та номери гравців.
+Attached to the console	Приєднано до консолі
+Player 	Гравець 
+Battery 	Заряд 
+, charging	, заряджається
+Change button mapping	Змінити призначення кнопок
+The console's window. Works in every game.	Вікно консолі. Діє в кожній грі.
+Update controllers	Оновити контролери
+Installs the controller firmware stored in the console.	Встановлює прошивку контролерів, збережену в консолі.
+Vibration strength	Сила вібрації
+Pro Controller over its cable	Pro Controller через кабель
+A controller on USB works without the radio.	Контролер на USB працює без радіо.
+Touch screen sensitivity	Чутливість сенсорного екрана
+For fingers or for a stylus.	Для пальців або стилуса.
+For a stylus	Для стилуса
+Needed for amiibo.	Потрібен для amiibo.
+Owner and name, game data, repair.	Власник і назва, дані гри, відновлення.
+The console's window opens.	Відкриється вікно консолі.
+Owner and nickname	Власник і псевдонім
+Delete game data	Видалити дані гри
+Restore amiibo	Відновити amiibo
+ free of 	 вільно з 
+Used 	Зайнято: 
+SD card	Картка SD
+Console memory	Пам'ять консолі
+Games and software	Ігри та програми
+How much they take. Archive or delete.	Скільки займають. Архівувати або видалити.
+Save data	Збереження
+Saves of the games in the console's memory.	Збереження ігор у пам'яті консолі.
+Save screenshots to	Зберігати знімки екрана на
+Archived	В архіві
+Archive	Архівувати
+Archive \"	Архівувати \"
+\"? Its files are removed, the icon and the saves stay. Only a game from the eShop can be downloaded again.	\"? Файли гри буде видалено, значок і збереження залишаться. Завантажити знову можна лише гру з eShop.
+The game is archived	Гру архівовано
+Delete from console	Видалити з консолі
+Information	Відомості
+The game is running	Гру запущено
+Close it first.	Спершу закрийте її.
+Shared by everybody	Спільне для всіх
+Delete the save data of \"	Видалити збереження \"
+)? It cannot be brought back.	)? Повернути їх не вийде.
+Delete	Видалити
+The save data is deleted	Збереження видалено
+No save data	Немає збережень
+Notification volume	Гучність сповіщень
+Silent	Без звуку
+Low	Тихо
+High	Гучно
+Download complete	Завантаження завершено
+News	Новини
+Selected	Вибрано
+Time zone: 	Часовий пояс: 
+Last played	Остання гра
+Title	Назва
+Play time	Час гри
+Publisher	Видавець
+List	Список
+Grid	Сітка
+Cover flow	Карусель обкладинок
+Small grid	Дрібна сітка
+Large grid	Велика сітка
+Shelf	Полиця
+Names only	Лише назви
+Same as All Games	Як «Усі ігри»
+Sort games	Сортувати ігри
+Pinned games always come first.	Закріплені ігри завжди перші.
+Sort apps	Сортувати застосунки
+Homebrew in the Apps column. Also there: Y button.	Homebrew у стовпці «Застосунки». Також там: кнопка Y.
+View of All Games	Вигляд «Усіх ігор»
+A list, three grids, cover flow, a shelf or names only.	Список, три сітки, карусель, полиця або лише назви.
+View of your folders	Вигляд ваших тек
+Can differ from All Games.	Може відрізнятися від «Усіх ігор».
+Cover on the right	Обкладинка праворуч
+Cover of the focused game next to the list.	Обкладинка вибраної гри поряд зі списком.
+Small	Мала
+Large	Велика
+Icon size	Розмір значків
+Icons of games in lists.	Значки ігор у списках.
+Line under the name	Рядок під назвою
+What stands under the focused game.	Що видно під вибраною грою.
+Nothing	Нічого
+Publisher and play time	Видавець і час гри
+Hidden games	Приховані ігри
+Press A on a game to put it back on the list.	Натисніть A на грі, щоб повернути її до списку.
+There are no hidden games	Немає прихованих ігор
+Game background	Тло гри
+Shows /switch/SwitchXMB/titles/<ID>/background.png or SteamGridDB art.	Показує /switch/SwitchXMB/titles/<ID>/background.png або картинку зі SteamGridDB.
+Game video	Відео гри
+Choose a film in the game options: X → Artwork → Video.	Виберіть ролик у параметрах гри: X → Зображення → Відео.
+On the right	Праворуч
+Behind the menu	Позаду меню
+Video sound	Звук відео
+Game music is silent while a film with sound plays.	Музика гри мовчить, поки грає ролик зі звуком.
+Focus on the game	Акцент на грі
+Gentle dims the other rows a little. Strong also blurs and darkens the background.	М'який трохи притемнює інші рядки. Сильний ще й розмиває та затемнює тло.
+Gentle	М'який
+Strong	Сильний
+Download backgrounds	Завантажувати тло
+Looks for a background by game name. The name is sent to the chosen sites: steamgriddb.com (needs a key), Steam and Nintendo.	Шукає тло за назвою гри. Назва надсилається на вибрані сайти: steamgriddb.com (потрібен ключ), Steam і Nintendo.
+SteamGridDB	SteamGridDB
+All sources	Усі джерела
+SteamGridDB key	Ключ SteamGridDB
+Free key: steamgriddb.com → Preferences → API.	Безкоштовний ключ: steamgriddb.com → Preferences → API.
+SteamGridDB API key	Ключ API SteamGridDB
+Key saved	Ключ збережено
+Not set	Не задано
+Screen brightness	Яскравість екрана
+Brightness of the console's own screen.	Яскравість власного екрана консолі.
+Auto-brightness	Автояскравість
+The screen adapts to the room.	Екран підлаштовується під освітлення.
+TV resolution	Роздільність ТВ
+If nothing changes, take the console out of the dock and put it back.	Якщо нічого не змінилося, вийміть консоль із док-станції та вставте знову.
+Automatic	Автоматично
+RGB range	Діапазон RGB
+For the TV. Full, when black looks grey.	Для телевізора. Повний, якщо чорне здається сірим.
+Full	Повний
+Limited	Обмежений
+Match TV power state	Вмикати разом із ТВ
+The TV turns on with the console when it can.	Телевізор вмикається разом із консоллю, якщо вміє.
+Screen burn-in reduction	Захист від вигоряння екрана
+Dims the screen when the picture stands still.	Притемнює екран, коли зображення нерухоме.
+Status bar	Рядок стану
+PS3 frame	Рамка PS3
+Plain	Простий
+Strip	Смуга
+Button hints	Підказки кнопок
+Background quality	Якість тла
+Auto lowers the wave resolution when frames are late. Text and icons always stay sharp.	Авто знижує роздільність хвиль, коли кадри запізнюються. Текст і значки завжди чіткі.
+Auto	Авто
+Wave anti-aliasing	Згладжування хвиль
+Console volume	Гучність консолі
+For the speakers, headphones or TV in use now.	Для колонок, навушників або телевізора, що зараз працюють.
+Mono	Моно
+Stereo	Стерео
+TV sound	Звук ТВ
+Surround	Об'ємний
+Speaker sound	Звук динаміків
+Headphone sound	Звук навушників
+Mute when headphones are unplugged	Вимикати звук, коли виймають навушники
+The speakers stay silent when the headphones come out.	Динаміки мовчать, коли навушники від'єднано.
+Interface sounds	Звуки інтерфейсу
+Music volume	Гучність музики
+Game music	Музика гри
+Plays /switch/SwitchXMB/titles/<ID>/music.ogg (or .mp3, .flac) while the game is focused.	Грає /switch/SwitchXMB/titles/<ID>/music.ogg (або .mp3, .flac), коли вибрано гру.
+Music in games	Музика в іграх
+The song of the player goes on in games and apps, over their own sound.	Пісня з плеєра грає далі в іграх і застосунках поверх їхнього звуку.
+Time format	Формат часу
+24-hour	24 години
+12-hour	12 годин
+Date format	Формат дати
+Day/month	День/місяць
+Month/day	Місяць/день
+Hidden	Приховано
+Set clock from the internet	Час з інтернету
+Time zone	Часовий пояс
+Date and time	Дата й час
+Typed by hand: 18.12.2026 15:25	Вводиться вручну: 18.12.2026 15:25
+Day.month.year hours:minutes	День.місяць.рік години:хвилини
+The time was not changed	Час не змінено
+Reason: 	Причина: 
+Language	Мова
+System	Системна
+Font	Шрифт
+Console	Консолі
+Startup screen	Початковий екран
+Short	Короткий
+Full, like on PS3	Повний, як на PS3
+Photos & videos category	Розділ «Фото та відео»
+Screenshots and videos from the console's album.	Знімки екрана та відео з альбому консолі.
+Music category	Розділ «Музика»
+Player for the songs in /music and /switch/SwitchXMB/music.	Плеєр для пісень із /music та /switch/SwitchXMB/music.
+Application (full access)	Застосунок (повний доступ)
+Applet (limited)	Аплет (обмежено)
+Suspended	Призупинено
+Resume	Продовжити
+Close the game	Закрити гру
+Close	Закрити
+Start	Запустити
+Unpin	Відкріпити
+Pin	Закріпити
+Run apps in its place	Запускати застосунки замість неї
+Move to folder	Перемістити до теки
+Sort by	Сортувати за
+Artwork	Зображення
+Cover	Обкладинка
+Background	Тло
+Video	Відео
+Watch the video	Дивитися відео
+Show	Показати
+Hide	Приховати
+Hidden. Restore it in Settings → Game Settings	Приховано. Повернути: Налаштування → Налаштування ігор
+Delete \"	Видалити \"
+\" from the console with its updates and add-ons? Save data stays. To play again you will have to install the game again.	\" з консолі разом з оновленнями та доповненнями? Збереження залишаться. Щоб грати знову, гру доведеться встановити ще раз.
+The game could not be deleted	Не вдалося видалити гру
+The game is deleted	Гру видалено
+Search for another name…	Шукати іншу назву…
+Game name	Назва гри
+No video	Без відео
+Removes an earlier choice. Your own files stay.	Прибирає попередній вибір. Ваші файли залишаться.
+Back to the standard look	Повернутися до стандартного вигляду
+Done	Готово
+Game icon	Значок гри
+Wait for the download to finish	Дочекайтеся кінця завантаження
+Loading the list…	Завантаження списку…
+Find a theme…	Знайти тему…
+Search by name. Order and filter: X button.	Пошук за назвою. Порядок і фільтр: кнопка X.
+  ·  downloads: 	  ·  завантажень: 
+  ·  dynamic	  ·  динамічна
+  ·  on the card	  ·  на картці
+Apply	Застосувати
+Download and apply	Завантажити й застосувати
+Stop the download	Зупинити завантаження
+Search by name…	Пошук за назвою…
+Clear the search	Очистити пошук
+Most downloaded	Найбільше завантажень
+Trending	Популярні зараз
+Newest	Найновіші
+Recently updated	Нещодавно оновлені
+All themes	Усі теми
+Only dynamic	Лише динамічні
+Only still ones	Лише статичні
+Downloading \"	Завантаження \"
+Unpacking the theme…	Розпакування теми…
+Nothing found, or no internet	Нічого не знайдено або немає інтернету
+themes: 	тем: 
+  ·  A: download and apply  ·  Y: view in large	  ·  A: завантажити й застосувати  ·  Y: показати великою
+The download was stopped	Завантаження зупинено
+The theme could not be downloaded	Не вдалося завантажити тему
+Theme downloaded: 	Тему завантажено: 
+Delete the theme \"	Видалити тему \"
+\" from the SD card?	\" з картки SD?
+Wait a moment	Хвилинку
+The theme is deleted	Тему видалено
+Downloading	Завантаження
+Searching the internet…	Пошук в інтернеті…
+Nothing found online. X: search for another name	В інтернеті нічого не знайдено. X: шукати іншу назву
+The download failed	Завантаження не вдалося
+Take out of folder	Прибрати з теки
+New folder…	Нова тека…
+View	Вигляд
+All Games	Усі ігри
+Rename	Перейменувати
+This folder already exists	Така тека вже є
+Remove folder	Прибрати теку
+The games return to the main list. Remove the folder \"	Ігри повернуться до основного списку. Прибрати теку \"
+Remove	Прибрати
+Last started	Останній запуск
+Author	Автор
+Newest files	Найновіші файли
+Start with little memory	Запустити з малою пам'яттю
+Version	Версія
+File	Файл
+Internet browser	Інтернет-браузер
+The console's own browser.	Власний браузер консолі.
+Opens in the console's browser.	Відкривається в браузері консолі.
+Use as menu background	Зробити тлом меню
+Pictures: 	Картинок: 
+Videos: 	Відео: 
+Open the system album	Відкрити системний альбом
+The console's album: send to a phone, trim videos, delete.	Альбом консолі: надіслати на телефон, обрізати відео, видалити.
+No pictures or videos yet	Ще немає картинок і відео
+Reading the album…	Читання альбому…
+The Capture button in a game: press for a picture, hold for a video.	Кнопка Capture у грі: натисніть для знімка, утримуйте для відео.
+All pictures	Усі картинки
+All videos	Усі відео
+Added to the queue: 	Додано до черги: 
+Battery %d%%, charging	Заряд %d%%, заряджається
+Battery %d%%	Заряд %d%%
+Now playing	Зараз грає
+Press any button	Натисніть будь-яку кнопку
+Cannot play: 	Не вдалося відтворити: 
+Shuffle is on	Випадковий порядок увімкнено
+Shuffle is off	Випадковий порядок вимкнено
+Repeat: 	Повтор: 
+Queue	Черга
+off	вимк.
+whole queue	уся черга
+one song	одна пісня
+Repeat	Повтор
+Whole queue	Уся черга
+One song	Одна пісня
+Shuffle	Випадковий порядок
+Stop the music	Зупинити музику
+Favourites	Улюблене
+Removed from favourites	Прибрано з улюбленого
+Added to favourites	Додано до улюбленого
+Playlist name	Назва списку
+This playlist already exists	Такий список уже є
+Add to a playlist	Додати до списку
+Added to “	Додано до “
+New playlist…	Новий список…
+Songs: 	Пісень: 
+Unknown artist	Невідомий виконавець
+Play next	Грати наступною
+Add to the queue	Додати до черги
+Remove from favourites	Прибрати з улюбленого
+Add to favourites	Додати до улюбленого
+Remove from the playlist	Прибрати зі списку
+Go to the album	Перейти до альбому
+Go to the artist	Перейти до виконавця
+Play	Грати
+Shuffle play	Грати впереміш
+Various artists	Різні виконавці
+All songs	Усі пісні
+Albums: 	Альбомів: 
+Create a playlist	Створити список
+Add songs with X on a song, an album or an artist.	Додавайте пісні кнопкою X на пісні, альбомі або виконавцеві.
+No songs here yet	Тут ще немає пісень
+Delete the playlist	Видалити список
+Delete the playlist “	Видалити список “
+”? The songs stay.	”? Пісні залишаться.
+Shuffle everything	Грати все впереміш
+Albums	Альбоми
+Artists	Виконавці
+Artists: 	Виконавців: 
+Songs	Пісні
+Genres	Жанри
+Genres: 	Жанрів: 
+Playlists	Списки
+Favourites, own lists and .m3u files	Улюблене, власні списки та файли .m3u
+Search	Пошук
+By title, artist and album	За назвою, виконавцем і альбомом
+Title, artist or album	Назва, виконавець або альбом
+SwitchXMB cannot open this type of file	SwitchXMB не вміє відкривати такі файли
+Items: 	Елементів: 
+Update from the SD card	Оновити з картки SD
+The file of the new version is on the card.	Файл нової версії лежить на картці.
+Check for updates	Перевірити оновлення
+Asks GitHub whether there is a new version.	Запитує в GitHub, чи є нова версія.
+ MB	 МБ
+Checking…	Перевірка…
+This is the latest version.	Це найновіша версія.
+GitHub did not answer. Check the internet connection.	GitHub не відповів. Перевірте з'єднання з інтернетом.
+Download and update	Завантажити й оновити
+The download failed. You can try again.	Завантаження не вдалося. Можна спробувати ще раз.
+The menu closes and opens again, the settings stay. Size: 	Меню закриється й відкриється знову, налаштування залишаться. Розмір: 
+The new version has been downloaded.	Нову версію завантажено.
+Downloading version 	Завантаження версії 
+What is new	Що нового
+Version 	Версія 
+Check once a day	Перевіряти раз на день
+Only tells about a new version, it is not installed by itself.	Лише повідомляє про нову версію, сама вона не встановлюється.
+How to install a new version without the internet.	Як установити нову версію без інтернету.
+No internet connection	Немає з'єднання з інтернетом
+Connect to a network and check again.	Під'єднайтеся до мережі та перевірте знову.
+Could not update	Не вдалося оновити
+SwitchXMB 	SwitchXMB 
+ is out. Settings → Update	 уже вийшов. Налаштування → Оновлення
+Installed version 	Установлена версія: 
+Copy the new SwitchXMB.nro to the SD card: its root, the folder switch or switch/SwitchXMB, under any name that begins with SwitchXMB. Open SwitchXMB again and it offers the update.	Скопіюйте новий SwitchXMB.nro на картку SD: у корінь, у теку switch або switch/SwitchXMB, з назвою, що починається зі SwitchXMB. Відкрийте SwitchXMB знову, і він запропонує оновлення.
+There is SwitchXMB 	На картці є SwitchXMB 
+ on the card, this one is 	, а ця версія — 
+. Update? The menu closes and opens again, the settings stay.	. Оновити? Меню закриється й відкриється знову, налаштування залишаться.
+The HOME menu service is from the previous version. Until it is updated, apps get little memory and music stops in games. Update it? A restart is needed afterwards.	Служба меню HOME від попередньої версії. Доки її не оновлено, застосунки отримують мало пам'яті, а музика зупиняється в іграх. Оновити? Після цього потрібен перезапуск.
+Cannot play the video	Не вдалося відтворити відео
+Full screen	На весь екран
+Enter	Увійти
+Back	Назад
+Next	Далі
+Back to list	Назад до списку
+Pause	Пауза
+Previous	Попередня
+Options	Параметри
+PHOTOSENSITIVITY WARNING	ПОПЕРЕДЖЕННЯ ПРО ФОТОЧУТЛИВІСТЬ
+If you have a history of epilepsy or seizures, consult a doctor before playing. Flashing images may trigger seizures even in people who never had them.	Якщо у вас були епілепсія чи судоми, перед грою порадьтеся з лікарем. Миготливі зображення можуть спричинити напад навіть у людей, у яких їх ніколи не було.
+Size	Розмір
+Launches	Запуски
+Folder	Тека
+Firmware	Прошивка
+Serial number	Серійний номер
+Run mode	Режим роботи
+January	січня
+February	лютого
+March	березня
+April	квітня
+May	травня
+June	червня
+July	липня
+August	серпня
+September	вересня
+October	жовтня
+November	листопада
+December	грудня
+Sunday	Неділя
+Monday	Понеділок
+Tuesday	Вівторок
+Wednesday	Середа
+Thursday	Четвер
+Friday	П'ятниця
+Saturday	Субота
+Gold	Золото
+Lime	Лайм
+Rose	Рожевий
+Green	Зелений
+Violet	Фіолетовий
+Turquoise	Бірюза
+Sky	Небесний
+Magenta	Пурпуровий
+Amber	Бурштин
+Brown	Коричневий
+Red	Червоний
+Silver	Срібло
+Black	Чорний
+Blue	Синій
+Emerald	Смарагд
+Midnight	Північ
+Cherry	Вишня
+Steel	Сталь
+%zu title	%zu гра
+%zu titles (few)	%zu гри
+%zu titles	%zu ігор
+{day}, {month} {date}	{day}, {date} {month}
+The file is incomplete: 	Файл скопійовано не повністю: 
+This loader cannot start another .nro.	Цей завантажувач не вміє запускати інші .nro.
+it has to look like 18.12.2026 15:25	потрібен вигляд 18.12.2026 15:25
+there is no such time	такого часу немає
+Joy-Con, left	Joy-Con, лівий
+Joy-Con, right	Joy-Con, правий

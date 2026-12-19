@@ -41,7 +41,10 @@ The pictures come from the test build on a PC; the games and songs in them are m
 - **Music.** A player with covers: albums, artists, songs, genres, favourites, your own playlists and `.m3u`, search,
   queue, repeat and shuffle. Reads the tags of MP3, FLAC, OGG, Opus, M4A, AAC, WAV, WMA, APE and AIFF. Music goes on
   when the player screen is closed. Photos and music can both be hidden: Settings → Menu Settings.
-- Russian and English, gamepad and touch screen.
+- Ten languages: English, Russian, Spanish, French, German, Italian, Portuguese (Brazil), Polish, Ukrainian and
+  Japanese. All but the first two are machine translations nobody has proofread yet: corrections to
+  `switch/romfs/lang/*.txt` are welcome.
+- Eight fonts, gamepad and touch screen.
 
 ## Installing
 

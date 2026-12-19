@@ -15,8 +15,8 @@
 // UTF-8 text through HarfBuzz shaping and FreeType rasterization into one
 // 2048x2048 R8 atlas.
 //
-// Font chain: Play-Regular.ttf from romfs first, then the Switch shared fonts
-// (pl:u) for any codepoint the primary face does not cover. Styles are created
+// Font chain: a font from romfs and the Switch shared fonts (pl:u), the chosen
+// one first; the others cover the codepoints it lacks. Styles are created
 // at init; shape_line() performs all HarfBuzz/FreeType work once, and
 // draw_line() only appends prebuilt quads. Steady-state rendering therefore
 // does no shaping, no allocations and no glyph uploads.
@@ -50,9 +50,12 @@ class TextRenderer {
 
   bool ready() const { return program_ != 0 && atlas_ != 0; }
 
-  // Puts the console's shared font first (it is close to the PS3 one) instead
-  // of the bundled Play. Must be called before init().
-  static void prefer_system_font(bool value);
+  // The font texts are drawn with: 1 the shared font of the console (close to
+  // the PS3 one), 0 and 2.. the bundled ones. first_font() is for init().
+  static void first_font(int choice);
+  // Later on: true when the font is another one now; the caller then drops its
+  // line ids and calls reset(). Styles stay valid.
+  bool use_font(int choice);
 
   // The line table or the glyph atlas is nearly exhausted: the caller drops
   // its line ids and calls reset() between frames.
@@ -112,6 +115,8 @@ class TextRenderer {
 
   bool init_fonts();
   bool init_shared_fonts();
+  bool load_bundled(int choice, Font& out);
+  void order_fonts(Style& style);
   bool init_atlas();
   int add_style_internal(int pixel_size, bool all_shared);
   int select_font(Style& style, uint32_t codepoint);
@@ -134,6 +139,7 @@ class TextRenderer {
   Font fonts_[kMaxFonts];
   int font_count_ = 0;
   bool pl_initialized_ = false;
+  int choice_ = 0;
   int next_shared_ = 0;  // the fonts of the console loaded so far
 
   Style styles_[kMaxStyles];

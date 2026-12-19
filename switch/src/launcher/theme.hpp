@@ -58,9 +58,9 @@ struct Theme {
   bool sounds = false;
 };
 
-Theme load_theme(const std::string& folder, bool russian);
+Theme load_theme(const std::string& folder, const std::string& language);
 // Built-in themes first, then the user's folders.
-std::vector<Theme> list_themes(bool russian);
+std::vector<Theme> list_themes(const std::string& language);
 // Writes a theme folder; returns its path or "" on failure.
 std::string save_theme(const Theme& theme);
 

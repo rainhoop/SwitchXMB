@@ -1,0 +1,737 @@
+# Italiano. English text, TAB, translation. Check: switch/tools/languages.py
+The console refused	La console ha rifiutato
+Error code: 	Codice di errore: 
+Unpacking PS3 themes…	Estrazione dei temi PS3…
+%llu min	%llu min
+%llu h %llu min	%llu h %llu min
+Never played	Mai giocato
+Today	Oggi
+Yesterday	Ieri
+%.1f GB	%.1f GB
+%.0f MB	%.0f MB
+Could not close: 	Impossibile chiudere: 
+Closing: 	Chiusura: 
+A game is suspended: \"	Un gioco è in pausa: \"
+An app is suspended: \"	Un'app è in pausa: \"
+\". Close it? Unsaved progress will be lost.	\". Chiudere? I progressi non salvati andranno persi.
+OK	OK
+Cancel	Annulla
+\nSwitchXMB is running in applet mode. Hold R while starting any game to run it with full access.	\nSwitchXMB è in modalità applet. Tieni premuto R avviando un gioco qualsiasi per aprirlo con accesso completo.
+The action failed	Azione non riuscita
+Close and start	Chiudi e avvia
+Check that the game card is inserted and the game is not corrupted.	Controlla che la scheda di gioco sia inserita e che il gioco non sia danneggiato.
+Start SwitchXMB by holding R while launching any game: applet mode may not be allowed to start games.	Avvia SwitchXMB tenendo premuto R mentre apri un gioco: la modalità applet potrebbe non poter avviare giochi.
+The game could not be started	Impossibile avviare il gioco
+To give the app all the memory, \"	Per dare tutta la memoria all'app, \"
+\" has to be closed. Unsaved progress will be lost. Without that the app gets less memory.	\" deve essere chiuso. I progressi non salvati andranno persi. Altrimenti l'app avrà meno memoria.
+Keep it	Lascia aperto
+The app could not be started	Impossibile avviare l'app
+Could not write to the SD card	Impossibile scrivere sulla scheda SD
+Folder name	Nome della cartella
+On	Sì
+Off	No
+The console refused the setting	La console ha rifiutato l'impostazione
+Wireless controllers stop working while Bluetooth is off. Use the touch screen or attached Joy-Con to turn it back on.	Senza Bluetooth i controller wireless non funzionano. Per riattivarlo usa il touch screen o i Joy-Con agganciati.
+Turn off	Disattiva
+Users	Utenti
+Settings	Impostazioni
+Photos & videos	Foto e video
+Music	Musica
+Reading the music…	Lettura della musica…
+Put music into /music or /switch/SwitchXMB/music on the SD card	Copia la musica in /music o /switch/SwitchXMB/music sulla scheda SD
+Game	Giochi
+No games installed	Nessun gioco installato
+Loading…	Caricamento…
+Apps	App
+Put .nro apps into /switch on the SD card	Copia le app .nro in /switch sulla scheda SD
+Network	Rete
+Power	Alimentazione
+Shut down, restart or leave SwitchXMB.	Spegni, riavvia o esci da SwitchXMB.
+Create new user	Crea nuovo utente
+Opens the console's profile setup.	Apre la creazione del profilo della console.
+Active profile: play time is counted for it	Profilo attivo: il tempo di gioco viene contato per lui
+Use this profile	Usa questo profilo
+Active	Attivo
+Change icon	Cambia icona
+Change nickname	Cambia nickname
+Leave SwitchXMB	Esci da SwitchXMB
+Returns to the homebrew menu.	Torna al menu homebrew.
+Sleep	Sospensione
+Restart the console	Riavvia la console
+Restart the console?	Riavviare la console?
+Restart	Riavvia
+Turn off the console	Spegni la console
+Turn off the console?	Spegnere la console?
+Theme Settings	Impostazioni tema
+Themes, colour, waves, picture and panels.	Temi, colore, onde, immagine e pannelli.
+Game Settings	Impostazioni giochi
+Order, view, artwork and hidden games.	Ordine, vista, immagini e giochi nascosti.
+Display Settings	Impostazioni schermo
+Screen brightness, status bar and background quality.	Luminosità, barra di stato e qualità dello sfondo.
+Sound Settings	Impostazioni audio
+Interface volume and game music.	Volume dell'interfaccia e musica dei giochi.
+Internet Settings	Impostazioni Internet
+Wi-Fi, saved networks and airplane mode.	Wi-Fi, reti salvate e modalità aereo.
+Bluetooth Settings	Impostazioni Bluetooth
+Wireless headphones, speakers and controllers.	Cuffie, altoparlanti e controller wireless.
+Controllers and Sensors	Controller e sensori
+Pairing, buttons, vibration, touch screen and NFC.	Abbinamento, pulsanti, vibrazione, touch screen e NFC.
+Data Management	Gestione dati
+Free space, games, save data and where screenshots go.	Spazio libero, giochi, salvataggi e destinazione delle schermate.
+Notification Settings	Impostazioni notifiche
+Volume and what the console tells about.	Volume e di cosa avvisa la console.
+Date and Time Settings	Impostazioni data e ora
+Time, time zone and the look of the clock.	Ora, fuso orario e aspetto dell'orologio.
+Menu Settings	Impostazioni menu
+Language, font, startup screen and extra categories.	Lingua, carattere, schermata iniziale e sezioni aggiuntive.
+Power Save Settings	Impostazioni risparmio energetico
+When the console goes to sleep.	Quando la console va in sospensione.
+Console Settings	Impostazioni console
+Name, language and region of the console, updates and more.	Nome, lingua e regione della console, aggiornamenti e altro.
+HOME Menu	Menu HOME
+Start SwitchXMB in place of the standard menu, or bring that back.	Avvia SwitchXMB al posto del menu standard o lo ripristina.
+SwitchXMB Update	Aggiornamento di SwitchXMB
+A new version is on the SD card.	Sulla scheda SD c'è una nuova versione.
+New versions from the internet or the SD card.	Nuove versioni da Internet o dalla scheda SD.
+A new version is out on GitHub.	Su GitHub è uscita una nuova versione.
+Found 	Disponibile: 
+System Information	Informazioni di sistema
+Versions, storage and SwitchXMB status.	Versioni, memoria e stato di SwitchXMB.
+Restore Default Settings	Ripristina impostazioni
+Folders, pinned and hidden games are kept.	Cartelle e giochi fissati e nascosti restano.
+Restore the default SwitchXMB settings?	Ripristinare le impostazioni predefinite di SwitchXMB?
+Restore	Ripristina
+Checking the files…	Controllo dei file…
+Not available	Non disponibile
+There is no atmosphere folder on the SD card: only Atmosphère can replace the menu.	Sulla scheda SD non c'è la cartella atmosphere: solo Atmosphère può sostituire il menu.
+Update	Aggiorna
+Put SwitchXMB in place of the HOME menu	Metti SwitchXMB al posto del menu HOME
+The service on the card is from another version.	Il servizio sulla scheda è di un'altra versione.
+Opens when the console starts and with the HOME button.	Si apre all'avvio della console e con il pulsante HOME.
+Full memory for apps	Tutta la memoria alle app
+Homebrew runs in place of an installed game and gets its memory. The game and its saves are not changed.	L'homebrew gira al posto di un gioco installato e ne riceve la memoria. Il gioco e i salvataggi non cambiano.
+In place of which game	Al posto di quale gioco
+No suitable game	Nessun gioco adatto
+. Pick another one in its own menu with the X button.	. Se ne può scegliere un altro nel suo menu con il pulsante X.
+The game is chosen automatically again	Il gioco viene di nuovo scelto automaticamente
+Lock screen	Schermata di blocco
+Shows the clock after sleep until a button is pressed. In games the console falls asleep a couple of seconds later.	Mostra l'orologio dopo la sospensione finché non si preme un pulsante. Nei giochi la console si addormenta un paio di secondi dopo.
+In the menu	Nel menu
+In the menu and games	Nel menu e nei giochi
+Restore the standard HOME menu	Ripristina il menu HOME standard
+Removes the SwitchXMB service and restarts the console.	Rimuove il servizio SwitchXMB e riavvia la console.
+Restore the standard HOME menu? The console restarts and a running game closes. SwitchXMB stays as an ordinary app.	Ripristinare il menu HOME standard? La console si riavvia e il gioco aperto si chiude. SwitchXMB resta un'app normale.
+If the console does not start	Se la console non si avvia
+How to get the standard menu back without SwitchXMB.	Come riavere il menu standard senza SwitchXMB.
+Getting the HOME menu back	Ripristinare il menu HOME
+After two failed starts SwitchXMB brings the standard menu back by itself. By hand: turn the console off, put the SD card into a computer and delete the folder atmosphere/contents/0100000000001000.	Dopo due avvii falliti SwitchXMB ripristina da solo il menu standard. A mano: spegni la console, metti la scheda SD in un computer ed elimina la cartella atmosphere/contents/0100000000001000.
+Experimental. Back up the SD card.\nWhile it is installed, System Settings, eShop and News are not available. A modified system always carries the risk of a ban.\n	Sperimentale. Fai una copia della scheda SD.\nFinché è installato non ci sono Impostazioni di sistema, eShop e Notizie. Un sistema modificato comporta sempre il rischio di ban.\n
+Another menu replacement is installed. It is kept and comes back on removal.\n	È installato un altro sostituto del menu. Viene conservato e torna alla rimozione.\n
+Install	Installa
+Could not install	Installazione non riuscita
+SwitchXMB updated to 	SwitchXMB aggiornato a 
+. The HOME menu service follows after a restart of the console. A running game closes.	. Il servizio del menu HOME seguirà dopo il riavvio della console. Il gioco aperto si chiude.
+Done. SwitchXMB opens in place of the HOME menu after a restart.	Fatto. Dopo il riavvio SwitchXMB si aprirà al posto del menu HOME.
+Could not restore the menu	Impossibile ripristinare il menu
+Done. The standard menu returns after a restart.	Fatto. Il menu standard torna dopo il riavvio.
+Later	Più tardi
+Theme applied	Tema applicato
+Standard	Standard
+PS3 wave, a new colour every month	Onda della PS3, un nuovo colore ogni mese
+PS3 theme	Tema PS3
+Own theme	Tema personale
+View in large	Vedi in grande
+Delete the theme	Elimina il tema
+Icons applied	Icone applicate
+From the theme	Dal tema
+Change together with the theme	Cambiano insieme al tema
+White, as on PS3	Bianche, come su PS3
+Glass	Vetro
+Clear, the waves show through	Trasparenti, lasciano vedere le onde
+Icons of a PS3 theme	Icone di un tema PS3
+Icons of a theme	Icone di un tema
+Icons can be taken from any theme	Le icone si possono prendere da qualsiasi tema
+Y: view in large  ·  PS3 themes: .p3t files in /switch/SwitchXMB/themes	Y: vedi in grande  ·  Temi PS3: file .p3t in /switch/SwitchXMB/themes
+Cannot open theme 	Impossibile aprire il tema 
+PS3 themes added: 	Temi PS3 aggiunti: 
+PS3 themes updated	Temi PS3 aggiornati
+Theme name	Nome del tema
+A theme with this name already exists	Esiste già un tema con questo nome
+Theme saved	Tema salvato
+Theme	Tema
+Bundled themes, PS3 themes (.p3t) and your own.	Temi inclusi, temi PS3 (.p3t) e personali.
+Themezer theme catalogue	Catalogo di temi Themezer
+Thousands of PS3 themes from themezer.net: search, preview, download.	Migliaia di temi PS3 da themezer.net: cerca, guarda, scarica.
+Icons	Icone
+The icon set of any theme, PS3 themes included.	Le icone di qualsiasi tema, anche PS3.
+Original	Originale
+Color	Colore
+Background colour. Original changes every month, like on PS3.	Colore dello sfondo. L'originale cambia ogni mese, come su PS3.
+Waves	Onde
+Ribbon	Nastro
+Silk	Seta
+Threads	Fili
+Aurora	Aurora
+Tide	Marea
+Dunes	Dune
+Pulse	Impulso
+Helix	Elica
+Bend	Curva
+Haze	Foschia
+Breeze	Brezza
+None	Nessuna
+Wave speed	Velocità delle onde
+Still	Ferme
+Slow	Lenta
+Normal	Normale
+Fast	Veloce
+Wave brightness	Luminosità delle onde
+Sparkles	Scintille
+Glittering dust along the waves.	Polvere luccicante lungo le onde.
+Waves over pictures	Onde sopra le immagini
+Waves stay visible over game backgrounds and your picture.	Le onde restano visibili sopra gli sfondi dei giochi e la tua immagine.
+Background picture	Immagine di sfondo
+A screenshot or a file from /switch/SwitchXMB/wallpapers.	Una schermata o un file da /switch/SwitchXMB/wallpapers.
+Set	Scelta
+Time of day	Ora del giorno
+The background gets darker in the evening and at night.	Lo sfondo si scurisce di sera e di notte.
+By the clock	Secondo l'orologio
+Day	Giorno
+Morning	Mattina
+Dusk	Crepuscolo
+Evening	Sera
+Night	Notte
+Panels	Pannelli
+Frosted glass blurs the background under menus and windows.	Il vetro smerigliato sfoca lo sfondo sotto menu e finestre.
+Frosted	Smerigliati
+Clear	Trasparenti
+Save as a theme…	Salva come tema…
+Writes the current look to a new theme folder.	Scrive l'aspetto attuale in una nuova cartella di tema.
+The picture is now the menu background	L'immagine è ora lo sfondo del menu
+No picture	Nessuna immagine
+The picture is removed	Immagine rimossa
+Album	Album
+ min	 min
+ h	 h
+Sleep in handheld mode	Sospensione in modalità portatile
+When nobody presses a button.	Quando nessuno preme un pulsante.
+Never	Mai
+Sleep on TV	Sospensione sul televisore
+While the console is docked.	Quando la console è nella base.
+Save the battery in sleep	Risparmia batteria in sospensione
+With Wi-Fi on, the firmware keeps waking the sleeping console and can drain it overnight.	Con il Wi-Fi attivo il sistema risveglia la console e può scaricarla in una notte.
+Asks for three presses after sleep.	Chiede tre pressioni dopo la sospensione.
+Stop the console from waking up for background tasks? Games and updates will not download in sleep and no notifications arrive. Wi-Fi goes off in sleep and returns afterwards. The lines go into atmosphere/config/system_settings.ini and can be taken out here.	Impedire alla console di svegliarsi per attività in background? Giochi e aggiornamenti non si scaricheranno in sospensione e non arriveranno notifiche. Il Wi-Fi si spegne in sospensione e poi torna. Le righe vanno in atmosphere/config/system_settings.ini e si possono togliere qui.
+Allow background tasks in sleep again? The lines of SwitchXMB leave system_settings.ini.	Permettere di nuovo le attività in background? Le righe di SwitchXMB vengono tolte da system_settings.ini.
+Turn on	Attiva
+Could not write	Impossibile scrivere
+Done. Takes effect after a restart of the console.	Fatto. Ha effetto dopo il riavvio della console.
+Unavailable	Non disponibile
+The console does not let this program read its settings.	La console non permette a questo programma di leggere le sue impostazioni.
+The console may need a restart.	Potrebbe servire un riavvio della console.
+Console name	Nome della console
+Phones and other consoles nearby see it.	Lo vedono i telefoni e le console vicine.
+The console refused the name	La console ha rifiutato il nome
+System windows theme	Tema delle finestre di sistema
+Keyboard, album and HOME Menu. 	Tastiera, album e menu HOME. 
+Light	Chiaro
+Dark	Scuro
+Console language	Lingua della console
+For games and system windows. Changes after a restart of the console.	Per giochi e finestre di sistema. Cambia dopo il riavvio della console.
+Console region	Regione della console
+Some games choose their languages by it. 	Alcuni giochi scelgono la lingua in base a questa. 
+Europe	Europa
+The Americas	Americhe
+Japan	Giappone
+Australia and New Zealand	Australia e Nuova Zelanda
+Hong Kong, Taiwan and Korea	Hong Kong, Taiwan e Corea
+Update games automatically	Aggiorna i giochi automaticamente
+The console downloads game updates.	La console scarica gli aggiornamenti dei giochi.
+Download system updates	Scarica aggiornamenti di sistema
+With custom firmware, check that it supports a new version before updating.	Con un firmware personalizzato, controlla che supporti la nuova versione prima di aggiornare.
+Send error reports	Invia segnalazioni di errori
+Error information goes to Nintendo.	Le informazioni sugli errori vanno a Nintendo.
+USB 3.0 in the dock	USB 3.0 nella base
+Faster, but can disturb wireless controllers. 	Più veloce, ma può disturbare i controller wireless. 
+Battery percentage	Percentuale della batteria
+In the console's windows. SwitchXMB always shows it.	Nelle finestre della console. SwitchXMB la mostra sempre.
+Magnifier	Lente
+Two presses of HOME magnify the picture of a game.	Due pressioni di HOME ingrandiscono l'immagine del gioco.
+USB keyboard layout	Layout tastiera USB
+Parental controls	Filtro famiglia
+Press A to change the PIN.	Premi A per cambiare il PIN.
+No restrictions. Only the standard menu can turn them on.	Nessuna restrizione. Solo il menu standard può attivarle.
+Mii editor	Editor Mii
+What is missing here	Cosa manca qui
+What only the standard HOME menu can do.	Quello che può fare solo il menu HOME standard.
+Only in the standard HOME menu	Solo nel menu HOME standard
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	Installare aggiornamenti di sistema, attivare il filtro famiglia, trasferire a un'altra console, spostare giochi tra scheda e console, calibrare levette e movimento, ripristino di fabbrica. Non esistono chiamate documentate e sicure per farlo.
+Connection status	Stato della connessione
+Connection	Connessione
+Cable	Cavo
+IP address	Indirizzo IP
+Gateway	Gateway
+Search for Wi-Fi networks	Cerca reti Wi-Fi
+Networks nearby and their signal. The list updates by itself.	Reti vicine e il loro segnale. L'elenco si aggiorna da solo.
+Set up the connection	Configura la connessione
+The console's window: choice of a network, password, manual setup.	Finestra della console: scelta della rete, password, impostazione manuale.
+Wireless communication	Comunicazione wireless
+Off is airplane mode: no Wi-Fi.	Disattivata è la modalità aereo: niente Wi-Fi.
+Saved networks	Reti salvate
+The console joins them by itself.	La console si collega da sola.
+Reading…	Lettura…
+Searching…	Ricerca…
+Search again	Cerca di nuovo
+A search takes a few seconds.	La ricerca richiede qualche secondo.
+Password	Password
+Open	Aperta
+  ·  saved	  ·  salvata
+The console is in this network	La console è in questa rete
+Join \"	Collegarsi a \"
+\"? The console's window opens: choose this network there	\"? Si apre la finestra della console: scegli lì questa rete
+ and enter the password.	 e inserisci la password.
+Connected	Collegato
+Signal 	Segnale 
+ of 4	 su 4
+No networks in sight	Nessuna rete in vista
+Check that Wi-Fi is on. The console's window may show more: press A.	Controlla che il Wi-Fi sia attivo. La finestra della console può mostrarne altre: premi A.
+No saved networks	Nessuna rete salvata
+Wireless controllers and headphones need it.	Serve ai controller e alle cuffie wireless.
+The console's window: pairing of controllers. It has no separate one for headphones, they are in \"Search for devices\".	Finestra della console: abbinamento dei controller. Per le cuffie non ce n'è una, sono in \"Cerca dispositivi\".
+Search for devices	Cerca dispositivi
+Headphones and speakers nearby.	Cuffie e altoparlanti nelle vicinanze.
+Forget controllers	Dimentica i controller
+Removes the pairing with every wireless controller.	Rimuove l'abbinamento con tutti i controller wireless.
+Forget all wireless controllers? They have to be paired again: with their pairing button or by attaching the Joy-Con.	Dimenticare tutti i controller wireless? Andranno abbinati di nuovo: con il loro pulsante o agganciando i Joy-Con.
+Forget	Dimentica
+The controllers are forgotten	Controller dimenticati
+Paired with the console	Abbinato alla console
+Found nearby	Trovato nelle vicinanze
+Put the headphones or the speaker into pairing mode. With Bluetooth sound no more than two wireless controllers work.	Metti le cuffie o l'altoparlante in modalità di abbinamento. Con l'audio Bluetooth funzionano al massimo due controller wireless.
+Nothing found yet	Ancora nessun risultato
+Nothing found	Nessun risultato
+Disconnect	Scollega
+Disconnecting…	Scollegamento…
+Connect	Collega
+Connecting…	Collegamento…
+The device is forgotten	Dispositivo dimenticato
+Pair and order	Abbina e ordina
+The console's window: new controllers and player numbers.	Finestra della console: nuovi controller e numeri dei giocatori.
+Attached to the console	Agganciato alla console
+Player 	Giocatore 
+Battery 	Batteria 
+, charging	, in carica
+Change button mapping	Cambia assegnazione pulsanti
+The console's window. Works in every game.	Finestra della console. Vale in ogni gioco.
+Update controllers	Aggiorna i controller
+Installs the controller firmware stored in the console.	Installa il firmware dei controller contenuto nella console.
+Vibration strength	Intensità della vibrazione
+Pro Controller over its cable	Pro Controller via cavo
+A controller on USB works without the radio.	Un controller USB funziona senza radio.
+Touch screen sensitivity	Sensibilità del touch screen
+For fingers or for a stylus.	Per le dita o per un pennino.
+For a stylus	Per un pennino
+Needed for amiibo.	Serve per gli amiibo.
+Owner and name, game data, repair.	Proprietario e nome, dati di gioco, riparazione.
+The console's window opens.	Si apre la finestra della console.
+Owner and nickname	Proprietario e nickname
+Delete game data	Elimina dati di gioco
+Restore amiibo	Ripristina amiibo
+ free of 	 liberi su 
+Used 	In uso: 
+SD card	Scheda SD
+Console memory	Memoria della console
+Games and software	Giochi e software
+How much they take. Archive or delete.	Quanto occupano. Archivia o elimina.
+Save data	Salvataggi
+Saves of the games in the console's memory.	Salvataggi dei giochi nella memoria della console.
+Save screenshots to	Salva le schermate su
+Archived	Archiviato
+Archive	Archivia
+Archive \"	Archiviare \"
+\"? Its files are removed, the icon and the saves stay. Only a game from the eShop can be downloaded again.	\"? I file vengono rimossi, icona e salvataggi restano. Solo un gioco dell'eShop si può riscaricare.
+The game is archived	Gioco archiviato
+Delete from console	Elimina dalla console
+Information	Informazioni
+The game is running	Il gioco è in esecuzione
+Close it first.	Prima chiudilo.
+Shared by everybody	Comune a tutti
+Delete the save data of \"	Eliminare i salvataggi di \"
+)? It cannot be brought back.	)? Non si potranno recuperare.
+Delete	Elimina
+The save data is deleted	Salvataggi eliminati
+No save data	Nessun salvataggio
+Notification volume	Volume delle notifiche
+Silent	Muto
+Low	Basso
+High	Alto
+Download complete	Download completato
+News	Notizie
+Selected	Scelto
+Time zone: 	Fuso orario: 
+Last played	Ultima partita
+Title	Titolo
+Play time	Tempo di gioco
+Publisher	Editore
+List	Elenco
+Grid	Griglia
+Cover flow	Carosello
+Small grid	Griglia piccola
+Large grid	Griglia grande
+Shelf	Scaffale
+Names only	Solo nomi
+Same as All Games	Come Tutti i giochi
+Sort games	Ordina i giochi
+Pinned games always come first.	I giochi fissati vengono sempre per primi.
+Sort apps	Ordina le app
+Homebrew in the Apps column. Also there: Y button.	Homebrew nella colonna App. Anche lì: pulsante Y.
+View of All Games	Vista di Tutti i giochi
+A list, three grids, cover flow, a shelf or names only.	Elenco, tre griglie, carosello, scaffale o solo nomi.
+View of your folders	Vista delle tue cartelle
+Can differ from All Games.	Può essere diversa da Tutti i giochi.
+Cover on the right	Copertina a destra
+Cover of the focused game next to the list.	Copertina del gioco scelto accanto all'elenco.
+Small	Piccola
+Large	Grande
+Icon size	Dimensione icone
+Icons of games in lists.	Icone dei giochi negli elenchi.
+Line under the name	Riga sotto il nome
+What stands under the focused game.	Cosa c'è sotto il gioco scelto.
+Nothing	Niente
+Publisher and play time	Editore e tempo di gioco
+Hidden games	Giochi nascosti
+Press A on a game to put it back on the list.	Premi A su un gioco per rimetterlo nell'elenco.
+There are no hidden games	Non ci sono giochi nascosti
+Game background	Sfondo del gioco
+Shows /switch/SwitchXMB/titles/<ID>/background.png or SteamGridDB art.	Mostra /switch/SwitchXMB/titles/<ID>/background.png o un'immagine di SteamGridDB.
+Game video	Video del gioco
+Choose a film in the game options: X → Artwork → Video.	Scegli un video nelle opzioni del gioco: X → Immagini → Video.
+On the right	A destra
+Behind the menu	Dietro il menu
+Video sound	Audio del video
+Game music is silent while a film with sound plays.	La musica del gioco tace mentre c'è un video con audio.
+Focus on the game	Risalto al gioco
+Gentle dims the other rows a little. Strong also blurs and darkens the background.	Leggero attenua un po' le altre righe. Forte sfoca e scurisce anche lo sfondo.
+Gentle	Leggero
+Strong	Forte
+Download backgrounds	Scarica sfondi
+Looks for a background by game name. The name is sent to the chosen sites: steamgriddb.com (needs a key), Steam and Nintendo.	Cerca uno sfondo in base al nome del gioco. Il nome viene inviato ai siti scelti: steamgriddb.com (serve una chiave), Steam e Nintendo.
+SteamGridDB	SteamGridDB
+All sources	Tutte le fonti
+SteamGridDB key	Chiave SteamGridDB
+Free key: steamgriddb.com → Preferences → API.	Chiave gratuita: steamgriddb.com → Preferences → API.
+SteamGridDB API key	Chiave API SteamGridDB
+Key saved	Chiave salvata
+Not set	Non impostata
+Screen brightness	Luminosità dello schermo
+Brightness of the console's own screen.	Luminosità dello schermo della console.
+Auto-brightness	Luminosità automatica
+The screen adapts to the room.	Lo schermo si adatta alla stanza.
+TV resolution	Risoluzione TV
+If nothing changes, take the console out of the dock and put it back.	Se non cambia nulla, togli la console dalla base e rimettila.
+Automatic	Automatica
+RGB range	Gamma RGB
+For the TV. Full, when black looks grey.	Per il televisore. Completa, se il nero sembra grigio.
+Full	Completa
+Limited	Limitata
+Match TV power state	Segui l'accensione della TV
+The TV turns on with the console when it can.	La TV si accende con la console, se può.
+Screen burn-in reduction	Riduzione burn-in dello schermo
+Dims the screen when the picture stands still.	Attenua lo schermo quando l'immagine è ferma.
+Status bar	Barra di stato
+PS3 frame	Cornice PS3
+Plain	Semplice
+Strip	Striscia
+Button hints	Suggerimenti pulsanti
+Background quality	Qualità dello sfondo
+Auto lowers the wave resolution when frames are late. Text and icons always stay sharp.	In automatico la risoluzione delle onde cala se i fotogrammi tardano. Testo e icone restano sempre nitidi.
+Auto	Automatica
+Wave anti-aliasing	Antialiasing delle onde
+Console volume	Volume della console
+For the speakers, headphones or TV in use now.	Per altoparlanti, cuffie o TV in uso.
+Mono	Mono
+Stereo	Stereo
+TV sound	Audio TV
+Surround	Surround
+Speaker sound	Audio altoparlanti
+Headphone sound	Audio cuffie
+Mute when headphones are unplugged	Muto quando si staccano le cuffie
+The speakers stay silent when the headphones come out.	Gli altoparlanti restano muti quando si tolgono le cuffie.
+Interface sounds	Suoni dell'interfaccia
+Music volume	Volume della musica
+Game music	Musica del gioco
+Plays /switch/SwitchXMB/titles/<ID>/music.ogg (or .mp3, .flac) while the game is focused.	Riproduce /switch/SwitchXMB/titles/<ID>/music.ogg (o .mp3, .flac) quando il gioco è scelto.
+Music in games	Musica nei giochi
+The song of the player goes on in games and apps, over their own sound.	Il brano del lettore continua in giochi e app, sopra il loro audio.
+Time format	Formato dell'ora
+24-hour	24 ore
+12-hour	12 ore
+Date format	Formato della data
+Day/month	Giorno/mese
+Month/day	Mese/giorno
+Hidden	Nascosta
+Set clock from the internet	Imposta l'orologio da Internet
+Time zone	Fuso orario
+Date and time	Data e ora
+Typed by hand: 18.12.2026 15:25	Scritte a mano: 18.12.2026 15:25
+Day.month.year hours:minutes	Giorno.mese.anno ore:minuti
+The time was not changed	L'ora non è stata cambiata
+Reason: 	Motivo: 
+Language	Lingua
+System	Sistema
+Font	Carattere
+Console	Della console
+Startup screen	Schermata iniziale
+Short	Breve
+Full, like on PS3	Completa, come su PS3
+Photos & videos category	Sezione Foto e video
+Screenshots and videos from the console's album.	Schermate e video dall'album della console.
+Music category	Sezione Musica
+Player for the songs in /music and /switch/SwitchXMB/music.	Lettore per i brani in /music e /switch/SwitchXMB/music.
+Application (full access)	Applicazione (accesso completo)
+Applet (limited)	Applet (limitato)
+Suspended	In pausa
+Resume	Riprendi
+Close the game	Chiudi il gioco
+Close	Chiudi
+Start	Avvia
+Unpin	Sblocca
+Pin	Fissa
+Run apps in its place	Avvia le app al suo posto
+Move to folder	Sposta in una cartella
+Sort by	Ordina per
+Artwork	Immagini
+Cover	Copertina
+Background	Sfondo
+Video	Video
+Watch the video	Guarda il video
+Show	Mostra
+Hide	Nascondi
+Hidden. Restore it in Settings → Game Settings	Nascosto. Si ripristina in Impostazioni → Impostazioni giochi
+Delete \"	Eliminare \"
+\" from the console with its updates and add-ons? Save data stays. To play again you will have to install the game again.	\" dalla console con aggiornamenti e contenuti? I salvataggi restano. Per rigiocare andrà installato di nuovo.
+The game could not be deleted	Impossibile eliminare il gioco
+The game is deleted	Gioco eliminato
+Search for another name…	Cerca un altro nome…
+Game name	Nome del gioco
+No video	Nessun video
+Removes an earlier choice. Your own files stay.	Toglie una scelta precedente. I tuoi file restano.
+Back to the standard look	Torna all'aspetto standard
+Done	Fatto
+Game icon	Icona del gioco
+Wait for the download to finish	Attendi la fine del download
+Loading the list…	Caricamento dell'elenco…
+Find a theme…	Trova un tema…
+Search by name. Order and filter: X button.	Ricerca per nome. Ordine e filtro: pulsante X.
+  ·  downloads: 	  ·  download: 
+  ·  dynamic	  ·  dinamico
+  ·  on the card	  ·  sulla scheda
+Apply	Applica
+Download and apply	Scarica e applica
+Stop the download	Ferma il download
+Search by name…	Cerca per nome…
+Clear the search	Cancella la ricerca
+Most downloaded	Più scaricati
+Trending	Di tendenza
+Newest	Più recenti
+Recently updated	Aggiornati di recente
+All themes	Tutti i temi
+Only dynamic	Solo dinamici
+Only still ones	Solo statici
+Downloading \"	Download di \"
+Unpacking the theme…	Estrazione del tema…
+Nothing found, or no internet	Nessun risultato o niente Internet
+themes: 	temi: 
+  ·  A: download and apply  ·  Y: view in large	  ·  A: scarica e applica  ·  Y: vedi in grande
+The download was stopped	Download fermato
+The theme could not be downloaded	Impossibile scaricare il tema
+Theme downloaded: 	Tema scaricato: 
+Delete the theme \"	Eliminare il tema \"
+\" from the SD card?	\" dalla scheda SD?
+Wait a moment	Un momento
+The theme is deleted	Tema eliminato
+Downloading	Download in corso
+Searching the internet…	Ricerca su Internet…
+Nothing found online. X: search for another name	Nessun risultato online. X: cerca un altro nome
+The download failed	Download non riuscito
+Take out of folder	Togli dalla cartella
+New folder…	Nuova cartella…
+View	Vista
+All Games	Tutti i giochi
+Rename	Rinomina
+This folder already exists	Questa cartella esiste già
+Remove folder	Rimuovi cartella
+The games return to the main list. Remove the folder \"	I giochi tornano nell'elenco principale. Rimuovere la cartella \"
+Remove	Rimuovi
+Last started	Ultimo avvio
+Author	Autore
+Newest files	File più recenti
+Start with little memory	Avvia con poca memoria
+Version	Versione
+File	File
+Internet browser	Browser Internet
+The console's own browser.	Il browser della console.
+Opens in the console's browser.	Si apre nel browser della console.
+Use as menu background	Usa come sfondo del menu
+Pictures: 	Immagini: 
+Videos: 	Video: 
+Open the system album	Apri l'album di sistema
+The console's album: send to a phone, trim videos, delete.	Album della console: invia al telefono, taglia i video, elimina.
+No pictures or videos yet	Ancora nessuna immagine o video
+Reading the album…	Lettura dell'album…
+The Capture button in a game: press for a picture, hold for a video.	Pulsante Cattura in un gioco: premi per un'immagine, tieni premuto per un video.
+All pictures	Tutte le immagini
+All videos	Tutti i video
+Added to the queue: 	Aggiunto alla coda: 
+Battery %d%%, charging	Batteria %d%%, in carica
+Battery %d%%	Batteria %d%%
+Now playing	In riproduzione
+Press any button	Premi un pulsante qualsiasi
+Cannot play: 	Impossibile riprodurre: 
+Shuffle is on	Riproduzione casuale attiva
+Shuffle is off	Riproduzione casuale disattivata
+Repeat: 	Ripeti: 
+Queue	Coda
+off	no
+whole queue	tutta la coda
+one song	un brano
+Repeat	Ripeti
+Whole queue	Tutta la coda
+One song	Un brano
+Shuffle	Casuale
+Stop the music	Ferma la musica
+Favourites	Preferiti
+Removed from favourites	Tolto dai preferiti
+Added to favourites	Aggiunto ai preferiti
+Playlist name	Nome della playlist
+This playlist already exists	Questa playlist esiste già
+Add to a playlist	Aggiungi a una playlist
+Added to “	Aggiunto a “
+New playlist…	Nuova playlist…
+Songs: 	Brani: 
+Unknown artist	Artista sconosciuto
+Play next	Riproduci dopo
+Add to the queue	Aggiungi alla coda
+Remove from favourites	Togli dai preferiti
+Add to favourites	Aggiungi ai preferiti
+Remove from the playlist	Togli dalla playlist
+Go to the album	Vai all'album
+Go to the artist	Vai all'artista
+Play	Riproduci
+Shuffle play	Riproduci a caso
+Various artists	Artisti vari
+All songs	Tutti i brani
+Albums: 	Album: 
+Create a playlist	Crea una playlist
+Add songs with X on a song, an album or an artist.	Aggiungi brani con X su un brano, un album o un artista.
+No songs here yet	Ancora nessun brano
+Delete the playlist	Elimina la playlist
+Delete the playlist “	Eliminare la playlist “
+”? The songs stay.	”? I brani restano.
+Shuffle everything	Tutto in ordine casuale
+Albums	Album
+Artists	Artisti
+Artists: 	Artisti: 
+Songs	Brani
+Genres	Generi
+Genres: 	Generi: 
+Playlists	Playlist
+Favourites, own lists and .m3u files	Preferiti, elenchi personali e file .m3u
+Search	Cerca
+By title, artist and album	Per titolo, artista e album
+Title, artist or album	Titolo, artista o album
+SwitchXMB cannot open this type of file	SwitchXMB non può aprire questo tipo di file
+Items: 	Elementi: 
+Update from the SD card	Aggiorna dalla scheda SD
+The file of the new version is on the card.	Il file della nuova versione è sulla scheda.
+Check for updates	Cerca aggiornamenti
+Asks GitHub whether there is a new version.	Chiede a GitHub se c'è una nuova versione.
+ MB	 MB
+Checking…	Controllo…
+This is the latest version.	Questa è l'ultima versione.
+GitHub did not answer. Check the internet connection.	GitHub non ha risposto. Controlla la connessione a Internet.
+Download and update	Scarica e aggiorna
+The download failed. You can try again.	Download non riuscito. Puoi riprovare.
+The menu closes and opens again, the settings stay. Size: 	Il menu si chiude e si riapre, le impostazioni restano. Dimensione: 
+The new version has been downloaded.	La nuova versione è stata scaricata.
+Downloading version 	Download della versione 
+What is new	Novità
+Version 	Versione 
+Check once a day	Controlla una volta al giorno
+Only tells about a new version, it is not installed by itself.	Avvisa soltanto di una nuova versione, non la installa da solo.
+How to install a new version without the internet.	Come installare una nuova versione senza Internet.
+No internet connection	Nessuna connessione a Internet
+Connect to a network and check again.	Collegati a una rete e controlla di nuovo.
+Could not update	Aggiornamento non riuscito
+SwitchXMB 	SwitchXMB 
+ is out. Settings → Update	 è disponibile. Impostazioni → Aggiornamento
+Installed version 	Versione installata: 
+Copy the new SwitchXMB.nro to the SD card: its root, the folder switch or switch/SwitchXMB, under any name that begins with SwitchXMB. Open SwitchXMB again and it offers the update.	Copia il nuovo SwitchXMB.nro sulla scheda SD: nella radice, nella cartella switch o switch/SwitchXMB, con un nome che inizi con SwitchXMB. Riapri SwitchXMB e proporrà l'aggiornamento.
+There is SwitchXMB 	Sulla scheda c'è SwitchXMB 
+ on the card, this one is 	, questa è la 
+. Update? The menu closes and opens again, the settings stay.	. Aggiornare? Il menu si chiude e si riapre, le impostazioni restano.
+The HOME menu service is from the previous version. Until it is updated, apps get little memory and music stops in games. Update it? A restart is needed afterwards.	Il servizio del menu HOME è della versione precedente. Finché non viene aggiornato, le app hanno poca memoria e la musica si ferma nei giochi. Aggiornarlo? Dopo serve un riavvio.
+Cannot play the video	Impossibile riprodurre il video
+Full screen	Schermo intero
+Enter	Apri
+Back	Indietro
+Next	Avanti
+Back to list	Torna all'elenco
+Pause	Pausa
+Previous	Precedente
+Options	Opzioni
+PHOTOSENSITIVITY WARNING	AVVISO SULLA FOTOSENSIBILITÀ
+If you have a history of epilepsy or seizures, consult a doctor before playing. Flashing images may trigger seizures even in people who never had them.	Se hai avuto episodi di epilessia o convulsioni, consulta un medico prima di giocare. Le immagini lampeggianti possono provocare crisi anche in chi non ne ha mai avute.
+Size	Dimensione
+Launches	Avvii
+Folder	Cartella
+Firmware	Firmware
+Serial number	Numero di serie
+Run mode	Modalità di esecuzione
+January	gennaio
+February	febbraio
+March	marzo
+April	aprile
+May	maggio
+June	giugno
+July	luglio
+August	agosto
+September	settembre
+October	ottobre
+November	novembre
+December	dicembre
+Sunday	Domenica
+Monday	Lunedì
+Tuesday	Martedì
+Wednesday	Mercoledì
+Thursday	Giovedì
+Friday	Venerdì
+Saturday	Sabato
+Gold	Oro
+Lime	Lime
+Rose	Rosa
+Green	Verde
+Violet	Viola
+Turquoise	Turchese
+Sky	Celeste
+Magenta	Magenta
+Amber	Ambra
+Brown	Marrone
+Red	Rosso
+Silver	Argento
+Black	Nero
+Blue	Blu
+Emerald	Smeraldo
+Midnight	Mezzanotte
+Cherry	Ciliegia
+Steel	Acciaio
+%zu title	%zu gioco
+%zu titles (few)	%zu giochi
+%zu titles	%zu giochi
+{day}, {month} {date}	{day} {date} {month}
+The file is incomplete: 	Il file è incompleto: 
+This loader cannot start another .nro.	Questo loader non può avviare un altro .nro.
+it has to look like 18.12.2026 15:25	deve essere come 18.12.2026 15:25
+there is no such time	quest'ora non esiste
+Joy-Con, left	Joy-Con, sinistro
+Joy-Con, right	Joy-Con, destro

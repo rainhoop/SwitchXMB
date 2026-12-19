@@ -1,5 +1,13 @@
 name=Aurora
 name_ru=Сияние
+name_es=Aurora
+name_fr=Aurore
+name_de=Polarlicht
+name_it=Aurora
+name_pt=Aurora
+name_pl=Zorza
+name_uk=Сяйво
+name_ja=オーロラ
 author=rainhoop
 top=#01060f
 bottom=#06283a

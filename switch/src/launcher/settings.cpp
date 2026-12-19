@@ -24,7 +24,7 @@ struct Field {
 };
 
 constexpr Field kFields[] = {
-    {"language", &Settings::language, 0, 2},
+    {"language", &Settings::language, 0, 10},
     {"color", &Settings::color, -1, 100},
     {"waves", &Settings::waves, 0, 11},
     {"waves_over", &Settings::waves_over, 0, 1},
@@ -34,7 +34,7 @@ constexpr Field kFields[] = {
     {"wave_brightness", &Settings::wave_brightness, 40, 140},
     {"wave_speed_pct", &Settings::wave_speed, 0, 200},
     {"particles", &Settings::particles, 0, 1},
-    {"system_font", &Settings::system_font, 0, 1},
+    {"system_font", &Settings::system_font, 0, 7},
     {"render_scale", &Settings::render_scale, 0, 100},
     {"antialias", &Settings::antialias, 0, 1},
     {"status_bar", &Settings::status_style, 0, 2},

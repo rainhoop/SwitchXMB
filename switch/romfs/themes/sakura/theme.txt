@@ -1,5 +1,13 @@
 name=Sakura
 name_ru=Сакура
+name_es=Sakura
+name_fr=Sakura
+name_de=Sakura
+name_it=Sakura
+name_pt=Sakura
+name_pl=Sakura
+name_uk=Сакура
+name_ja=サクラ
 author=rainhoop
 top=#4a1c38
 bottom=#ee9ab6

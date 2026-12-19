@@ -116,7 +116,7 @@ bool parse_color(const std::string& text, Rgb& out) {
   return true;
 }
 
-Theme load_theme(const std::string& folder, bool russian) {
+Theme load_theme(const std::string& folder, const std::string& language) {
   Theme theme;
   if (folder.empty()) return theme;
   std::ifstream file(folder + "/theme.txt");
@@ -135,7 +135,7 @@ Theme load_theme(const std::string& folder, bool russian) {
     const auto percent = [&](int low, int high) {
       return std::clamp(std::atoi(value.c_str()), low, high);
     };
-    if (key == "name" || (key == "name_ru" && russian)) theme.name = value;
+    if (key == "name" || key == "name_" + language) theme.name = value;
     if (key == "author") theme.author = value;
     if (key == "top") top = parse_color(value, theme.top);
     if (key == "bottom") bottom = parse_color(value, theme.bottom);
@@ -165,11 +165,11 @@ Theme load_theme(const std::string& folder, bool russian) {
   return theme;
 }
 
-std::vector<Theme> list_themes(bool russian) {
+std::vector<Theme> list_themes(const std::string& language) {
   std::vector<Theme> out;
   for (const char* root : {"romfs:/themes", kThemeDir}) {
     for (const std::string& name : folders_in(root)) {
-      out.push_back(load_theme(std::string(root) + "/" + name, russian));
+      out.push_back(load_theme(std::string(root) + "/" + name, language));
     }
   }
   return out;

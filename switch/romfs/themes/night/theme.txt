@@ -1,5 +1,13 @@
 name=Black Ribbon
 name_ru=Чёрная лента
+name_es=Cinta negra
+name_fr=Ruban noir
+name_de=Schwarzes Band
+name_it=Nastro nero
+name_pt=Fita preta
+name_pl=Czarna wstęga
+name_uk=Чорна стрічка
+name_ja=ブラックリボン
 author=rainhoop
 top=#000000
 bottom=#1d1e22

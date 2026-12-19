@@ -48,6 +48,9 @@ are derived from the sources below; each keeps its own license.
 
 - `fonts/Play-Regular.ttf` — Play font, SIL Open Font License 1.1
   (`romfs/licenses/Play-font-OFL.txt`).
+- `fonts/Exo2.ttf`, `Rubik.ttf`, `Montserrat.ttf`, `Comfortaa.ttf`, `Jura.ttf` and `FiraSans-Regular.ttf` —
+  SIL Open Font License 1.1, unchanged files from https://github.com/google/fonts. Copyright lines and licenses:
+  `romfs/licenses/<name>-font-OFL.txt`.
 - `icons/`, `sounds/` — PS3 Icons + Sounds Pack for RetroArch (XMB Menu),
   Copyright (c) 2025 Justin Rankin (JMRDev), MIT License
   (`romfs/licenses/PS3-Icons-Sounds-MIT.txt`). `icons/xmb/` and the SwitchXMB

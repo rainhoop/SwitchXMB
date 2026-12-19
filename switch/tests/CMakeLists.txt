@@ -50,7 +50,7 @@ target_link_libraries(artwork_probe PRIVATE PkgConfig::CURL PkgConfig::JANSSON T
 
 add_executable(launcher_tests launcher_tests.cpp
   "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp"
-  "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/launcher/p3t.cpp" "${XMB_SRC}/log.cpp"
+  "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/launcher/text.cpp" "${XMB_SRC}/launcher/p3t.cpp" "${XMB_SRC}/log.cpp"
   "${XMB_SRC}/image_file.cpp" "${XMB_SRC}/image_texture.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff/puff.c")
 target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Wpedantic

@@ -3,6 +3,14 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.12.0
+
+- The menu speaks Spanish, French, German, Italian, Portuguese, Polish, Ukrainian and Japanese too
+- Six more fonts, and the font changes at once: Exo 2, Rubik, Montserrat, Comfortaa, Jura, Fira Sans
+- Games keep their names in the language of the console
+- The console no longer turns off if the SD card is slow to answer after sleep
+- The HOME menu log says when and why the console went to sleep
+
 ## 1.11.0
 
 - Updates from GitHub, right in the settings

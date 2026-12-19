@@ -1,5 +1,13 @@
 name=Sunset
 name_ru=Закат
+name_es=Ocaso
+name_fr=Coucher de soleil
+name_de=Sonnenuntergang
+name_it=Tramonto
+name_pt=Pôr do sol
+name_pl=Zachód słońca
+name_uk=Захід сонця
+name_ja=サンセット
 author=rainhoop
 top=#1a0830
 bottom=#e2602a

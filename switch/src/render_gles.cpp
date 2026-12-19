@@ -1579,6 +1579,10 @@ bool renderer::text_cache_full() const noexcept {
   return impl_ && impl_->text.ready() && impl_->text.nearly_full();
 }
 
+bool renderer::use_font(int choice) {
+  return impl_ && impl_->text.use_font(choice);
+}
+
 void renderer::reset_text_cache() {
   if (impl_) impl_->text.reset();
 }

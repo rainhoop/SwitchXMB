@@ -1,0 +1,737 @@
+# 日本語. English text, TAB, translation. Check: switch/tools/languages.py
+The console refused	本体に拒否されました
+Error code: 	エラーコード: 
+Unpacking PS3 themes…	PS3テーマを展開中…
+%llu min	%llu分
+%llu h %llu min	%llu時間%llu分
+Never played	未プレイ
+Today	今日
+Yesterday	昨日
+%.1f GB	%.1f GB
+%.0f MB	%.0f MB
+Could not close: 	閉じられませんでした: 
+Closing: 	終了中: 
+A game is suspended: \"	中断中のゲーム: \"
+An app is suspended: \"	中断中のアプリ: \"
+\". Close it? Unsaved progress will be lost.	\"。終了しますか？保存していない進行状況は失われます。
+OK	OK
+Cancel	キャンセル
+\nSwitchXMB is running in applet mode. Hold R while starting any game to run it with full access.	\nSwitchXMBはアプレットモードで動作中です。Rを押しながらゲームを起動すると、フルアクセスで開きます。
+The action failed	操作に失敗しました
+Close and start	終了して起動
+Check that the game card is inserted and the game is not corrupted.	ゲームカードが挿入されているか、ゲームが破損していないか確認してください。
+Start SwitchXMB by holding R while launching any game: applet mode may not be allowed to start games.	Rを押しながらゲームを開いてSwitchXMBを起動してください。アプレットモードではゲームを起動できない場合があります。
+The game could not be started	ゲームを起動できませんでした
+To give the app all the memory, \"	アプリに全メモリを割り当てるには、\"
+\" has to be closed. Unsaved progress will be lost. Without that the app gets less memory.	\"を終了する必要があります。保存していない進行状況は失われます。終了しない場合、アプリのメモリは少なくなります。
+Keep it	終了しない
+The app could not be started	アプリを起動できませんでした
+Could not write to the SD card	SDカードに書き込めませんでした
+Folder name	フォルダー名
+On	オン
+Off	オフ
+The console refused the setting	本体が設定を拒否しました
+Wireless controllers stop working while Bluetooth is off. Use the touch screen or attached Joy-Con to turn it back on.	Bluetoothがオフの間、無線コントローラーは使えません。オンに戻すには、タッチスクリーンか本体に取り付けたJoy-Conを使ってください。
+Turn off	オフにする
+Users	ユーザー
+Settings	設定
+Photos & videos	写真とビデオ
+Music	ミュージック
+Reading the music…	音楽を読み込み中…
+Put music into /music or /switch/SwitchXMB/music on the SD card	SDカードの/musicか/switch/SwitchXMB/musicに音楽を入れてください
+Game	ゲーム
+No games installed	インストール済みのゲームはありません
+Loading…	読み込み中…
+Apps	アプリ
+Put .nro apps into /switch on the SD card	SDカードの/switchに.nroアプリを入れてください
+Network	ネットワーク
+Power	電源
+Shut down, restart or leave SwitchXMB.	電源オフ、再起動、SwitchXMBの終了。
+Create new user	ユーザーを作成
+Opens the console's profile setup.	本体のプロフィール作成を開きます。
+Active profile: play time is counted for it	使用中のプロフィール: プレイ時間が記録されます
+Use this profile	このプロフィールを使う
+Active	使用中
+Change icon	アイコンを変更
+Change nickname	ニックネームを変更
+Leave SwitchXMB	SwitchXMBを終了
+Returns to the homebrew menu.	Homebrewメニューに戻ります。
+Sleep	スリープ
+Restart the console	本体を再起動
+Restart the console?	本体を再起動しますか？
+Restart	再起動
+Turn off the console	電源を切る
+Turn off the console?	本体の電源を切りますか？
+Theme Settings	テーマ設定
+Themes, colour, waves, picture and panels.	テーマ、色、波、画像、パネル。
+Game Settings	ゲーム設定
+Order, view, artwork and hidden games.	並び順、表示、画像、非表示のゲーム。
+Display Settings	画面設定
+Screen brightness, status bar and background quality.	明るさ、ステータスバー、背景の品質。
+Sound Settings	サウンド設定
+Interface volume and game music.	操作音の音量とゲームの音楽。
+Internet Settings	インターネット設定
+Wi-Fi, saved networks and airplane mode.	Wi-Fi、保存済みネットワーク、機内モード。
+Bluetooth Settings	Bluetooth設定
+Wireless headphones, speakers and controllers.	無線のヘッドホン、スピーカー、コントローラー。
+Controllers and Sensors	コントローラーとセンサー
+Pairing, buttons, vibration, touch screen and NFC.	ペアリング、ボタン、振動、タッチスクリーン、NFC。
+Data Management	データ管理
+Free space, games, save data and where screenshots go.	空き容量、ゲーム、セーブデータ、画面写真の保存先。
+Notification Settings	通知設定
+Volume and what the console tells about.	音量と、本体が知らせる内容。
+Date and Time Settings	日付と時刻の設定
+Time, time zone and the look of the clock.	時刻、タイムゾーン、時計の表示。
+Menu Settings	メニュー設定
+Language, font, startup screen and extra categories.	言語、フォント、起動画面、追加カテゴリー。
+Power Save Settings	省電力設定
+When the console goes to sleep.	本体がスリープするまでの時間。
+Console Settings	本体設定
+Name, language and region of the console, updates and more.	本体の名前、言語、地域、更新など。
+HOME Menu	HOMEメニュー
+Start SwitchXMB in place of the standard menu, or bring that back.	標準メニューの代わりにSwitchXMBを起動、または元に戻します。
+SwitchXMB Update	SwitchXMBの更新
+A new version is on the SD card.	SDカードに新しいバージョンがあります。
+New versions from the internet or the SD card.	インターネットまたはSDカードからの新しいバージョン。
+A new version is out on GitHub.	GitHubに新しいバージョンがあります。
+Found 	利用可能: 
+System Information	本体情報
+Versions, storage and SwitchXMB status.	バージョン、ストレージ、SwitchXMBの状態。
+Restore Default Settings	初期設定に戻す
+Folders, pinned and hidden games are kept.	フォルダー、固定したゲーム、非表示のゲームは残ります。
+Restore the default SwitchXMB settings?	SwitchXMBの設定を初期状態に戻しますか？
+Restore	戻す
+Checking the files…	ファイルを確認中…
+Not available	利用できません
+There is no atmosphere folder on the SD card: only Atmosphère can replace the menu.	SDカードにatmosphereフォルダーがありません。メニューの置き換えにはAtmosphèreが必要です。
+Update	更新
+Put SwitchXMB in place of the HOME menu	HOMEメニューをSwitchXMBに置き換える
+The service on the card is from another version.	カードのサービスは別のバージョンのものです。
+Opens when the console starts and with the HOME button.	本体の起動時とHOMEボタンで開きます。
+Full memory for apps	アプリに全メモリを使う
+Homebrew runs in place of an installed game and gets its memory. The game and its saves are not changed.	Homebrewをインストール済みゲームの代わりに動かし、そのメモリを使います。ゲームとセーブデータは変わりません。
+In place of which game	代わりに使うゲーム
+No suitable game	適したゲームがありません
+. Pick another one in its own menu with the X button.	。別のゲームは、そのゲームのメニュー（Xボタン）で選べます。
+The game is chosen automatically again	ゲームは再び自動で選ばれます
+Lock screen	ロック画面
+Shows the clock after sleep until a button is pressed. In games the console falls asleep a couple of seconds later.	スリープ後、ボタンを押すまで時計を表示します。ゲーム中は本体のスリープが数秒遅れます。
+In the menu	メニュー
+In the menu and games	メニューとゲーム
+Restore the standard HOME menu	標準のHOMEメニューに戻す
+Removes the SwitchXMB service and restarts the console.	SwitchXMBのサービスを削除し、本体を再起動します。
+Restore the standard HOME menu? The console restarts and a running game closes. SwitchXMB stays as an ordinary app.	標準のHOMEメニューに戻しますか？本体が再起動し、実行中のゲームは終了します。SwitchXMBは通常のアプリとして残ります。
+If the console does not start	本体が起動しないとき
+How to get the standard menu back without SwitchXMB.	SwitchXMBを使わずに標準メニューへ戻す方法。
+Getting the HOME menu back	HOMEメニューを元に戻す
+After two failed starts SwitchXMB brings the standard menu back by itself. By hand: turn the console off, put the SD card into a computer and delete the folder atmosphere/contents/0100000000001000.	起動に2回失敗すると、SwitchXMBが自動で標準メニューに戻します。手動の場合: 電源を切り、SDカードをパソコンに入れて、atmosphere/contents/0100000000001000フォルダーを削除してください。
+Experimental. Back up the SD card.\nWhile it is installed, System Settings, eShop and News are not available. A modified system always carries the risk of a ban.\n	試験的な機能です。SDカードのバックアップを取ってください。\n導入中は本体標準の設定、eShop、ニュースを使えません。改造した本体には常にBANの危険があります。\n
+Another menu replacement is installed. It is kept and comes back on removal.\n	別のメニュー置き換えが導入されています。保管され、削除すると元に戻ります。\n
+Install	インストール
+Could not install	インストールできませんでした
+SwitchXMB updated to 	SwitchXMBの更新先: 
+. The HOME menu service follows after a restart of the console. A running game closes.	。HOMEメニューのサービスは本体の再起動後に更新されます。実行中のゲームは終了します。
+Done. SwitchXMB opens in place of the HOME menu after a restart.	完了しました。再起動後、HOMEメニューの代わりにSwitchXMBが開きます。
+Could not restore the menu	メニューを元に戻せませんでした
+Done. The standard menu returns after a restart.	完了しました。再起動後に標準メニューへ戻ります。
+Later	あとで
+Theme applied	テーマを適用しました
+Standard	標準
+PS3 wave, a new colour every month	PS3の波、毎月変わる色
+PS3 theme	PS3テーマ
+Own theme	自作テーマ
+View in large	大きく表示
+Delete the theme	テーマを削除
+Icons applied	アイコンを適用しました
+From the theme	テーマに合わせる
+Change together with the theme	テーマと一緒に変わります
+White, as on PS3	白、PS3と同じ
+Glass	ガラス
+Clear, the waves show through	透明で、波が透けて見えます
+Icons of a PS3 theme	PS3テーマのアイコン
+Icons of a theme	テーマのアイコン
+Icons can be taken from any theme	どのテーマのアイコンでも使えます
+Y: view in large  ·  PS3 themes: .p3t files in /switch/SwitchXMB/themes	Y: 大きく表示  ·  PS3テーマ: /switch/SwitchXMB/themesの.p3tファイル
+Cannot open theme 	テーマを開けません: 
+PS3 themes added: 	追加したPS3テーマ: 
+PS3 themes updated	PS3テーマを更新しました
+Theme name	テーマ名
+A theme with this name already exists	同じ名前のテーマがあります
+Theme saved	テーマを保存しました
+Theme	テーマ
+Bundled themes, PS3 themes (.p3t) and your own.	内蔵テーマ、PS3テーマ（.p3t）、自作テーマ。
+Themezer theme catalogue	Themezerテーマカタログ
+Thousands of PS3 themes from themezer.net: search, preview, download.	themezer.netの数千のPS3テーマ: 検索、プレビュー、ダウンロード。
+Icons	アイコン
+The icon set of any theme, PS3 themes included.	PS3テーマを含む、あらゆるテーマのアイコン。
+Original	オリジナル
+Color	色
+Background colour. Original changes every month, like on PS3.	背景の色。オリジナルはPS3と同じく毎月変わります。
+Waves	波
+Ribbon	リボン
+Silk	シルク
+Threads	糸
+Aurora	オーロラ
+Tide	潮
+Dunes	砂丘
+Pulse	パルス
+Helix	らせん
+Bend	曲線
+Haze	かすみ
+Breeze	そよ風
+None	なし
+Wave speed	波の速さ
+Still	静止
+Slow	遅い
+Normal	標準
+Fast	速い
+Wave brightness	波の明るさ
+Sparkles	きらめき
+Glittering dust along the waves.	波に沿って輝く粒子。
+Waves over pictures	画像の上の波
+Waves stay visible over game backgrounds and your picture.	ゲームの背景や自分の画像の上にも波を表示します。
+Background picture	背景画像
+A screenshot or a file from /switch/SwitchXMB/wallpapers.	画面写真、または/switch/SwitchXMB/wallpapersのファイル。
+Set	設定済み
+Time of day	時間帯
+The background gets darker in the evening and at night.	夕方と夜に背景が暗くなります。
+By the clock	時計に合わせる
+Day	昼
+Morning	朝
+Dusk	夕暮れ
+Evening	夕方
+Night	夜
+Panels	パネル
+Frosted glass blurs the background under menus and windows.	すりガラスは、メニューやウィンドウの下の背景をぼかします。
+Frosted	すりガラス
+Clear	透明
+Save as a theme…	テーマとして保存…
+Writes the current look to a new theme folder.	今の見た目を新しいテーマフォルダーに書き込みます。
+The picture is now the menu background	画像をメニューの背景にしました
+No picture	画像なし
+The picture is removed	画像を外しました
+Album	アルバム
+ min	分
+ h	時間
+Sleep in handheld mode	携帯モードのスリープ
+When nobody presses a button.	ボタンを押さないままの時間。
+Never	しない
+Sleep on TV	テレビでのスリープ
+While the console is docked.	本体がドックにあるとき。
+Save the battery in sleep	スリープ中の電池を節約
+With Wi-Fi on, the firmware keeps waking the sleeping console and can drain it overnight.	Wi-Fiがオンだと、システムがスリープ中の本体を何度も起こし、一晩で電池がなくなることがあります。
+Asks for three presses after sleep.	スリープ後に3回のボタン操作を求めます。
+Stop the console from waking up for background tasks? Games and updates will not download in sleep and no notifications arrive. Wi-Fi goes off in sleep and returns afterwards. The lines go into atmosphere/config/system_settings.ini and can be taken out here.	バックグラウンド処理で本体が起きないようにしますか？スリープ中はゲームや更新がダウンロードされず、通知も届きません。Wi-Fiはスリープ中に切れ、あとで戻ります。設定はatmosphere/config/system_settings.iniに書き込まれ、ここで取り消せます。
+Allow background tasks in sleep again? The lines of SwitchXMB leave system_settings.ini.	スリープ中のバックグラウンド処理を再び許可しますか？SwitchXMBの行をsystem_settings.iniから削除します。
+Turn on	オンにする
+Could not write	書き込めませんでした
+Done. Takes effect after a restart of the console.	完了しました。本体の再起動後に有効になります。
+Unavailable	利用不可
+The console does not let this program read its settings.	本体がこのプログラムに設定の読み取りを許可していません。
+The console may need a restart.	本体の再起動が必要な場合があります。
+Console name	本体の名前
+Phones and other consoles nearby see it.	近くのスマートフォンや他の本体に表示されます。
+The console refused the name	本体がその名前を拒否しました
+System windows theme	システム画面のテーマ
+Keyboard, album and HOME Menu. 	キーボード、アルバム、HOMEメニュー。
+Light	ライト
+Dark	ダーク
+Console language	本体の言語
+For games and system windows. Changes after a restart of the console.	ゲームとシステム画面用。本体の再起動後に変わります。
+Console region	本体の地域
+Some games choose their languages by it. 	これで言語を選ぶゲームもあります。
+Europe	ヨーロッパ
+The Americas	南北アメリカ
+Japan	日本
+Australia and New Zealand	オーストラリア、ニュージーランド
+Hong Kong, Taiwan and Korea	香港、台湾、韓国
+Update games automatically	ゲームを自動更新
+The console downloads game updates.	本体がゲームの更新をダウンロードします。
+Download system updates	システム更新をダウンロード
+With custom firmware, check that it supports a new version before updating.	カスタムファームウェアの場合は、更新前に新バージョンへの対応を確認してください。
+Send error reports	エラー情報を送信
+Error information goes to Nintendo.	エラー情報がNintendoに送られます。
+USB 3.0 in the dock	ドックのUSB 3.0
+Faster, but can disturb wireless controllers. 	高速ですが、無線コントローラーに影響することがあります。
+Battery percentage	電池残量のパーセント表示
+In the console's windows. SwitchXMB always shows it.	本体の画面用。SwitchXMBでは常に表示します。
+Magnifier	拡大鏡
+Two presses of HOME magnify the picture of a game.	HOMEを2回押すと、ゲーム画面を拡大します。
+USB keyboard layout	USBキーボードの配列
+Parental controls	保護者による使用制限
+Press A to change the PIN.	Aを押すとPINを変更できます。
+No restrictions. Only the standard menu can turn them on.	制限はありません。オンにできるのは標準メニューだけです。
+Mii editor	Mii編集
+What is missing here	ここにない機能
+What only the standard HOME menu can do.	標準のHOMEメニューだけができること。
+Only in the standard HOME menu	標準のHOMEメニューのみ
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	システム更新のインストール、保護者による使用制限の開始、他の本体への引っ越し、カードと本体の間のゲーム移動、スティックとモーションの補正、初期化。これらには公開された安全な呼び出しがありません。
+Connection status	接続状態
+Connection	接続
+Cable	ケーブル
+IP address	IPアドレス
+Gateway	ゲートウェイ
+Search for Wi-Fi networks	Wi-Fiネットワークを検索
+Networks nearby and their signal. The list updates by itself.	近くのネットワークと電波の強さ。一覧は自動で更新されます。
+Set up the connection	接続を設定
+The console's window: choice of a network, password, manual setup.	本体の画面: ネットワークの選択、パスワード、手動設定。
+Wireless communication	無線通信
+Off is airplane mode: no Wi-Fi.	オフは機内モードです。Wi-Fiは使えません。
+Saved networks	保存済みネットワーク
+The console joins them by itself.	本体が自動で接続します。
+Reading…	読み込み中…
+Searching…	検索中…
+Search again	もう一度検索
+A search takes a few seconds.	検索には数秒かかります。
+Password	パスワードあり
+Open	オープン
+  ·  saved	  ·  保存済み
+The console is in this network	本体はこのネットワークに接続中です
+Join \"	接続先: \"
+\"? The console's window opens: choose this network there	\"。本体の画面が開きます。そこでこのネットワークを選び
+ and enter the password.	、パスワードを入力してください。
+Connected	接続済み
+Signal 	電波 
+ of 4	/4
+No networks in sight	ネットワークが見つかりません
+Check that Wi-Fi is on. The console's window may show more: press A.	Wi-Fiがオンか確認してください。Aを押すと、本体の画面でさらに見つかることがあります。
+No saved networks	保存済みネットワークはありません
+Wireless controllers and headphones need it.	無線のコントローラーとヘッドホンに必要です。
+The console's window: pairing of controllers. It has no separate one for headphones, they are in \"Search for devices\".	本体の画面: コントローラーのペアリング。ヘッドホン用の画面はなく、\"機器を検索\"にあります。
+Search for devices	機器を検索
+Headphones and speakers nearby.	近くのヘッドホンとスピーカー。
+Forget controllers	コントローラーの登録を解除
+Removes the pairing with every wireless controller.	すべての無線コントローラーとのペアリングを削除します。
+Forget all wireless controllers? They have to be paired again: with their pairing button or by attaching the Joy-Con.	すべての無線コントローラーの登録を解除しますか？シンクロボタンか、Joy-Conの取り付けで、もう一度ペアリングが必要です。
+Forget	解除
+The controllers are forgotten	コントローラーの登録を解除しました
+Paired with the console	本体とペアリング済み
+Found nearby	近くで見つかった機器
+Put the headphones or the speaker into pairing mode. With Bluetooth sound no more than two wireless controllers work.	ヘッドホンかスピーカーをペアリングモードにしてください。Bluetooth音声の使用中、無線コントローラーは2台までです。
+Nothing found yet	まだ見つかりません
+Nothing found	見つかりませんでした
+Disconnect	切断
+Disconnecting…	切断中…
+Connect	接続する
+Connecting…	接続中…
+The device is forgotten	機器の登録を解除しました
+Pair and order	持ちかた・順番を変える
+The console's window: new controllers and player numbers.	本体の画面: 新しいコントローラーとプレイヤー番号。
+Attached to the console	本体に取り付け中
+Player 	プレイヤー 
+Battery 	電池 
+, charging	、充電中
+Change button mapping	ボタンの割り当てを変更
+The console's window. Works in every game.	本体の画面。すべてのゲームで有効です。
+Update controllers	コントローラーを更新
+Installs the controller firmware stored in the console.	本体に入っているコントローラー用ファームウェアを導入します。
+Vibration strength	振動の強さ
+Pro Controller over its cable	Proコントローラーの有線通信
+A controller on USB works without the radio.	USB接続のコントローラーは無線を使いません。
+Touch screen sensitivity	タッチスクリーンの感度
+For fingers or for a stylus.	指用、またはタッチペン用。
+For a stylus	タッチペン用
+Needed for amiibo.	amiiboに必要です。
+Owner and name, game data, repair.	オーナーと名前、ゲームデータ、修復。
+The console's window opens.	本体の画面が開きます。
+Owner and nickname	オーナーとニックネーム
+Delete game data	ゲームデータを削除
+Restore amiibo	amiiboを修復
+ free of 	 空き / 
+Used 	使用中: 
+SD card	SDカード
+Console memory	本体保存メモリー
+Games and software	ゲームとソフト
+How much they take. Archive or delete.	使用容量。整理または削除。
+Save data	セーブデータ
+Saves of the games in the console's memory.	本体保存メモリーにあるゲームのセーブデータ。
+Save screenshots to	画面写真の保存先
+Archived	整理済み
+Archive	整理する
+Archive \"	整理しますか: \"
+\"? Its files are removed, the icon and the saves stay. Only a game from the eShop can be downloaded again.	\"。ファイルは削除され、アイコンとセーブデータは残ります。再ダウンロードできるのはeShopのゲームだけです。
+The game is archived	ゲームを整理しました
+Delete from console	本体から削除
+Information	情報
+The game is running	ゲームが実行中です
+Close it first.	先に終了してください。
+Shared by everybody	全員共通
+Delete the save data of \"	セーブデータを削除: \"
+)? It cannot be brought back.	)。元に戻せません。
+Delete	削除
+The save data is deleted	セーブデータを削除しました
+No save data	セーブデータはありません
+Notification volume	通知の音量
+Silent	消音
+Low	小
+High	大
+Download complete	ダウンロード完了
+News	ニュース
+Selected	選択中
+Time zone: 	タイムゾーン: 
+Last played	最後に遊んだ順
+Title	タイトル
+Play time	プレイ時間
+Publisher	メーカー
+List	リスト
+Grid	グリッド
+Cover flow	カバーフロー
+Small grid	小さいグリッド
+Large grid	大きいグリッド
+Shelf	棚
+Names only	名前のみ
+Same as All Games	「すべてのゲーム」と同じ
+Sort games	ゲームの並べ替え
+Pinned games always come first.	固定したゲームは常に先頭です。
+Sort apps	アプリの並べ替え
+Homebrew in the Apps column. Also there: Y button.	アプリ列のHomebrew。そこでのYボタンでも変更できます。
+View of All Games	「すべてのゲーム」の表示
+A list, three grids, cover flow, a shelf or names only.	リスト、3種類のグリッド、カバーフロー、棚、名前のみ。
+View of your folders	フォルダーの表示
+Can differ from All Games.	「すべてのゲーム」と別にできます。
+Cover on the right	右側のカバー
+Cover of the focused game next to the list.	選択中のゲームのカバーをリストの横に表示。
+Small	小
+Large	大
+Icon size	アイコンの大きさ
+Icons of games in lists.	リストのゲームアイコン。
+Line under the name	名前の下の行
+What stands under the focused game.	選択中のゲームの下に表示する内容。
+Nothing	なし
+Publisher and play time	メーカーとプレイ時間
+Hidden games	非表示のゲーム
+Press A on a game to put it back on the list.	ゲームでAを押すと、一覧に戻ります。
+There are no hidden games	非表示のゲームはありません
+Game background	ゲームの背景
+Shows /switch/SwitchXMB/titles/<ID>/background.png or SteamGridDB art.	/switch/SwitchXMB/titles/<ID>/background.png、またはSteamGridDBの画像を表示。
+Game video	ゲームの動画
+Choose a film in the game options: X → Artwork → Video.	ゲームのオプションで選びます: X → 画像 → 動画。
+On the right	右側
+Behind the menu	メニューの後ろ
+Video sound	動画の音声
+Game music is silent while a film with sound plays.	音声付きの動画の再生中、ゲームの音楽は止まります。
+Focus on the game	選択中のゲームの強調
+Gentle dims the other rows a little. Strong also blurs and darkens the background.	「弱」は他の行を少し暗くします。「強」は背景もぼかして暗くします。
+Gentle	弱
+Strong	強
+Download backgrounds	背景をダウンロード
+Looks for a background by game name. The name is sent to the chosen sites: steamgriddb.com (needs a key), Steam and Nintendo.	ゲーム名で背景を探します。名前は選んだサイトに送られます: steamgriddb.com（キーが必要）、Steam、Nintendo。
+SteamGridDB	SteamGridDB
+All sources	すべての提供元
+SteamGridDB key	SteamGridDBキー
+Free key: steamgriddb.com → Preferences → API.	無料のキー: steamgriddb.com → Preferences → API。
+SteamGridDB API key	SteamGridDB APIキー
+Key saved	キーを保存しました
+Not set	未設定
+Screen brightness	画面の明るさ
+Brightness of the console's own screen.	本体の画面の明るさ。
+Auto-brightness	明るさの自動調整
+The screen adapts to the room.	部屋の明るさに合わせます。
+TV resolution	テレビの解像度
+If nothing changes, take the console out of the dock and put it back.	変わらない場合は、本体をドックから外して戻してください。
+Automatic	自動
+RGB range	RGBレンジ
+For the TV. Full, when black looks grey.	テレビ用。黒が灰色に見えるときは「フル」。
+Full	フル
+Limited	リミテッド
+Match TV power state	テレビの電源と連動
+The TV turns on with the console when it can.	対応テレビは本体と一緒に電源が入ります。
+Screen burn-in reduction	画面の焼き付き軽減
+Dims the screen when the picture stands still.	画面が動かないとき、暗くします。
+Status bar	ステータスバー
+PS3 frame	PS3の枠
+Plain	シンプル
+Strip	帯
+Button hints	ボタンのヒント
+Background quality	背景の品質
+Auto lowers the wave resolution when frames are late. Text and icons always stay sharp.	「自動」は処理が遅れると波の解像度を下げます。文字とアイコンは常に鮮明です。
+Auto	自動
+Wave anti-aliasing	波のアンチエイリアス
+Console volume	本体の音量
+For the speakers, headphones or TV in use now.	今使っているスピーカー、ヘッドホン、テレビの音量。
+Mono	モノラル
+Stereo	ステレオ
+TV sound	テレビの音声
+Surround	サラウンド
+Speaker sound	スピーカーの音声
+Headphone sound	ヘッドホンの音声
+Mute when headphones are unplugged	ヘッドホンを抜いたら消音
+The speakers stay silent when the headphones come out.	ヘッドホンが抜けても、スピーカーから音を出しません。
+Interface sounds	操作音
+Music volume	音楽の音量
+Game music	ゲームの音楽
+Plays /switch/SwitchXMB/titles/<ID>/music.ogg (or .mp3, .flac) while the game is focused.	ゲームの選択中に/switch/SwitchXMB/titles/<ID>/music.ogg（または.mp3、.flac）を再生。
+Music in games	ゲーム中の音楽
+The song of the player goes on in games and apps, over their own sound.	プレーヤーの曲を、ゲームやアプリの音と重ねて流し続けます。
+Time format	時刻の表示
+24-hour	24時間
+12-hour	12時間
+Date format	日付の表示
+Day/month	日/月
+Month/day	月/日
+Hidden	非表示
+Set clock from the internet	インターネットで時刻を合わせる
+Time zone	タイムゾーン
+Date and time	日付と時刻
+Typed by hand: 18.12.2026 15:25	手入力: 18.12.2026 15:25
+Day.month.year hours:minutes	日.月.年 時:分
+The time was not changed	時刻は変更されませんでした
+Reason: 	理由: 
+Language	言語
+System	本体に合わせる
+Font	フォント
+Console	本体フォント
+Startup screen	起動画面
+Short	短い
+Full, like on PS3	フル、PS3と同じ
+Photos & videos category	「写真とビデオ」カテゴリー
+Screenshots and videos from the console's album.	本体のアルバムの画面写真とビデオ。
+Music category	「ミュージック」カテゴリー
+Player for the songs in /music and /switch/SwitchXMB/music.	/musicと/switch/SwitchXMB/musicの曲のプレーヤー。
+Application (full access)	アプリケーション（フルアクセス）
+Applet (limited)	アプレット（制限あり）
+Suspended	中断中
+Resume	再開
+Close the game	ゲームを終了
+Close	閉じる
+Start	起動
+Unpin	固定を解除
+Pin	固定
+Run apps in its place	アプリをこのゲームの代わりに実行
+Move to folder	フォルダーに移動
+Sort by	並べ替え
+Artwork	画像
+Cover	カバー
+Background	背景
+Video	動画
+Watch the video	動画を見る
+Show	表示する
+Hide	非表示にする
+Hidden. Restore it in Settings → Game Settings	非表示にしました。設定 → ゲーム設定で戻せます
+Delete \"	削除しますか: \"
+\" from the console with its updates and add-ons? Save data stays. To play again you will have to install the game again.	\"。更新データと追加コンテンツも本体から削除します。セーブデータは残ります。もう一度遊ぶには再インストールが必要です。
+The game could not be deleted	ゲームを削除できませんでした
+The game is deleted	ゲームを削除しました
+Search for another name…	別の名前で検索…
+Game name	ゲーム名
+No video	動画なし
+Removes an earlier choice. Your own files stay.	以前の選択を取り消します。自分のファイルは残ります。
+Back to the standard look	標準の見た目に戻す
+Done	完了
+Game icon	ゲームアイコン
+Wait for the download to finish	ダウンロードが終わるまでお待ちください
+Loading the list…	一覧を読み込み中…
+Find a theme…	テーマを探す…
+Search by name. Order and filter: X button.	名前で検索。並び順と絞り込み: Xボタン。
+  ·  downloads: 	  ·  ダウンロード数: 
+  ·  dynamic	  ·  ダイナミック
+  ·  on the card	  ·  カードにあり
+Apply	適用
+Download and apply	ダウンロードして適用
+Stop the download	ダウンロードを中止
+Search by name…	名前で検索…
+Clear the search	検索をクリア
+Most downloaded	ダウンロード数順
+Trending	人気上昇中
+Newest	新着順
+Recently updated	更新順
+All themes	すべてのテーマ
+Only dynamic	ダイナミックのみ
+Only still ones	静止画のみ
+Downloading \"	ダウンロード中: \"
+Unpacking the theme…	テーマを展開中…
+Nothing found, or no internet	見つからないか、インターネットに接続されていません
+themes: 	テーマ数: 
+  ·  A: download and apply  ·  Y: view in large	  ·  A: ダウンロードして適用  ·  Y: 大きく表示
+The download was stopped	ダウンロードを中止しました
+The theme could not be downloaded	テーマをダウンロードできませんでした
+Theme downloaded: 	ダウンロードしたテーマ: 
+Delete the theme \"	SDカードからテーマを削除: \"
+\" from the SD card?	\"。よろしいですか？
+Wait a moment	しばらくお待ちください
+The theme is deleted	テーマを削除しました
+Downloading	ダウンロード中
+Searching the internet…	インターネットで検索中…
+Nothing found online. X: search for another name	見つかりませんでした。X: 別の名前で検索
+The download failed	ダウンロードに失敗しました
+Take out of folder	フォルダーから出す
+New folder…	新しいフォルダー…
+View	表示
+All Games	すべてのゲーム
+Rename	名前を変更
+This folder already exists	このフォルダーはすでにあります
+Remove folder	フォルダーを解除
+The games return to the main list. Remove the folder \"	ゲームはメインの一覧に戻ります。解除するフォルダー: \"
+Remove	解除
+Last started	最後に起動した順
+Author	作者
+Newest files	新しいファイル順
+Start with little memory	少ないメモリで起動
+Version	バージョン
+File	ファイル
+Internet browser	インターネットブラウザー
+The console's own browser.	本体のブラウザー。
+Opens in the console's browser.	本体のブラウザーで開きます。
+Use as menu background	メニューの背景にする
+Pictures: 	画像: 
+Videos: 	ビデオ: 
+Open the system album	本体のアルバムを開く
+The console's album: send to a phone, trim videos, delete.	本体のアルバム: スマートフォンへの送信、ビデオの切り取り、削除。
+No pictures or videos yet	画像やビデオはまだありません
+Reading the album…	アルバムを読み込み中…
+The Capture button in a game: press for a picture, hold for a video.	ゲーム中のキャプチャーボタン: 押すと画像、長押しでビデオ。
+All pictures	すべての画像
+All videos	すべてのビデオ
+Added to the queue: 	再生待ちに追加: 
+Battery %d%%, charging	電池 %d%%、充電中
+Battery %d%%	電池 %d%%
+Now playing	再生中
+Press any button	いずれかのボタンを押してください
+Cannot play: 	再生できません: 
+Shuffle is on	シャッフル: オン
+Shuffle is off	シャッフル: オフ
+Repeat: 	リピート: 
+Queue	再生待ち
+off	オフ
+whole queue	すべて
+one song	1曲
+Repeat	リピート
+Whole queue	すべて
+One song	1曲
+Shuffle	シャッフル
+Stop the music	音楽を止める
+Favourites	お気に入り
+Removed from favourites	お気に入りから外しました
+Added to favourites	お気に入りに追加しました
+Playlist name	プレイリスト名
+This playlist already exists	このプレイリストはすでにあります
+Add to a playlist	プレイリストに追加
+Added to “	追加先: “
+New playlist…	新しいプレイリスト…
+Songs: 	曲数: 
+Unknown artist	不明なアーティスト
+Play next	次に再生
+Add to the queue	再生待ちに追加
+Remove from favourites	お気に入りから外す
+Add to favourites	お気に入りに追加
+Remove from the playlist	プレイリストから外す
+Go to the album	アルバムへ移動
+Go to the artist	アーティストへ移動
+Play	再生
+Shuffle play	シャッフル再生
+Various artists	さまざまなアーティスト
+All songs	すべての曲
+Albums: 	アルバム数: 
+Create a playlist	プレイリストを作成
+Add songs with X on a song, an album or an artist.	曲、アルバム、アーティストでXを押すと、曲を追加できます。
+No songs here yet	ここに曲はまだありません
+Delete the playlist	プレイリストを削除
+Delete the playlist “	プレイリストを削除: “
+”? The songs stay.	”。曲は残ります。
+Shuffle everything	すべてシャッフル
+Albums	アルバム
+Artists	アーティスト
+Artists: 	アーティスト数: 
+Songs	曲
+Genres	ジャンル
+Genres: 	ジャンル数: 
+Playlists	プレイリスト
+Favourites, own lists and .m3u files	お気に入り、自分のリスト、.m3uファイル
+Search	検索
+By title, artist and album	曲名、アーティスト、アルバムで検索
+Title, artist or album	曲名、アーティスト、アルバム
+SwitchXMB cannot open this type of file	SwitchXMBはこの種類のファイルを開けません
+Items: 	項目数: 
+Update from the SD card	SDカードから更新
+The file of the new version is on the card.	新しいバージョンのファイルがカードにあります。
+Check for updates	更新を確認
+Asks GitHub whether there is a new version.	新しいバージョンがあるかGitHubに問い合わせます。
+ MB	 MB
+Checking…	確認中…
+This is the latest version.	最新のバージョンです。
+GitHub did not answer. Check the internet connection.	GitHubから応答がありません。インターネット接続を確認してください。
+Download and update	ダウンロードして更新
+The download failed. You can try again.	ダウンロードに失敗しました。もう一度試せます。
+The menu closes and opens again, the settings stay. Size: 	メニューは一度閉じて開き直します。設定は残ります。サイズ: 
+The new version has been downloaded.	新しいバージョンをダウンロードしました。
+Downloading version 	ダウンロード中のバージョン: 
+What is new	新機能
+Version 	バージョン 
+Check once a day	1日1回確認する
+Only tells about a new version, it is not installed by itself.	新しいバージョンを知らせるだけで、自動では導入しません。
+How to install a new version without the internet.	インターネットなしで新しいバージョンを導入する方法。
+No internet connection	インターネットに接続されていません
+Connect to a network and check again.	ネットワークに接続して、もう一度確認してください。
+Could not update	更新できませんでした
+SwitchXMB 	SwitchXMB 
+ is out. Settings → Update	が公開されました。設定 → 更新
+Installed version 	現在のバージョン: 
+Copy the new SwitchXMB.nro to the SD card: its root, the folder switch or switch/SwitchXMB, under any name that begins with SwitchXMB. Open SwitchXMB again and it offers the update.	新しいSwitchXMB.nroを、SwitchXMBで始まる名前でSDカードのルート、switch、switch/SwitchXMBのいずれかのフォルダーにコピーしてください。SwitchXMBを開き直すと更新を案内します。
+There is SwitchXMB 	カードのバージョン: SwitchXMB 
+ on the card, this one is 	、現在のバージョン: 
+. Update? The menu closes and opens again, the settings stay.	。更新しますか？メニューは一度閉じて開き直します。設定は残ります。
+The HOME menu service is from the previous version. Until it is updated, apps get little memory and music stops in games. Update it? A restart is needed afterwards.	HOMEメニューのサービスが前のバージョンのままです。更新するまで、アプリのメモリは少なく、ゲーム中は音楽が止まります。更新しますか？そのあと再起動が必要です。
+Cannot play the video	動画を再生できません
+Full screen	全画面
+Enter	決定
+Back	戻る
+Next	次へ
+Back to list	一覧に戻る
+Pause	一時停止
+Previous	前へ
+Options	オプション
+PHOTOSENSITIVITY WARNING	光過敏性に関する警告
+If you have a history of epilepsy or seizures, consult a doctor before playing. Flashing images may trigger seizures even in people who never had them.	てんかんや発作の経験がある方は、遊ぶ前に医師に相談してください。点滅する映像は、これまで経験のない方にも発作を引き起こすことがあります。
+Size	サイズ
+Launches	起動回数
+Folder	フォルダー
+Firmware	ファームウェア
+Serial number	シリアル番号
+Run mode	動作モード
+January	1月
+February	2月
+March	3月
+April	4月
+May	5月
+June	6月
+July	7月
+August	8月
+September	9月
+October	10月
+November	11月
+December	12月
+Sunday	日曜日
+Monday	月曜日
+Tuesday	火曜日
+Wednesday	水曜日
+Thursday	木曜日
+Friday	金曜日
+Saturday	土曜日
+Gold	ゴールド
+Lime	ライム
+Rose	ローズ
+Green	グリーン
+Violet	バイオレット
+Turquoise	ターコイズ
+Sky	スカイ
+Magenta	マゼンタ
+Amber	アンバー
+Brown	ブラウン
+Red	レッド
+Silver	シルバー
+Black	ブラック
+Blue	ブルー
+Emerald	エメラルド
+Midnight	ミッドナイト
+Cherry	チェリー
+Steel	スチール
+%zu title	%zu本
+%zu titles (few)	%zu本
+%zu titles	%zu本
+{day}, {month} {date}	{month}{date}日 {day}
+The file is incomplete: 	ファイルが不完全です: 
+This loader cannot start another .nro.	このローダーは別の.nroを起動できません。
+it has to look like 18.12.2026 15:25	18.12.2026 15:25の形で入力してください
+there is no such time	その時刻は存在しません
+Joy-Con, left	Joy-Con（左）
+Joy-Con, right	Joy-Con（右）

@@ -6,6 +6,7 @@
 #include "launcher/library.hpp"
 #include "launcher/p3t.hpp"
 #include "launcher/settings.hpp"
+#include "launcher/text.hpp"
 #include "launcher/theme.hpp"
 #include "sample_p3t.hpp"
 
@@ -168,18 +169,18 @@ int main() {
   made.status = 2;
   made.icon_set = "romfs:/themes/neon";
   const std::string folder = save_theme(made);
-  const Theme read = load_theme(folder, true);
+  const Theme read = load_theme(folder, "ru");
   check(read.name == made.name && read.has_colors && !read.has_wave, "theme is written and read");
   check(read.waves == 2 && read.speed == 50 && read.panels == 1 && read.status == 2 &&
             read.icon_set == made.icon_set,
         "theme keeps its settings");
   check(std::abs(read.bottom[1] - 0.6f) < 0.01f, "theme keeps its colours");
   write(folder + "/theme.txt", "name=Old\nwaves=petals\n");
-  check(load_theme(folder, true).waves == 11, "wave names of 1.3 still work");
+  check(load_theme(folder, "ru").waves == 11, "wave names of 1.3 still work");
   write(folder + "/theme.txt", "top=#12\nbottom=red\nwaves=lava\nspeed=9999\n=\n");
-  const Theme bad = load_theme(folder, true);
+  const Theme bad = load_theme(folder, "ru");
   check(!bad.has_colors && bad.waves == -1 && bad.speed == 200, "a damaged theme is harmless");
-  check(load_theme("sdmc:/nowhere", true).path.empty(), "a missing theme is no theme");
+  check(load_theme("sdmc:/nowhere", "ru").path.empty(), "a missing theme is no theme");
 
   {
     const std::string jpeg = contents("sdmc:/art/0.jpg");
@@ -191,7 +192,7 @@ int main() {
     store(at + ".p3t", whole);
     check(new_p3t_files(), "a PS3 theme is noticed");
     check(import_new_p3t().added == 1 && !new_p3t_files(), "a PS3 theme is unpacked once");
-    const Theme ps3 = load_theme(at, true);
+    const Theme ps3 = load_theme(at, "ru");
     check(ps3.name == "Образец" && ps3.author == "Tester" && ps3.ps3, "PS3 theme: names");
     check(ps3.color_icons && ps3.waves == 4 && ps3.sparks == 0, "PS3 theme: look");
     check(ps3.has_colors && std::abs(ps3.bottom[2] - 0.75f * 0.9f) < 0.02f, "PS3 theme: colours of the preview");
@@ -202,14 +203,14 @@ int main() {
     check(click.starts_with("RIFF") && click.size() == 44 + 64 * 28 * 4, "PS3 theme: sounds");
     store("sdmc:/moving.p3t", sample::theme({}));
     check(import_p3t("sdmc:/moving.p3t", std::string(kThemeDir) + "/Moving").empty(), "a moving theme opens");
-    const Theme moving = load_theme(std::string(kThemeDir) + "/Moving", false);
+    const Theme moving = load_theme(std::string(kThemeDir) + "/Moving", "en");
     check(moving.name == "Sample" && moving.picture.empty() && moving.waves == 0,
           "a moving theme gets the wave instead of its scene");
     const auto scene_to = [&](const char* name, const sample::Bytes& scene) {
       store("sdmc:/scene.p3t", sample::theme({}, scene));
       const std::string folder = std::string(kThemeDir) + "/" + name;
       check(import_p3t("sdmc:/scene.p3t", folder).empty(), "a dynamic theme opens");
-      return load_theme(folder, false);
+      return load_theme(folder, "en");
     };
     const Theme flip = scene_to("Flip", sample::packed_scene(sample::scene()));
     check(!flip.moving.empty() && !flip.picture.empty() && flip.waves == 4, "pictures of a scene become a background");
@@ -290,6 +291,26 @@ int main() {
   check(list[0].id == 3 && list[1].id == 2 && list[2].id == 1, "pinned first, then the latest");
   loaded.sort(list, 1);
   check(list[0].id == 3 && list[1].id == 2, "pinned first, then by name");
+
+  for (int i = kSpanish; i < kLanguages; ++i) {
+    set_language(i);
+    const std::string text = tr("Настройки", "Settings");
+    check(text != "Settings" && text != "Настройки", language_name(i));
+  }
+  check(std::string(tr("нет такого", "no such text")) == "no such text", "a missing translation is English");
+  set_language(kGerman);
+  const std::string applet = tr("", "\nSwitchXMB is running in applet mode. Hold R while starting any game to run it with full access.");
+  check(applet[0] == '\n' && applet.find("Applet-Modus") != std::string::npos, "line breaks are read");
+  const auto form = [](int language, unsigned long long n) {
+    set_language(language);
+    return plural(n);
+  };
+  check(form(kRussian, 21) == Plural::one && form(kRussian, 12) == Plural::many && form(kRussian, 22) == Plural::few,
+        "Russian forms");
+  check(form(kPolish, 1) == Plural::one && form(kPolish, 21) == Plural::many && form(kPolish, 34) == Plural::few &&
+            form(kPolish, 13) == Plural::many, "Polish forms");
+  check(form(kFrench, 0) == Plural::one && form(kEnglish, 0) == Plural::many, "French and English forms");
+  set_language(kRussian);
 
   std::printf("RESULT  %d checks, %d failed\n", checks, failures);
   return failures == 0 ? 0 : 1;

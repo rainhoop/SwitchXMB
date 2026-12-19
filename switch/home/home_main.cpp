@@ -294,9 +294,20 @@ class Console final : public xmb::home::Host {
       switch (message) {
         case 1: backdrop_.show(); event = Event::foreground; return true;
         case 20: event = Event::home; return true;
-        case 22: case 27: case 28: case 29: case 32: event = Event::sleep; return true;
+        case 22: case 27: case 28: case 29: case 32:
+          // 22 is the power button; the rest is the system: heat, empty battery, idle time, TV.
+          if (message != 22) write_log("the system asks for sleep, message %u", message);
+          event = Event::sleep;
+          return true;
         case 26: event = Event::awake; return true;
-        case 33: event = Event::card_removed; return true;
+        case 33:
+          if (card_answers()) {
+            write_log("the SD card was reported as removed, but it answers");
+            break;
+          }
+          event = Event::card_removed;
+          return true;
+        case 23: case 24: case 25: write_log("system message %u", message); break;
         default: break;
       }
     }
@@ -315,6 +326,19 @@ class Console final : public xmb::home::Host {
         case 5: event = Event::shutdown; return true;
         case 6: event = Event::reboot; return true;
         default: break;
+      }
+    }
+    return false;
+  }
+
+  // Right after the sleep the card may need a moment. Without this the console
+  // would turn itself off for nothing.
+  static bool card_answers() {
+    for (int attempt = 0; attempt < 10; ++attempt) {
+      if (attempt > 0) svcSleepThread(300'000'000);
+      if (std::FILE* file = std::fopen(kLog, "a"); file != nullptr) {
+        const bool written = std::fputc('\n', file) != EOF && std::fflush(file) == 0;
+        if (std::fclose(file) == 0 && written) return true;
       }
     }
     return false;
@@ -476,7 +500,7 @@ class Console final : public xmb::home::Host {
   void sleep() override {
     const Power now = power_now();
     const Result result = appletStartSleepSequence(true);
-    write_log("sleep -> 0x%x, battery %d%%", result, now.percent);
+    write_log("sleep -> 0x%x, battery %d%%, %s", result, now.percent, clock_text(now.time).c_str());
     if (asleep_) return;  // the first one counts
     asleep_ = true;
     before_ = now;
@@ -489,10 +513,11 @@ class Console final : public xmb::home::Host {
     if (!asleep_) return write_log("awake");
     asleep_ = false;
     const u64 minutes = now.time > before_.time ? (now.time - before_.time) / 60 : 0;
-    write_log("awake after %llu min, battery %d%% -> %d%%, busy for %llu s of it",
+    write_log("awake after %llu min, battery %d%% -> %d%%, %s, busy for %llu s of it",
               static_cast<unsigned long long>(minutes), before_.percent, now.percent,
-              static_cast<unsigned long long>(beats_ * kStep / 1'000'000'000));
+              clock_text(now.time).c_str(), static_cast<unsigned long long>(beats_ * kStep / 1'000'000'000));
   }
+  static void log_clock() { write_log("it is %s", clock_text(power_now().time).c_str()); }
   void beat() { ++beats_; }
   static constexpr u64 kStep = 16'666'666;  // ns between two steps of the rules
   void power(bool reboot) override { change_power(reboot); }
@@ -518,6 +543,13 @@ class Console final : public xmb::home::Host {
     int percent = -1;
     u64 time = 0;  // s, by the clock of the console
   };
+  // Tells how long the console was off when a sleep has no end in the log.
+  static std::string clock_text(u64 time) {
+    const u64 minutes = time / 60 % (24 * 60);
+    char text[24];
+    std::snprintf(text, sizeof(text), "%02u:%02u UTC", static_cast<unsigned>(minutes / 60), static_cast<unsigned>(minutes % 60));
+    return text;
+  }
   static Power power_now() {
     Power out;
     u32 percent = 0;
@@ -690,6 +722,8 @@ int main() {
   }
   write_log("idle policy -> 0x%x, sleep plan %d handheld, %d docked (0x%x)", appletLoadAndApplyIdlePolicySettings(),
             plan.handheld_sleep_plan, plan.console_sleep_plan, plan_known);
+
+  Console::log_clock();
 
   std::set_terminate([] {  // the thread stops, the service stays
     write_log("a thread failed and was stopped");

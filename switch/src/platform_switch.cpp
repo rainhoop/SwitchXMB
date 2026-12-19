@@ -8,6 +8,7 @@
 #include "artwork.hpp"
 #include "updates.hpp"
 #include "log.hpp"
+#include "launcher/text.hpp"
 #include "memory_stats.hpp"
 #include "paths.hpp"
 #include "protocol.hpp"
@@ -142,7 +143,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       u64 code = 0;
       if (R_SUCCEEDED(setGetSystemLanguage(&code)) &&
           R_SUCCEEDED(setMakeLanguage(code, &language_))) {
-        russian_ = language_ == SetLanguage_RU;
+        log_line("[xmb] console language %d", static_cast<int>(language_));
       }
       setExit();
     }
@@ -370,7 +371,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   std::string apply_update(const std::string& path) override {
     if (!complete_nro(path)) {
       log_line("[xmb] update: %s is incomplete", path.c_str());
-      return russian_ ? "Файл скопирован не полностью: " + path : "The file is incomplete: " + path;
+      return xmb::tr("Файл скопирован не полностью: ", "The file is incomplete: ") + path;
     }
     if (home_.active) {
       // To the service this is homebrew that closes at once; then the menu opens.
@@ -461,8 +462,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
   std::string launch_homebrew(const std::string& path) override {
     if (!envHasNextLoad()) {
       log_line("[xmb] this loader cannot chain-load another .nro");
-      return russian_ ? "Этот загрузчик не умеет запускать другие .nro."
-                      : "This loader cannot start another .nro.";
+      return xmb::tr("Этот загрузчик не умеет запускать другие .nro.",
+                     "This loader cannot start another .nro.");
     }
     const std::string why =
         report("envSetNextLoad", envSetNextLoad(path.c_str(), ("\"" + path + "\"").c_str()));
@@ -1010,7 +1011,43 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return out;
   }
 
-  bool russian() override { return russian_; }
+  int language() override {
+    switch (language_) {
+      case SetLanguage_RU: return xmb::kRussian;
+      case SetLanguage_ES:
+      case SetLanguage_ES419: return xmb::kSpanish;
+      case SetLanguage_FR:
+      case SetLanguage_FRCA: return xmb::kFrench;
+      case SetLanguage_DE: return xmb::kGerman;
+      case SetLanguage_IT: return xmb::kItalian;
+      case SetLanguage_PT:
+      case SetLanguage_PTBR: return xmb::kPortuguese;
+      case SetLanguage_JA: return xmb::kJapanese;
+      default: return xmb::kEnglish;
+    }
+  }
+  // Where a game keeps its name in that language. NACP order: American English,
+  // British English, Japanese, French, German, Latin American Spanish, Spanish,
+  // Italian, Dutch, Canadian French, Portuguese, Russian, Korean, Traditional
+  // and Simplified Chinese, Brazilian Portuguese.
+  std::size_t name_index() const {
+    switch (language_) {
+      case SetLanguage_ENGB: return 1;
+      case SetLanguage_JA: return 2;
+      case SetLanguage_FR: return 3;
+      case SetLanguage_DE: return 4;
+      case SetLanguage_ES419: return 5;
+      case SetLanguage_ES: return 6;
+      case SetLanguage_IT: return 7;
+      case SetLanguage_NL: return 8;
+      case SetLanguage_FRCA: return 9;
+      case SetLanguage_PT: return 10;
+      case SetLanguage_RU: return 11;
+      case SetLanguage_KO: return 12;
+      case SetLanguage_PTBR: return 15;
+      default: return 0;
+    }
+  }
   bool application_mode() override { return application_; }
 
   // ---------------------------------------------------------------- audio
@@ -1176,7 +1213,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   // kept between starts and only new or updated games are read again.
   std::string cache_path() const { return std::string(XMB_DATA_DIR) + "/cache/titles.txt"; }
   std::string cache_header() const {
-    return "switchxmb-titles-1 " + std::to_string(static_cast<int>(language_));
+    return "switchxmb-titles-2 " + std::to_string(static_cast<int>(language_));
   }
 
   std::map<std::uint64_t, Known> load_title_cache() const {
@@ -1223,9 +1260,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     std::vector<NacpLanguageEntry> names;
     const NacpLanguageEntry* entry = nullptr;
     if (inflate_names(control.nacp, names)) {
-      // NACP order: American English, British English, ..., Russian is 11.
-      for (const std::size_t index : {russian_ ? std::size_t{11} : std::size_t{0}, std::size_t{0},
-                                      std::size_t{1}}) {
+      for (const std::size_t index : {name_index(), std::size_t{0}, std::size_t{1}}) {
         if (names[index].name[0] != '\0') {
           entry = &names[index];
           break;
@@ -1404,7 +1439,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     if (std::sscanf(text.c_str(), "%d.%d.%d %d:%d", &day, &month, &year, &hour, &minute) != 5 || day < 1 ||
         day > 31 || month < 1 || month > 12 || year < 2017 || year > 2060 || hour < 0 || hour > 23 || minute < 0 ||
         minute > 59) {
-      return russian_ ? "нужен вид 18.12.2026 15:25" : "it has to look like 18.12.2026 15:25";
+      return xmb::tr("нужен вид 18.12.2026 15:25", "it has to look like 18.12.2026 15:25");
     }
     const TimeCalendarTime wanted{static_cast<u16>(year), static_cast<u8>(month), static_cast<u8>(day),
                                   static_cast<u8>(hour), static_cast<u8>(minute), 0, 0};
@@ -1412,7 +1447,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     s32 count = 0;
     const Result result = timeToPosixTimeWithMyRule(&wanted, &moment, 1, &count);
     if (R_FAILED(result)) return report("clock", result);
-    if (count < 1) return russian_ ? "такого времени нет" : "there is no such time";
+    if (count < 1) return xmb::tr("такого времени нет", "there is no such time");
     return with_clock([moment] { return timeSetCurrentTime(TimeType_UserSystemClock, moment); }, "clock");
   }
 
@@ -1660,8 +1695,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
       entry.active = power.is_charging;
       out.push_back(std::move(entry));
     };
-    const std::string left = russian_ ? "Joy-Con, левый" : "Joy-Con, left";
-    const std::string right = russian_ ? "Joy-Con, правый" : "Joy-Con, right";
+    const std::string left = xmb::tr("Joy-Con, левый", "Joy-Con, left");
+    const std::string right = xmb::tr("Joy-Con, правый", "Joy-Con, right");
     for (const HidNpadIdType id : {HidNpadIdType_Handheld, HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3,
                                    HidNpadIdType_No4, HidNpadIdType_No5, HidNpadIdType_No6, HidNpadIdType_No7,
                                    HidNpadIdType_No8}) {
@@ -1834,7 +1869,6 @@ class SwitchPlatform final : public Platform, public HomeShell {
   const u32 main_core_;  // where the frame loop runs
   bool ns_ = false, account_ = false, pdm_ = false, psm_ = false, nifm_ = false;
   bool setsys_ = false, lbl_ = false, audctl_ = false, socket_ = false, ssl_ = false;
-  bool russian_ = false;
   bool application_ = false;
   SetLanguage language_ = SetLanguage_ENUS;
   bool audio_ = false;

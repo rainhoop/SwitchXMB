@@ -1,5 +1,13 @@
 name=Neon
 name_ru=Неон
+name_es=Neón
+name_fr=Néon
+name_de=Neon
+name_it=Neon
+name_pt=Neon
+name_pl=Neon
+name_uk=Неон
+name_ja=ネオン
 author=rainhoop
 top=#05020f
 bottom=#2c0f63

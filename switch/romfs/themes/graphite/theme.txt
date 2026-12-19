@@ -1,5 +1,13 @@
 name=Graphite
 name_ru=Графит
+name_es=Grafito
+name_fr=Graphite
+name_de=Graphit
+name_it=Grafite
+name_pt=Grafite
+name_pl=Grafit
+name_uk=Графіт
+name_ja=グラファイト
 author=rainhoop
 top=#06070a
 bottom=#2a2f38

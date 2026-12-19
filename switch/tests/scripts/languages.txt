@@ -1,0 +1,59 @@
+# One translation in the places with the least room. The language comes from the
+# console (XMB_LANGUAGE), as on the first start.
+settle
+wait 2
+shot menu
+press down
+settle
+press x
+wait 0.5
+shot options
+press b
+settle
+press up
+press left
+settle
+shot settings
+press a
+settle
+shot theme
+press b
+settle
+press down
+press a
+settle
+press down 5
+settle
+shot library
+press b
+settle
+press down
+press a
+settle
+press down 6
+settle
+shot display
+press b
+settle
+press down 8
+press a
+settle
+expect settings/columns:language
+shot columns
+press b
+settle
+press down 2
+press a
+settle
+shot console
+press b
+settle
+press down
+press a
+settle
+expect settings/home:home-install
+press a
+wait 0.6
+shot dialog
+press b
+wait 0.4

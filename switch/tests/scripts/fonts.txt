@@ -1,0 +1,62 @@
+# Every font: the preview follows the cursor, B brings the old one back.
+press a
+settle
+press left
+settle
+press down 10
+press a
+settle
+expect settings/columns:language
+press down
+press a
+wait 0.4
+expect panel=Системный
+shot font_console
+press down
+wait 0.4
+expect panel=Play
+shot font_play
+press down
+wait 0.4
+expect panel=Exo 2
+shot font_exo2
+press down
+wait 0.4
+shot font_rubik
+press down
+wait 0.4
+shot font_montserrat
+press down
+wait 0.4
+shot font_comfortaa
+press down
+wait 0.4
+shot font_jura
+press down
+wait 0.4
+expect panel=Fira Sans
+shot font_firasans
+press b
+settle
+shot font_back
+press a
+wait 0.3
+press down 2
+press a
+settle
+# Another language at once, in the new font.
+press up
+press a
+wait 0.3
+press down 9
+wait 0.4
+shot font_ukrainian
+press down
+wait 0.4
+shot font_japanese
+press a
+settle
+expect settings/columns:language
+press b
+settle
+shot japanese

@@ -1,5 +1,13 @@
 name=Classic
 name_ru=Классика
+name_es=Clásico
+name_fr=Classique
+name_de=Klassisch
+name_it=Classico
+name_pt=Clássico
+name_pl=Klasyczny
+name_uk=Класика
+name_ja=クラシック
 author=rainhoop
 top=#34373d
 bottom=#a4a9b1

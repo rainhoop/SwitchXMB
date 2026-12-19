@@ -338,7 +338,10 @@ class FakeConsole final : public xmb::Platform {
     std::mktime(&out);
     return out;
   }
-  bool russian() override { return !english; }
+  int language() override {  // of text.hpp; another one for the pictures of the translations
+    const char* wanted = std::getenv("XMB_LANGUAGE");
+    return wanted != nullptr ? std::atoi(wanted) : english ? 2 : 1;
+  }
   bool application_mode() override { return application; }
   void play(xmb::Sound) override { ++sounds; }
   void set_volumes(int ui, int music) override {

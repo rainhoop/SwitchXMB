@@ -8,7 +8,7 @@ namespace xmb {
 // Everything is an int so one table drives loading, saving and defaults.
 struct Settings {
   // Theme
-  int language = 0;        // 0 system, 1 Russian, 2 English
+  int language = 0;        // 0 system, then as in text.hpp
   int color = -1;          // -1 follows the month, 0..17 fixed, 100 from the theme
   int waves = 0;           // 0 ribbon, 1 silk, 2 threads, 3 aurora, 4 none, 5 tide, 6 dunes, 7 grid,
                            // 8 helix, 9 facets, 10 smoke, 11 petals
@@ -19,7 +19,7 @@ struct Settings {
   int wave_brightness = 100;  // percent
   int wave_speed = 100;       // percent
   int particles = 1;
-  int system_font = 1;     // 1 console font (close to the PS3 one), 0 Play
+  int system_font = 1;     // 1 console font (close to the PS3 one), 0 Play, 2.. see TextRenderer
   // Display
   int render_scale = 0;    // 0 auto, else percent (100 / 75 / 50)
   int antialias = 1;

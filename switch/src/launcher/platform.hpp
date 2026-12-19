@@ -294,7 +294,7 @@ class Platform {
   // Removes the game from the console. Saves stay.
   virtual std::string delete_title(std::uint64_t id) = 0;
   virtual std::tm local_time() = 0;
-  virtual bool russian() = 0;
+  virtual int language() = 0;  // of the console, see text.hpp
   virtual bool application_mode() = 0;
 
   virtual void play(Sound sound) = 0;

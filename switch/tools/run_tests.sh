@@ -94,6 +94,16 @@ run() {
 run tour-720 tour 1280 720
 run tour-1080 tour 1920 1080
 run games-720 games 1280 720
+run fonts-720 fonts 1280 720
+# Every translation, the pictures in docs/screenshots/languages/<code>/
+python3 "$ROOT/switch/tools/languages.py" check >"$BUILD/logs/languages.log"
+count "$BUILD/logs/languages.log" $? "languages"
+language=2
+for code in en es fr de it pt pl uk ja; do
+  mkdir -p "$SHOTS/languages/$code"
+  XMB_LANGUAGE=$language run "language-$code" languages 1280 720 --out "$SHOTS/languages/$code"
+  language=$((language + 1))
+done
 XMB_WITH_MEDIA=1 run media-720 media 1280 720
 XMB_WITH_MEDIA=1 run player-720 player 1280 720
 CONFIG='startup_mode=2\nphoto_tab=0\nmusic_tab=0\n' run startup-720 startup 1280 720

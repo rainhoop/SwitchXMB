@@ -388,7 +388,7 @@ int start(const char* self, bool home) {
   xmb::migrate_legacy_data();
   xmb::Settings settings;
   xmb::load_settings(settings);
-  TextRenderer::prefer_system_font(settings.system_font != 0);
+  TextRenderer::first_font(settings.system_font);
 
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
     log_line("[xmb] SDL: %s", SDL_GetError());

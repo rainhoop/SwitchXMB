@@ -7,16 +7,36 @@
 #endif
 
 #include <hb-ft.h>
+#include FT_MULTIPLE_MASTERS_H
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 namespace {
 
-bool g_prefer_system_font = false;
+int g_first_font = 0;
+
+struct Bundled {
+  const char* path;
+  const char* name;
+};
+// In the order of the setting; 1 is the font of the console, with Play as its
+// spare. All have Latin with accents and Cyrillic with the Ukrainian letters.
+constexpr Bundled kBundled[] = {
+    {"romfs:/fonts/Play-Regular.ttf", "Play"},
+    {"romfs:/fonts/Play-Regular.ttf", "Play"},
+    {"romfs:/fonts/Exo2.ttf", "Exo 2"},
+    {"romfs:/fonts/Rubik.ttf", "Rubik"},
+    {"romfs:/fonts/Montserrat.ttf", "Montserrat"},
+    {"romfs:/fonts/Comfortaa.ttf", "Comfortaa"},
+    {"romfs:/fonts/Jura.ttf", "Jura"},
+    {"romfs:/fonts/FiraSans-Regular.ttf", "Fira Sans"},
+};
+constexpr int kBundledCount = static_cast<int>(std::size(kBundled));
 
 // Minimal UTF-8 decoder. Invalid sequences become U+FFFD and advance one byte.
 void decode_utf8(const char* text, uint32_t& codepoint, int& bytes) {
@@ -68,8 +88,67 @@ void decode_utf8(const char* text, uint32_t& codepoint, int& bytes) {
 
 TextRenderer::~TextRenderer() { shutdown(); }
 
-void TextRenderer::prefer_system_font(bool value) {
-  g_prefer_system_font = value;
+void TextRenderer::first_font(int choice) {
+  g_first_font = std::clamp(choice, 0, kBundledCount - 1);
+}
+
+bool TextRenderer::load_bundled(int choice, Font& out) {
+  const Bundled& font = kBundled[choice];
+  FT_Face face = nullptr;
+  const FT_Error error = FT_New_Face(library_, font.path, 0, &face);
+  if (error != 0) {
+    log_line("[gfx] text: FT_New_Face(%s) failed: %d", font.path, error);
+    return false;
+  }
+  // Some are variable fonts that start at a thin weight: take the regular one.
+  FT_MM_Var* axes = nullptr;
+  if (FT_Get_MM_Var(face, &axes) == 0) {
+    FT_Fixed weight[1] = {400 * 65536L};
+    if (axes->num_axis == 1 && FT_Set_Var_Design_Coordinates(face, 1, weight) != 0) {
+      log_line("[gfx] text: %s stays at its own weight", font.name);
+    }
+    FT_Done_MM_Var(library_, axes);
+  }
+  out.label = font.name;
+  out.face = face;
+  log_line("[gfx] text: font '%s': glyphs=%ld upem=%d", font.name, static_cast<long>(face->num_glyphs),
+           face->units_per_EM);
+  return true;
+}
+
+// Slot 0 of the fonts is the bundled one, slot 1 the standard one of the console.
+void TextRenderer::order_fonts(Style& style) {
+  for (hb_font_t*& font : style.hb) {
+    if (font != nullptr) hb_font_destroy(font);
+    font = nullptr;
+  }
+  style.font_count = 0;
+  const bool console = choice_ == 1 && font_count_ > 1;
+  const int last = style.rare ? font_count_ : std::min(font_count_, 2);
+  for (int index = 0; index < last; ++index) {
+    (void)add_font_to_style(style, console && index < 2 ? 1 - index : index);
+  }
+}
+
+bool TextRenderer::use_font(int choice) {
+  choice = std::clamp(choice, 0, kBundledCount - 1);
+  if (!ready() || choice == choice_) return false;
+  Font font;
+  if (!load_bundled(choice, font)) {
+    choice_ = choice;  // not again every frame
+    return false;
+  }
+  for (Style& style : styles_) {  // they hold on to the old face
+    for (hb_font_t*& old : style.hb) {
+      if (old != nullptr) hb_font_destroy(old);
+      old = nullptr;
+    }
+  }
+  FT_Done_Face(fonts_[0].face);
+  fonts_[0] = font;
+  choice_ = choice;
+  for (int index = 0; index < style_count_; ++index) order_fonts(styles_[index]);
+  return true;
 }
 
 void TextRenderer::reset() {
@@ -191,35 +270,15 @@ bool TextRenderer::init_fonts() {
   log_line("[gfx] FreeType: %d.%d.%d", major, minor, patch);
   log_line("[gfx] HarfBuzz: %s", hb_version_string());
 
-  fonts_[0].label = "Play-Regular.ttf (romfs)";
-  const FT_Error play_error =
-      FT_New_Face(library_, "romfs:/fonts/Play-Regular.ttf", 0,
-                  &fonts_[0].face);
-  if (play_error != 0) {
-    log_line("[gfx] text: FT_New_Face(romfs:/fonts/Play-Regular.ttf) "
-             "failed: %d",
-             play_error);
-    fonts_[0].label = nullptr;
+  choice_ = g_first_font;
+  if (!load_bundled(choice_, fonts_[0]) && !load_bundled(0, fonts_[0])) {
     FT_Done_FreeType(library_);
     library_ = nullptr;
     return false;
   }
 
   font_count_ = 1;
-  log_line("[gfx] text: font '%s' family='%s' style='%s' glyphs=%ld "
-           "upem=%d",
-           fonts_[0].label,
-           fonts_[0].face->family_name != nullptr ? fonts_[0].face->family_name
-                                                  : "?",
-           fonts_[0].face->style_name != nullptr ? fonts_[0].face->style_name
-                                                 : "?",
-           static_cast<long>(fonts_[0].face->num_glyphs),
-           fonts_[0].face->units_per_EM);
-
   init_shared_fonts();
-  if (g_prefer_system_font && font_count_ > 1) {
-    std::swap(fonts_[0], fonts_[1]);
-  }
   return true;
 }
 
@@ -375,9 +434,7 @@ int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
   style.pixel_size = pixel_size;
   style.rare = all_shared;
 
-  const int last_font =
-      all_shared ? font_count_ : std::min(font_count_, 2);
-  for (int index = 0; index < last_font; ++index) (void)add_font_to_style(style, index);
+  order_fonts(style);
 
   if (style.font_count == 0) {
     log_line("[gfx] text: style size=%d has no usable font", pixel_size);

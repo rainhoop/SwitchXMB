@@ -7,6 +7,7 @@ module;
 #include "launcher/music.hpp"
 #include "launcher/platform.hpp"
 #include "launcher/settings.hpp"
+#include "launcher/text.hpp"
 #include "launcher/p3t.hpp"
 #include "launcher/theme.hpp"
 #include "launcher/video.hpp"
@@ -208,7 +209,7 @@ struct Section {
 // Results handed from the loader thread to the main thread.
 struct ThemeScan {
   std::vector<Theme> themes;
-  bool russian = true;
+  int language = 0;
   bool packed = false;  // there are .p3t files to unpack
 };
 
@@ -699,13 +700,13 @@ struct Launcher::Impl {
   double touch_time = 0.0;
 
   // ============================================================ language
-  bool russian = true;
-  // Both strings sit next to each other so a missing translation is visible.
-  const char* L(const char* ru, const char* en) const { return russian ? ru : en; }
-  std::string S(const char* ru, const char* en) const { return L(ru, en); }
+  // Russian and English sit next to each other, the rest is looked up by the
+  // English text (text.hpp).
+  static const char* L(const char* ru, const char* en) { return tr(ru, en); }
+  static std::string S(const char* ru, const char* en) { return tr(ru, en); }
 
   void apply_language() {
-    russian = settings.language == 0 ? platform.russian() : settings.language == 1;
+    set_language(settings.language == 0 ? platform.language() : settings.language);
   }
 
   // ============================================================== levels
@@ -1013,7 +1014,7 @@ struct Launcher::Impl {
     }
     if (scan) {
       scanning = false;
-      if (scan->russian == russian) {
+      if (scan->language == language()) {
         changed = changed || !themes_known || scan->themes.size() != known_themes.size();
         known_themes = std::move(scan->themes);
         themes_known = true;
@@ -1086,17 +1087,11 @@ struct Launcher::Impl {
 
   std::string count_text(std::size_t n) const {
     char text[48];
-    if (!russian) {
-      std::snprintf(text, sizeof(text), n == 1 ? "%zu title" : "%zu titles", n);
-      return text;
-    }
-    const std::size_t tens = n % 100;
-    const std::size_t ones = n % 10;
-    const char* word = tens >= 11 && tens <= 14 ? "игр"
-                       : ones == 1              ? "игра"
-                       : ones >= 2 && ones <= 4 ? "игры"
-                                                : "игр";
-    std::snprintf(text, sizeof(text), "%zu %s", n, word);
+    const Plural form = plural(n);
+    // English has no second form: that key is only for the translations.
+    std::snprintf(text, sizeof(text), form == Plural::one   ? L("%zu игра", "%zu title")
+                                      : form == Plural::few ? L("%zu игры", "%zu titles (few)")
+                                                            : L("%zu игр", "%zu titles"), n);
     return text;
   }
 
@@ -1339,11 +1334,12 @@ struct Launcher::Impl {
   }
 
   void apply_settings() {
-    const bool before = russian;
+    const int before = language();
     apply_language();
-    if (before != russian && !columns.empty()) refresh();
-    if (theme.path != settings.theme) load_current_theme();
-    if (before != russian) themes_known = false;
+    const bool other = before != language();
+    if (theme.path != settings.theme || other) load_current_theme();
+    if (other) themes_known = false;
+    if (other && !columns.empty()) refresh();
     load_icons();
     start_music();
     platform.set_volumes(settings.ui_volume, settings.music_volume);
@@ -1354,7 +1350,7 @@ struct Launcher::Impl {
   }
 
   void load_current_theme() {
-    theme = load_theme(settings.theme, russian);
+    theme = load_theme(settings.theme, language_code(language()));
     if (theme.path.empty()) {  // deleted from the card: back to the standard look
       settings.theme.clear();
       if (settings.color == kColorOfTheme) settings.color = kColorByMonth;
@@ -1372,7 +1368,7 @@ struct Launcher::Impl {
     if (wanted.empty()) {
       from = theme;
     } else if (wanted != kStandardIcons) {
-      from = load_theme(wanted, russian);
+      from = load_theme(wanted, language_code(language()));
       if (!from.icons) from = theme;  // the folder is gone
     }
     const std::string root = from.icons ? from.path + "/icons/" : std::string{};
@@ -1429,7 +1425,7 @@ struct Launcher::Impl {
   }
 
   const std::vector<Theme>& all_themes() {  // read from the card once
-    if (!themes_known) known_themes = list_themes(russian);
+    if (!themes_known) known_themes = list_themes(language_code(language()));
     themes_known = true;
     return known_themes;
   }
@@ -1997,7 +1993,7 @@ struct Launcher::Impl {
       Item item = action(key.c_str(), std::move(title), std::move(from), std::move(icon),
                          [this, folder] {
         settings = folder.empty() ? without_theme(settings)
-                                  : with_theme(without_theme(settings), load_theme(folder, russian));
+                                  : with_theme(without_theme(settings), load_theme(folder, language_code(language())));
         settings_changed();
         show_notice(S("Тема включена", "Theme applied"));
       });
@@ -2069,7 +2065,7 @@ struct Launcher::Impl {
       out.push_back(std::move(item));
     };
     constexpr const char* kOwn = "romfs:/icons/";
-    const Theme glass = load_theme(kGlassIcons, russian);
+    const Theme glass = load_theme(kGlassIcons, language_code(language()));
     const Theme* chosen = nullptr;  // what the theme itself shows
     if (!theme.icon_set.empty()) {
       if (theme.icon_set == kGlassIcons) chosen = &glass;
@@ -2126,13 +2122,13 @@ struct Launcher::Impl {
     if (scanning || unpacking) return;
     if (scanner.joinable()) scanner.join();
     scanning = true;
-    scanner = std::thread([this, language = russian] {
+    scanner = std::thread([this, now = language()] {
       platform.prepare_worker();
       try {
-        post(inbox.scan, ThemeScan{list_themes(language), language, new_p3t_files()});
+        post(inbox.scan, ThemeScan{list_themes(language_code(now)), now, new_p3t_files()});
       } catch (const std::bad_alloc&) {
         log_line("[xmb] no memory for the list of themes");
-        post(inbox.scan, ThemeScan{{}, !language, false});  // the list stays as it was
+        post(inbox.scan, ThemeScan{{}, 0, false});  // the list stays as it was
       }
     });
   }
@@ -2211,7 +2207,7 @@ struct Launcher::Impl {
     }
     themes_known = false;
     settings.icons.clear();  // the theme remembers them
-    settings = with_theme(settings, load_theme(folder, russian));
+    settings = with_theme(settings, load_theme(folder, language_code(language())));
     settings_changed();
     show_notice(S("Тема сохранена", "Theme saved"));
   }
@@ -3194,13 +3190,12 @@ struct Launcher::Impl {
   std::vector<Item> menu_items() {
     const Icon dot = sys("ps3/menu_drivers");
     std::vector<Item> out;
-    out.push_back(choice("language", S("Язык", "Language"), {}, dot, &Settings::language,
-                         {{0, S("Как в системе", "System")}, {1, "Русский"}, {2, "English"}}));
-    out.push_back(choice("font", S("Шрифт", "Font"),
-                         S("Изменится после перезапуска SwitchXMB.",
-                           "Takes effect after restarting SwitchXMB."),
-                         dot, &Settings::system_font,
-                         {{1, S("Системный", "Console")}, {0, "Play"}}));
+    std::vector<std::pair<int, std::string>> languages{{0, S("Как в системе", "System")}};
+    for (int i = kRussian; i < kLanguages; ++i) languages.push_back({i, language_name(i)});
+    out.push_back(choice("language", S("Язык", "Language"), {}, dot, &Settings::language, std::move(languages)));
+    out.push_back(choice("font", S("Шрифт", "Font"), {}, dot, &Settings::system_font,
+                         {{1, S("Системный", "Console")}, {0, "Play"}, {2, "Exo 2"}, {3, "Rubik"}, {4, "Montserrat"},
+                          {5, "Comfortaa"}, {6, "Jura"}, {7, "Fira Sans"}}));
     out.push_back(choice("startup", S("Заставка", "Startup screen"), {}, dot,
                          &Settings::startup,
                          {{0, S("Выключена", "Off")},
@@ -3681,7 +3676,7 @@ struct Launcher::Impl {
   }
 
   void apply_theme_folder(const std::string& folder) {
-    settings = with_theme(without_theme(settings), load_theme(folder, russian));
+    settings = with_theme(without_theme(settings), load_theme(folder, language_code(language())));
     settings_changed();
     show_notice(S("Тема включена", "Theme applied"));
   }
@@ -4567,11 +4562,27 @@ struct Launcher::Impl {
     const auto& month = kMonths[static_cast<std::size_t>(std::clamp(clock.tm_mon, 0, 11))];
     const auto& day = kDays[static_cast<std::size_t>(std::clamp(clock.tm_wday, 0, 6))];
     char date[96];
-    if (russian) {
-      std::snprintf(date, sizeof(date), "%s, %d %s", day.first, clock.tm_mday, month.first);
-    } else {
-      std::snprintf(date, sizeof(date), "%s, %s %d", day.second, month.second, clock.tm_mday);
+    // Every language puts the parts in its own order.
+    std::size_t end = 0;
+    const auto add = [&](std::string_view part) {
+      const std::size_t length = std::min(part.size(), sizeof(date) - 1 - end);
+      std::memcpy(date + end, part.data(), length);
+      end += length;
+    };
+    char number[8];
+    std::snprintf(number, sizeof(number), "%d", clock.tm_mday);
+    for (std::string_view order = L("{day}, {date} {month}", "{day}, {month} {date}"); !order.empty();) {
+      const std::size_t close = order[0] == '{' ? order.find('}') : std::string_view::npos;
+      if (close == std::string_view::npos) {
+        add(order.substr(0, 1));
+        order.remove_prefix(1);
+        continue;
+      }
+      const std::string_view part = order.substr(1, close - 1);
+      add(part == "day" ? L(day.first, day.second) : part == "month" ? L(month.first, month.second) : number);
+      order.remove_prefix(close + 1);
     }
+    date[end] = '\0';
     const LockPart under = lock_part(2);
     draw_text(kTitle, date, kLeft, 910.0f + under.shift, under.alpha);
     if (device.battery >= 0) {
@@ -6335,33 +6346,51 @@ struct Launcher::Impl {
     std::string line;
     float line_width = 0.0f;
     std::string word;
+    bool gap = false;  // a space stands before the word
     const auto flush_word = [&] {
       if (word.empty()) return;
       const float w = text_width(style, word);
-      if (!line.empty() && line_width + space + w > max_width) {
+      if (!line.empty() && line_width + (gap ? space : 0.0f) + w > max_width) {
         lines.push_back(std::move(line));
         line.clear();
         line_width = 0.0f;
       }
-      if (!line.empty()) {
+      if (!line.empty() && gap) {
         line += ' ';
         line_width += space;
       }
       line += word;
       line_width += w;
       word.clear();
+      gap = false;
     };
-    for (const char c : text) {
-      if (c == ' ' || c == '\n') {
+    // Japanese and Chinese have no spaces: a line may end after any character,
+    // but must not begin with a closing mark or end with an opening one.
+    const auto ideograph = [](std::string_view c) { return c >= "\u2E80" && c < "\uAC00"; };
+    const auto closing = [](std::string_view c) {
+      return std::string_view("、。，．・：；？！ー」』）】〉》ぁぃぅぇぉっゃゅょァィゥェォッャュョ").find(c) != std::string_view::npos ||
+             (c >= "\uFF00" && c < "\uFF60" && c != "（");
+    };
+    std::string_view last;
+    for (std::size_t at = 0; at < text.size();) {
+      std::size_t next = at + 1;
+      while (next < text.size() && (static_cast<unsigned char>(text[next]) & 0xC0u) == 0x80u) ++next;
+      const std::string_view c(text.data() + at, next - at);
+      at = next;
+      if (c == " " || c == "\n") {
         flush_word();
-        if (c == '\n') {
+        gap = c == " ";
+        if (c == "\n") {
           lines.push_back(std::move(line));
           line.clear();
           line_width = 0.0f;
         }
       } else {
+        const bool wide = ideograph(c) || ideograph(last) || (last.size() == 3 && closing(last));
+        if (wide && !(c.size() == 3 && closing(c)) && last != "「" && last != "（") flush_word();
         word += c;
       }
+      last = c;
     }
     flush_word();
     if (!line.empty()) lines.push_back(std::move(line));
@@ -7647,7 +7676,8 @@ struct Launcher::Impl {
   // ============================================================== render
   void render() {
     if (gfx == nullptr) return;
-    if (gfx->text_cache_full()) {
+    const bool font_changed = gfx->use_font(settings.system_font);
+    if (font_changed || gfx->text_cache_full()) {
       gfx->reset_text_cache();
       text_ids.clear();
       fitted.clear();

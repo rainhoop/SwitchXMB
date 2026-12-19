@@ -1,5 +1,13 @@
 name=Ocean
 name_ru=Океан
+name_es=Océano
+name_fr=Océan
+name_de=Ozean
+name_it=Oceano
+name_pt=Oceano
+name_pl=Ocean
+name_uk=Океан
+name_ja=オーシャン
 author=rainhoop
 top=#020a24
 bottom=#0b5fb0

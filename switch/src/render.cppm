@@ -346,6 +346,9 @@ class renderer {
   // ids forgets them and calls reset_text_cache() between frames.
   [[nodiscard]] bool text_cache_full() const noexcept;
   void reset_text_cache();
+  // Another font for every style, see TextRenderer. True when it changed: then
+  // the line ids are to be forgotten as above.
+  bool use_font(int choice);
 
   // Width of a prepared line at its shaped pixel size.
   [[nodiscard]] float text_width(int text_id) const;

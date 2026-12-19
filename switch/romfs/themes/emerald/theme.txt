@@ -1,5 +1,13 @@
 name=Emerald
 name_ru=Изумруд
+name_es=Esmeralda
+name_fr=Émeraude
+name_de=Smaragd
+name_it=Smeraldo
+name_pt=Esmeralda
+name_pl=Szmaragd
+name_uk=Смарагд
+name_ja=エメラルド
 author=rainhoop
 top=#00100f
 bottom=#00664f
