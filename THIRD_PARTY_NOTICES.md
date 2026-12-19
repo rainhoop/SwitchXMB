@@ -29,8 +29,12 @@ are derived from the sources below; each keeps its own license.
 
 ## Interfaces described by others
 
-- The layout of a Wi-Fi scan row (nifm command 47) in `platform_switch.cpp` was
+- The layout of a Wi-Fi scan row (nifm commands 35 and 47) in `platform_switch.cpp` was
   learned from the sources of the Eden emulator, GPL-3.0. No code was taken.
+- The shape of nifm command 35 comes from the SwIPC notes (https://github.com/reswitched/SwIPC)
+  and switchbrew.org.
+- The lines of "Save power while asleep" for `system_settings.ini` come from
+  https://github.com/Atmosphere-NX/Atmosphere/issues/2528.
 - The theme catalogue uses the public API of themezer.net. Themes belong to their
   authors; none is part of this repository.
 

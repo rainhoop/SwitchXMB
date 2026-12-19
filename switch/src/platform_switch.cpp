@@ -1444,36 +1444,51 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return out;
   }
 
-  // CreateScanRequest (2) and GetScanData (47, since firmware 19) of nifm's
-  // IGeneralService. switchbrew.org names the calls, the layout of a row is
-  // described in the sources of the Eden emulator, see THIRD_PARTY_NOTICES.md.
-  std::vector<SystemEntry> nearby() const {
-    std::vector<SystemEntry> out;
-    if (!nifm_) return out;
-    if (hosversionBefore(19, 0, 0)) {  // rows of another shape that nobody has described
-      log_line("[xmb] Wi-Fi scan: not on this firmware");
-      return out;
+  // One network as nifm lists it. The size is that of AccessPointData in the
+  // SwIPC notes, the fields are described in the sources of the Eden emulator,
+  // see THIRD_PARTY_NOTICES.md.
+  struct WifiRow {
+    u8 ssid_len;
+    char ssid[0x20];
+    u8 unknown[11];
+    u8 strength;
+    u8 unknown2[3];
+    u8 visible;
+    u8 security;  // 1 open, 2 password
+    u8 unknown3;
+    u8 available;
+  };
+  static_assert(sizeof(WifiRow) == 52);
+
+  // A session of its own for the search. nifm closes the session that sends a
+  // request of a shape it does not expect, and the one of libnx also tells the
+  // signal, the address and the state of the radio.
+  struct NifmSession {
+    Service root{}, general{};
+    Result result = 0;
+    NifmSession() {
+      result = smGetService(&root, "nifm:s");
+      if (R_SUCCEEDED(result)) result = serviceConvertToDomain(&root);
+      if (R_FAILED(result)) return;
+      const u64 reserved = 0;
+      serviceAssumeDomain(&root);
+      result = serviceDispatchIn(&root, 5, reserved, .in_send_pid = true, .out_num_objects = 1, .out_objects = &general);
     }
-    struct Row {
-      u8 ssid_len;
-      char ssid[0x20];
-      u8 unknown[11];
-      u8 strength;
-      u8 unknown2[3];
-      u8 visible;
-      u8 security;  // 1 open, 2 password
-      u8 unknown3;
-      u8 available;
-    };
-    static_assert(sizeof(Row) == 52);
-    Service* general = nifmGetServiceSession_GeneralService();
+    ~NifmSession() {
+      serviceClose(&general);
+      serviceClose(&root);
+    }
+    NifmSession(const NifmSession&) = delete;
+    NifmSession& operator=(const NifmSession&) = delete;
+  };
+
+  // CreateScanRequest (2): Submit, IsProcessing, GetResult.
+  static Result scan_air(NifmSession& nifm, Result& outcome) {
+    if (R_FAILED(nifm.result)) return nifm.result;
     Service scan{};
-    serviceAssumeDomain(general);
-    Result result = serviceDispatch(general, 2, .out_num_objects = 1, .out_objects = &scan);
-    if (R_FAILED(result)) {
-      log_line("[xmb] Wi-Fi scan: no request, 0x%08x", result);
-      return out;
-    }
+    serviceAssumeDomain(&nifm.general);
+    Result result = serviceDispatch(&nifm.general, 2, .out_num_objects = 1, .out_objects = &scan);
+    if (R_FAILED(result)) return result;
     serviceAssumeDomain(&scan);
     result = serviceDispatch(&scan, 0);
     u8 busy = 1;
@@ -1481,23 +1496,76 @@ class SwitchPlatform final : public Platform, public HomeShell {
       svcSleepThread(100'000'000);
       result = serviceDispatchOut(&scan, 1, busy);
     }
-    Result outcome = 0;
     if (R_SUCCEEDED(result)) outcome = serviceDispatch(&scan, 2);
     serviceClose(&scan);
-    std::vector<Row> rows(64);
-    s32 count = 0;
-    if (R_SUCCEEDED(result)) {
-      serviceAssumeDomain(general);
-      result = serviceDispatchOut(general, 47, count,
-                                  .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
-                                  .buffers = {{rows.data(), rows.size() * sizeof(Row)}});
+    return result;
+  }
+
+  // GetScanData. Command 35 (firmware 4) is documented: a mapped buffer, a
+  // count back. Of 47 (firmware 19) only the name is known, so it is asked
+  // after 35 and in the shapes left once the plain one was refused on 22.5.
+  enum class ScanList { documented, with_input, by_pointer };
+  static Result read_scan(NifmSession& nifm, ScanList way, std::vector<WifiRow>& rows, s32& count) {
+    count = 0;
+    if (R_FAILED(nifm.result)) return nifm.result;
+    Service* general = &nifm.general;
+    serviceAssumeDomain(general);
+    if (way == ScanList::documented) {
+      return serviceDispatchOut(general, 35, count,
+                                .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
+                                .buffers = {{rows.data(), rows.size() * sizeof(WifiRow)}});
     }
-    log_line("[xmb] Wi-Fi scan: %d networks, scan 0x%08x, list 0x%08x", count, outcome, result);
+    if (way == ScanList::with_input) {
+      const u64 zero = 0;
+      return serviceDispatchInOut(general, 47, zero, count,
+                                  .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_Out},
+                                  .buffers = {{rows.data(), rows.size() * sizeof(WifiRow)}});
+    }
+    const std::size_t fit = std::min<std::size_t>(rows.size(), general->pointer_buffer_size / sizeof(WifiRow));
+    if (fit == 0) return MAKERESULT(Module_Libnx, LibnxError_BadInput);
+    return serviceDispatchOut(general, 47, count,
+                              .buffer_attrs = {SfBufferAttr_HipcPointer | SfBufferAttr_Out},
+                              .buffers = {{rows.data(), fit * sizeof(WifiRow)}});
+  }
+
+  std::vector<SystemEntry> nearby() const {
+    std::vector<SystemEntry> out;
+    if (hosversionBefore(4, 0, 0)) {
+      log_line("[xmb] Wi-Fi scan: not on this firmware");
+      return out;
+    }
+    std::vector<WifiRow> rows(64);
+    s32 count = 0;
+    Result result = 0;
+    {
+      NifmSession nifm;
+      Result outcome = 0;
+      result = scan_air(nifm, outcome);
+      log_line("[xmb] Wi-Fi scan: 0x%08x, outcome 0x%08x", result, outcome);
+      if (R_FAILED(result)) return out;
+      result = read_scan(nifm, ScanList::documented, rows, count);
+      log_line("[xmb] Wi-Fi list, command 35: %d networks, 0x%08x", count, result);
+    }
+    if (hosversionAtLeast(19, 0, 0)) {
+      for (const ScanList way : {ScanList::with_input, ScanList::by_pointer}) {
+        if (R_SUCCEEDED(result) && count > 0) break;
+        std::fill(rows.begin(), rows.end(), WifiRow{});
+        NifmSession nifm;
+        result = read_scan(nifm, way, rows, count);
+        log_line("[xmb] Wi-Fi list, command 47 %s: %d networks, 0x%08x",
+                 way == ScanList::with_input ? "with input" : "by pointer", count, result);
+      }
+    }
     if (R_FAILED(result)) return out;
+    for (s32 i = 0; i < std::min<s32>(count, 3); ++i) {  // the layout in numbers, without the names
+      const WifiRow& row = rows[static_cast<std::size_t>(i)];
+      log_line("[xmb] Wi-Fi row %d: name of %u, signal %u, visible %u, security %u, available %u", i, row.ssid_len,
+               row.strength, row.visible, row.security, row.available);
+    }
     const std::string now = network_name();
     const std::vector<SystemEntry> saved = networks();
     for (s32 i = 0; i < std::min<s32>(count, static_cast<s32>(rows.size())); ++i) {
-      const Row& row = rows[static_cast<std::size_t>(i)];
+      const WifiRow& row = rows[static_cast<std::size_t>(i)];
       const std::string name = one_line(std::string(row.ssid, std::min<std::size_t>(row.ssid_len, sizeof(row.ssid))));
       if (name.empty() || name.find('\0') != std::string::npos) continue;
       const int signal = std::min<int>(row.strength, 3);
