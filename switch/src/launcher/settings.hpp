@@ -61,6 +61,9 @@ struct Settings {
   std::string active_user;
   std::string theme;       // folder of the chosen theme, "" = standard look
   std::string icons;       // "" = of the theme, "standard", or a theme folder
+  int update_auto = 1;        // looks for a new version once a day
+  int update_day = 0;         // when it last did, in days since 1970
+  std::string update_known;   // the newer version it found
   std::string update_later;   // updates that were put off
   std::string wallpaper;   // picture file, "" = background.png in the data folder
 };

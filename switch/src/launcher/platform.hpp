@@ -171,6 +171,27 @@ struct ArtDownload {
   int percent = 0;
 };
 
+// SwitchXMB on GitHub, see updates.hpp.
+struct UpdateStatus {
+  enum class State {
+    idle,
+    asking,
+    newest,   // there is nothing newer
+    found,
+    failed,   // no answer
+    loading,
+    ready,    // the file is on the card
+    broken,   // the download failed
+  };
+  State state = State::idle;
+  std::string version;
+  std::string notes;
+  std::string url;
+  std::string digest;  // "sha256:…"
+  std::uint64_t size = 0;
+  int percent = 0;
+};
+
 enum class SystemAction {
   shutdown,
   reboot,
@@ -246,6 +267,11 @@ class Platform {
   // The .nro at `path` takes the place of this one once the launcher has left.
   // Returns why not: an incomplete copy, for one. Then SwitchXMB opens again.
   virtual std::string apply_update(const std::string& path) = 0;
+  // The releases of SwitchXMB on the internet. Both return at once.
+  virtual void update_check() = 0;
+  virtual void update_fetch(const std::string& path) = 0;
+  virtual void update_stop() = 0;
+  virtual UpdateStatus update_status() = 0;
   // Is this the first start after that? Asked once.
   virtual bool just_updated() = 0;
 

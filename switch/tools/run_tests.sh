@@ -55,6 +55,8 @@ cp "$SANDBOX/sdmc:/switch/SwitchXMB/Flip.p3t" "$BUILD/moving.p3t"
 rm -rf "$BUILD/home-card"
 "$BUILD/home_tests" "$BUILD/home-card" >"$BUILD/logs/home.log" 2>&1
 count "$BUILD/logs/home.log" $? "home_tests"
+"$BUILD/updates_tests" >"$BUILD/logs/updates.log" 2>&1
+count "$BUILD/logs/updates.log" $? "updates_tests"
 rm -rf "$BUILD/content-fixture"
 "$BUILD/maxmb_content_tests" "$BUILD/content-fixture" >"$BUILD/logs/content.log" 2>&1
 count "$BUILD/logs/content.log" $? "maxmb_content_tests"
@@ -108,6 +110,8 @@ XMB_WITH_MEDIA=1 run home-music-720 home_music 1280 720 --home music
 run home-app-720 home_app 1280 720 --home 1
 run home-old-720 home_old 1280 720 --home old
 run updated-720 updated 1280 720 --home updated
+run github-720 github 1280 720
+run home-locked-720 home_locked 1280 720 --home locked
 run update-720 update 1280 720 --update 99.0.1
 run empty-720 empty 1280 720 --titles 0 --applet 1
 

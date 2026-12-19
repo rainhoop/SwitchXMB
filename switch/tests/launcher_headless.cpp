@@ -110,6 +110,36 @@ class FakeConsole final : public xmb::Platform {
     calls += "update " + path + ";";
     return error;
   }
+  // GitHub: "found", "none", "failed".
+  std::string release = "none";
+  xmb::UpdateStatus online;
+  void update_check() override {
+    calls += "ask github;";
+    using State = xmb::UpdateStatus::State;
+    online = {};
+    online.state = release == "found" ? State::found : release == "failed" ? State::failed : State::newest;
+    if (release != "found") return;
+    online.version = "99.1.0";
+    online.notes =
+        "Исправлено\nФон темы появляется всегда, даже если памяти осталось мало\nМузыка после экрана блокировки продолжается "
+        "с того же места\nРаспаковка тяжёлых тем больше не закрывает меню\nДобавлено\nОбновление с GitHub прямо из "
+        "настроек, с проверкой файла\nДлинная строка для проверки переноса: она намеренно занимает больше одной строки окна…";
+    online.size = 38ULL << 20;
+  }
+  void update_fetch(const std::string& path) override {
+    calls += "fetch " + path + ";";
+    online.state = xmb::UpdateStatus::State::loading;
+    online.percent = 0;
+  }
+  void update_stop() override {
+    if (online.state == xmb::UpdateStatus::State::loading) online.state = xmb::UpdateStatus::State::found;
+  }
+  xmb::UpdateStatus update_status() override {
+    if (online.state == xmb::UpdateStatus::State::loading && (online.percent += 10) >= 100) {
+      online.state = xmb::UpdateStatus::State::ready;
+    }
+    return online;
+  }
   bool just_updated() override { return updated; }
 
   std::string launch_title(std::uint64_t id, const std::string& user) override {
@@ -479,7 +509,11 @@ int main(int argc, char** argv) {
       console.application = false;
       console.menu.active = true;
       console.installed = xmb::home::InstallState::installed;
-      if (value != "1" && value != "music" && value != "old" && value != "updated") console.menu.running = std::stoull(value, nullptr, 16);
+      if (value == "locked") {  // it woke up in a game with music
+        console.menu.running = kFirstTitle;
+        console.menu.locked = true;
+        console.menu.music = xmb::home::Music::playing;
+      } else if (value != "1" && value != "music" && value != "old" && value != "updated") console.menu.running = std::stoull(value, nullptr, 16);
       if (value == "updated") console.updated = console.menu.old_service = true;
       if (value == "music") console.menu.music = xmb::home::Music::playing;
       if (value == "old") console.menu.old_service = true;
@@ -612,6 +646,8 @@ int main(int argc, char** argv) {
         check(std::ifstream(rest).good(), where + "file " + rest);
       } else if (command == "foreign") {
         console.installed = xmb::home::InstallState::foreign;
+      } else if (command == "github") {  // what it answers: found, none, failed
+        console.release = rest;
       } else if (command == "fail") {
         console.error = rest == "-" ? "" : rest;
       } else if (command == "type") {

@@ -2,6 +2,7 @@
 
 #include "launcher/library.hpp"
 #include "launcher/theme.hpp"
+#include "image_file.hpp"
 #include "log.hpp"
 #include "paths.hpp"
 
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
+#include <new>
 #include <optional>
 #include <string_view>
 #include <sys/stat.h>
@@ -199,68 +201,8 @@ bool write_file(const std::string& path, const Bytes& bytes) {
   return std::fclose(file) == 0 && ok;
 }
 
-void put32(Bytes& out, std::uint32_t v) {
-  for (const int shift : {24, 16, 8, 0}) out.push_back(static_cast<std::uint8_t>(v >> shift));
-}
-
-// PNG with stored (uncompressed) data: quick to write, small enough for icons.
-Bytes make_png(const Picture& picture) {
-  static const std::array<std::uint32_t, 256> kTable = [] {
-    std::array<std::uint32_t, 256> table{};
-    for (std::uint32_t i = 0; i < 256; ++i) {
-      std::uint32_t c = i;
-      for (int bit = 0; bit < 8; ++bit) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-      table[i] = c;
-    }
-    return table;
-  }();
-  Bytes out{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
-  const auto chunk = [&](const char* type, const Bytes& body) {
-    put32(out, static_cast<std::uint32_t>(body.size()));
-    const std::size_t from = out.size();
-    out.insert(out.end(), type, type + 4);
-    out.insert(out.end(), body.begin(), body.end());
-    std::uint32_t crc = kNone;
-    for (std::size_t i = from; i < out.size(); ++i) crc = kTable[(crc ^ out[i]) & 255] ^ (crc >> 8);
-    put32(out, ~crc);
-  };
-  Bytes head;
-  put32(head, static_cast<std::uint32_t>(picture.width));
-  put32(head, static_cast<std::uint32_t>(picture.height));
-  for (const int v : {8, 6, 0, 0, 0}) head.push_back(static_cast<std::uint8_t>(v));
-  chunk("IHDR", head);
-
-  Bytes rows;
-  const std::size_t row = picture.width * 4;
-  rows.reserve((row + 1) * picture.height);
-  for (std::size_t y = 0; y < picture.height; ++y) {
-    rows.push_back(0);
-    const auto from = picture.rgba.begin() + static_cast<std::ptrdiff_t>(y * row);
-    rows.insert(rows.end(), from, from + static_cast<std::ptrdiff_t>(row));
-  }
-  Bytes body{0x78, 0x01};
-  for (std::size_t at = 0; at < rows.size();) {
-    const std::size_t length = std::min<std::size_t>(rows.size() - at, 65535);
-    body.push_back(at + length == rows.size() ? 1 : 0);
-    const auto word = static_cast<std::uint32_t>(length);
-    for (const std::uint32_t v : {word, ~word}) {
-      body.push_back(static_cast<std::uint8_t>(v));
-      body.push_back(static_cast<std::uint8_t>(v >> 8));
-    }
-    const auto from = rows.begin() + static_cast<std::ptrdiff_t>(at);
-    body.insert(body.end(), from, from + static_cast<std::ptrdiff_t>(length));
-    at += length;
-  }
-  std::uint32_t a = 1;
-  std::uint32_t b = 0;
-  for (const std::uint8_t v : rows) {
-    a = (a + v) % 65521;
-    b = (b + a) % 65521;
-  }
-  put32(body, b << 16 | a);
-  chunk("IDAT", body);
-  chunk("IEND", {});
-  return out;
+bool write_picture(const std::string& path, const Picture& picture) {
+  return write_png(path, static_cast<int>(picture.width), static_cast<int>(picture.height), picture.rgba.data());
 }
 
 // ---- the scene of a dynamic theme
@@ -457,13 +399,14 @@ Picture to_screen(Picture in) {
 
 // Writes background.anim and the first picture as background.png. Returns ""
 // or why the scene cannot be shown.
-std::string import_scene(const Bytes& packed, const std::string& folder) {
+std::string import_scene(Bytes packed, const std::string& folder) {
   Bytes raw;
   if (packed.size() > 16 && std::memcmp(packed.data(), "_RAF", 4) == 0) {
     raw = unpack({packed.data() + 8, packed.size() - 8}, kMaxScene);
   } else {
-    raw = packed;
+    raw = std::move(packed);
   }
+  packed = {};  // these are tens of megabytes
   Archive scene;
   if (!scene.open({raw.data(), raw.size()}, "RAFO")) return "scene not readable";
   const std::vector<Archive::Element> elements = scene.elements();
@@ -530,8 +473,8 @@ std::string import_scene(const Bytes& packed, const std::string& folder) {
     Bytes data(MovingPicture{.width = still.width, .height = still.height, .format = still.format}.frame_size());
     copy_frame(still, data.data());
     std::remove((folder + kMovingFile).c_str());  // of an earlier import
-    if (!write_file(folder + "/background.png",
-                    make_png(to_screen(decode(still.width, still.height, still.format, data.data()))))) {
+    if (!write_picture(folder + "/background.png",
+                       to_screen(decode(still.width, still.height, still.format, data.data())))) {
       return "cannot write";
     }
     log_line("[theme] 3D scene of %d parts: its backdrop %dx%d stands still", static_cast<int>(actors.size()),
@@ -559,8 +502,7 @@ std::string import_scene(const Bytes& packed, const std::string& folder) {
 
   Bytes one(size);
   copy_frame(frames[0], one.data());
-  if (!write_file(folder + "/background.png",
-                  make_png(decode(moving.width, moving.height, moving.format, one.data())))) {
+  if (!write_picture(folder + "/background.png", decode(moving.width, moving.height, moving.format, one.data()))) {
     return "cannot write";
   }
   if (moving.frames < 2) return {};
@@ -767,7 +709,7 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
       if (const auto preview = read_gim(archive.file(element, "preview"))) {
         top = average(*preview, 0.0f, 0.4f);
         bottom = average(*preview, 0.6f, 1.0f);
-        if (!write_file(folder + "/preview.png", make_png(*preview))) return "cannot write";
+        if (!write_picture(folder + "/preview.png", *preview)) return "cannot write";
       }
     } else if (element.name == "localizedinfo") {
       if (archive.text(element, "locale") == "ru") name_ru = archive.text(element, "name");
@@ -795,7 +737,7 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
         const std::string target = folder + "/icons/" + to + ".png";
         mkdir((folder + "/icons").c_str(), 0777);
         mkdir(target.substr(0, target.rfind('/')).c_str(), 0777);
-        if (!write_file(target, make_png(*picture))) return "cannot write";
+        if (!write_picture(target, *picture)) return "cannot write";
         ++icons;
       }
     } else if (element.name == "se") {
@@ -893,7 +835,12 @@ bool new_p3t_files() { return !unpacked_files().empty(); }
 P3tImport import_new_p3t() {
   P3tImport out;
   for (const Found& found : unpacked_files()) {
-    const std::string problem = import_p3t(found.file, found.folder);
+    std::string problem;
+    try {
+      problem = import_p3t(found.file, found.folder);
+    } catch (const std::bad_alloc&) {  // tried again at the next start
+      problem = "not enough memory";
+    }
     if (problem.empty()) {
       if (found.again) {
         out.renewed.push_back(found.folder);

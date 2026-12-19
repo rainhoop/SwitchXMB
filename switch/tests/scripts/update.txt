@@ -16,6 +16,9 @@ settle
 expect settings:update
 shot update_row
 press a
+settle
+expect update-card
+press a
 wait 1
 expect dialog
 # A copy that was cut short

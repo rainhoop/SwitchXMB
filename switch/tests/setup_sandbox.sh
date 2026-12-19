@@ -64,6 +64,8 @@ if [ "${XMB_WITH_MEDIA:-0}" = 1 ]; then
     "album=Neon Drive" "date=2019" "genre=Synthwave" "track=1"
   song "$music/Neon Drive/b.flac" 520 "$DIR/neon.png" "title=Midnight Signal (Extended Mix for a Very Long Road)" \
     "artist=Vector Sun" "album=Neon Drive" "date=2019" "genre=Synthwave" "track=2"
+  # A rising tone: the bit rate rises too, which misleads the seeking of FFmpeg.
+  ffmpeg -v error -y -f lavfi -i "aevalsrc=0.5*sin(2*PI*(200*t+50*t*t)):s=44100:d=60" -q:a 5 "$DIR/sdmc:/rising.mp3"
   song "$music/rooms.m4a" 600 "$DIR/rooms.jpg" "title=Quiet Rooms" "artist=Anna Lind" "album=Quiet Rooms" \
     "date=2023" "genre=Ambient"
   song "$music/Записи/Вторая песня.ogg" 440 ""

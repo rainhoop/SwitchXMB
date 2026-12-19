@@ -133,6 +133,35 @@ void test_player(const char* file, const char* what) {
   check(ok, what);
 }
 
+// The tone rises by 100 Hz every second and tells where the song really is.
+void test_place(const char* file) {
+  xmb::AudioPlayer player;
+  player.play(file, {});
+  player.seek(40.0);
+  std::vector<std::int16_t> out(2048);
+  int crossings = 0;
+  std::int16_t last = 0;
+  double from = -1.0;
+  for (int i = 0; i < 5000 && player.position() < 41.0 && !player.failed(); ++i) {
+    std::fill(out.begin(), out.end(), std::int16_t{0});
+    const double before = player.position();
+    player.mix(out.data(), 1024);
+    if (player.position() == before) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      continue;
+    }
+    if (from < 0.0) from = before;
+    for (std::size_t k = 0; k < out.size(); k += 2) {
+      if ((out[k] >= 0) != (last >= 0)) ++crossings;
+      last = out[k];
+    }
+  }
+  const double tone = crossings / 2.0 / (player.position() - from);
+  const double place = (tone - 200.0) / 100.0;  // of the middle of what was heard
+  std::printf("INFO  asked for 40.5 s, heard %.2f s\n", place);
+  check(std::abs(place - 40.5) < 0.3, "an MP3 of variable bit rate goes on where it was");
+}
+
 }  // namespace
 
 // The player of the HOME menu service.
@@ -170,6 +199,7 @@ void test_jukebox() {
 int main() {
   test_text();
   test_player("sdmc:/music/Северный ветер/01.mp3", "MP3 plays, seeks, pauses and ends");
+  test_place("sdmc:/rising.mp3");
   test_player("sdmc:/music/Neon Drive/a.flac", "FLAC plays, seeks, pauses and ends");
   test_player("sdmc:/music/rooms.m4a", "M4A plays, seeks, pauses and ends");
   test_player("sdmc:/music/Записи/Вторая песня.ogg", "OGG plays, seeks, pauses and ends");

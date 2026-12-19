@@ -58,6 +58,8 @@ class Launcher {
   [[nodiscard]] std::string describe() const;  // "game/0100...: Title"
   [[nodiscard]] int background_percent() const;
   [[nodiscard]] std::size_t picture_bytes() const;
+  // Lets go of the pictures that are not on the screen.
+  void low_memory();
 
  private:
   struct Impl;

@@ -15,6 +15,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <new>
 #include <set>
 #include <string>
 #include <string_view>
@@ -180,11 +181,15 @@ struct ArtService::Impl {
     Impl* self;
     std::string* out;
     std::size_t limit;
+    std::FILE* file = nullptr;  // instead of `out`
+    std::size_t size = 0;
   };
   static std::size_t receive(char* data, std::size_t size, std::size_t count, void* opaque) {
     auto& sink = *static_cast<Sink*>(opaque);
     const std::size_t bytes = size * count;
-    if (sink.out->size() + bytes > sink.limit) return 0;
+    sink.size += bytes;
+    if (sink.size > sink.limit) return 0;
+    if (sink.file != nullptr) return std::fwrite(data, 1, bytes, sink.file);
     sink.out->append(data, bytes);
     return bytes;
   }
@@ -198,11 +203,11 @@ struct ArtService::Impl {
   }
 
   bool get(const std::string& url, std::string& out, std::size_t limit, const std::string& bearer = {},
-           const std::string& json = {}) {
+           const std::string& json = {}, std::FILE* file = nullptr) {
     out.clear();
     CURL* handle = curl_easy_init();
     if (handle == nullptr) return false;
-    Sink sink{this, &out, limit};
+    Sink sink{this, &out, limit, file, 0};
     curl_slist* headers = nullptr;
     if (!bearer.empty()) headers = curl_slist_append(headers, ("Authorization: Bearer " + bearer).c_str());
     if (!json.empty()) {
@@ -473,16 +478,26 @@ struct ArtService::Impl {
   }
 
   bool save_theme_file(const std::string& url, const std::string& path) {
-    std::string bytes;
+    // Straight to the card: a theme may be larger than the memory that is left.
+    const std::string temp = path + ".part";
+    std::FILE* file = std::fopen(temp.c_str(), "wb+");
+    if (file == nullptr) return false;
+    std::string none;
     whole = true;
-    const bool got = get(url, bytes, kMaxTheme);
+    bool good = get(url, none, kMaxTheme, {}, {}, file) && !halt;
     whole = false;
-    if (!got || halt) return false;
-    if (!bytes.starts_with("P3TF")) {
-      log_line("[art] themezer: not a theme, %d bytes", static_cast<int>(bytes.size()));
-      return false;
+    char head[4]{};
+    if (good && (std::fseek(file, 0, SEEK_SET) != 0 || std::fread(head, 1, 4, file) != 4 || std::memcmp(head, "P3TF", 4) != 0)) {
+      log_line("[art] themezer: not a theme");
+      good = false;
     }
-    return write_whole(path, bytes);
+    good = std::fclose(file) == 0 && good;
+    if (good) {
+      std::remove(path.c_str());
+      good = std::rename(temp.c_str(), path.c_str()) == 0;
+    }
+    if (!good) std::remove(temp.c_str());
+    return good;
   }
 
   void do_fetch(const Job& job) {
@@ -658,15 +673,22 @@ struct ArtService::Impl {
       }
       is_search = job.work == Work::search;
       working = job.turn;
-      if (job.work == Work::search) {
-        do_search(job);
-        const std::lock_guard lock(mutex);
-        if (job.turn == turn) searching = false;
-      } else if (job.work == Work::request) {
-        do_request(job);
-      } else {
-        do_fetch(job);
+      try {
+        if (job.work == Work::search) {
+          do_search(job);
+        } else if (job.work == Work::request) {
+          do_request(job);
+        } else {
+          do_fetch(job);
+        }
+      } catch (const std::bad_alloc&) {
+        log_line("[art] no memory for a download");
+        whole = false;
+        if (job.work != Work::request) state = 3;
       }
+      if (job.work != Work::search) continue;
+      const std::lock_guard lock(mutex);
+      if (job.turn == turn) searching = false;
     }
   }
 

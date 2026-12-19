@@ -65,6 +65,8 @@ constexpr Field kFields[] = {
     {"auto_art", &Settings::auto_art, 0, 2},
     {"photo_tab", &Settings::show_photo, 0, 1},
     {"music_tab", &Settings::show_music, 0, 1},
+    {"update_auto", &Settings::update_auto, 0, 1},
+    {"update_day", &Settings::update_day, 0, 1000000},
 };
 
 struct TextField {
@@ -80,6 +82,7 @@ constexpr TextField kTextFields[] = {
     {"icons", &Settings::icons},
     {"wallpaper", &Settings::wallpaper},
     {"update_later", &Settings::update_later},
+    {"update_known", &Settings::update_known},
 };
 
 bool exists(const char* path) {

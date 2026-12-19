@@ -21,6 +21,8 @@ find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 pkg_check_modules(SDL2IMAGE REQUIRED IMPORTED_TARGET SDL2_image)
+pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
+pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(GLES2 REQUIRED IMPORTED_TARGET glesv2)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
@@ -36,7 +38,7 @@ target_sources(launcher_headless PRIVATE
 target_compile_definitions(launcher_headless PRIVATE XMB_HEADLESS=1)
 xmb_target_options(launcher_headless)
 target_link_libraries(launcher_headless PRIVATE
-  PkgConfig::SDL2 PkgConfig::SDL2IMAGE PkgConfig::GLES2
+  PkgConfig::SDL2 PkgConfig::SDL2IMAGE PkgConfig::PNG PkgConfig::JPEG PkgConfig::GLES2
   PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG Threads::Threads)
 
 # Asks the real sites; run by hand, not part of run_tests.sh.
@@ -49,9 +51,12 @@ target_link_libraries(artwork_probe PRIVATE PkgConfig::CURL PkgConfig::JANSSON T
 add_executable(launcher_tests launcher_tests.cpp
   "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp"
   "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/launcher/p3t.cpp" "${XMB_SRC}/log.cpp"
+  "${XMB_SRC}/image_file.cpp" "${XMB_SRC}/image_texture.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff/puff.c")
-target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Wpedantic
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-mismatched-new-delete>)  # it counts memory with its own operator new
 target_compile_definitions(launcher_tests PRIVATE XMB_HEADLESS=1)
+target_link_libraries(launcher_tests PRIVATE PkgConfig::PNG PkgConfig::JPEG PkgConfig::SDL2 PkgConfig::SDL2IMAGE)
 target_include_directories(launcher_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home"
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff")
 
@@ -59,6 +64,12 @@ add_executable(home_tests home_tests.cpp "${XMB_ROOT}/home/supervisor.cpp" "${XM
 target_compile_definitions(home_tests PRIVATE XMB_VERSION="${XMB_VERSION}")
 target_compile_options(home_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(home_tests PRIVATE "${XMB_ROOT}/home")
+
+add_executable(updates_tests updates_tests.cpp "${XMB_SRC}/updates.cpp" "${XMB_SRC}/log.cpp" "${XMB_ROOT}/home/install.cpp")
+target_compile_options(updates_tests PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(updates_tests PRIVATE XMB_HEADLESS=1 XMB_VERSION="${XMB_VERSION}" XMB_REPOSITORY="${XMB_REPOSITORY}")
+target_include_directories(updates_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")
+target_link_libraries(updates_tests PRIVATE PkgConfig::CURL PkgConfig::JANSSON PkgConfig::FFMPEG Threads::Threads)
 
 add_executable(maxmb_content_tests maxmb_content_tests.cpp "${XMB_SRC}/maxmb/content.cpp")
 target_compile_options(maxmb_content_tests PRIVATE -Wall -Wextra -Wpedantic)

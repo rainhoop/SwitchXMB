@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -48,9 +49,27 @@ char g_times[400] = "opening, ms:";
 
 void stage(const char* what) {
   const auto ms = static_cast<unsigned long long>(armTicksToNs(armGetSystemTick() - g_started) / 1'000'000);
-  log_line("[start] %4llu ms: %s", ms, what);
+  log_line("[start] %4llu ms: %s, %zu MB free", ms, what, heap_free() >> 20);
   const std::size_t used = std::strlen(g_times);
   std::snprintf(g_times + used, sizeof(g_times) - used, " %s %llu,", what, ms);
+}
+
+// A few megabytes nobody uses. When an allocation fails anywhere they are given
+// up, it is tried once more, and the frame loop makes room for new ones.
+constexpr std::size_t kReserve = 4u << 20;
+std::atomic<void*> g_reserve{nullptr};
+
+void out_of_memory() {
+  void* const reserve = g_reserve.exchange(nullptr);
+  if (reserve == nullptr) throw std::bad_alloc();
+  std::free(reserve);
+}
+
+// True when the reserve has been used since the last call.
+bool keep_reserve() {
+  if (g_reserve.load() != nullptr) return false;
+  g_reserve = std::malloc(kReserve);
+  return true;
 }
 
 Size output_size() {
@@ -254,6 +273,10 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     ++frames;
     if (elapsed > 0.019) ++late;
     if (second < 1.0) continue;
+    if (keep_reserve()) {
+      log_line("[xmb] the reserve of memory was used, %zu MB free", heap_free() >> 20);
+      launcher.low_memory();
+    }
     g_free_heap = heap_free();
     const double average = second * 1000.0 / frames;
     launcher.report_frame_time(average, static_cast<double>(late) / frames);
@@ -464,6 +487,8 @@ int main(int argc, char** argv) {
     __nx_applet_exit_mode = 1;
     return 0;
   }
+  (void)keep_reserve();
+  std::set_new_handler(out_of_memory);
   const int result = start(argc > 0 ? argv[0] : nullptr, home);
   log_line("[xmb] closed with %d", result);
   close_log();

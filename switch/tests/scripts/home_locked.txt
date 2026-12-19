@@ -1,0 +1,8 @@
+# The console woke up in a game: its music goes on under the lock screen.
+settle
+wait 10
+shot locked_music
+press a
+wait 1
+called resume;
+refute song=

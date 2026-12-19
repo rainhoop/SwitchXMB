@@ -26,14 +26,15 @@ class TextureStore {
  public:
   // After a path: the same picture once more, in its full size.
   static constexpr std::string_view kFull = "|full";
-  // The same picture to fill the screen, no larger than that needs. Lists use
-  // a small copy under the plain path, which must not end up as a background.
+  // The same picture in exactly the size of the screen. Lists use a small copy
+  // under the plain path, which must not end up as a background.
   static constexpr std::string_view kScreen = "|screen";
 
   struct Entry {
     xmb::render::texture texture;
     bool loading = false;
     bool failed = false;
+    bool whole = false;      // a picture of the whole screen
     std::uint64_t used = 0;
     float fade = 0.0f;
     int max_size = 0;
@@ -45,6 +46,7 @@ class TextureStore {
     renderer_ = &renderer;
     platform_ = &platform;
     stop_ = false;
+    set_aside();
     worker_ = std::thread([this, &platform] {
       platform.prepare_worker();
       work();
@@ -61,7 +63,9 @@ class TextureStore {
     if (worker_.joinable()) worker_.join();
     if (renderer_ != nullptr) {
       for (auto& [path, entry] : entries_) renderer_->destroy_texture(entry.texture);
+      for (xmb::render::texture& one : spare_) renderer_->destroy_texture(one);
     }
+    spare_.clear();
     entries_.clear();
     done_.clear();
     bytes_ = waiting_ = 0;
@@ -86,6 +90,7 @@ class TextureStore {
     entry.used = frame_;
     entry.loading = true;
     entry.max_size = max_size;
+    entry.whole = path.ends_with(kScreen);
     order(path, max_size);
     return nullptr;
   }
@@ -100,10 +105,29 @@ class TextureStore {
     hold_ = false;
   }
 
+  // Sets the memory for backgrounds aside: later on it is in pieces that are too
+  // small for a picture of the whole screen.
   void screen(int width, int height) {
-    const std::lock_guard lock(mutex_);
-    screen_ = {width, height};
+    {
+      const std::lock_guard lock(mutex_);
+      if (screen_.width == width && screen_.height == height) return;
+      screen_ = {width, height};
+      if (canvas_here_) canvas_.reserve(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+    }
+    for (auto it = entries_.begin(); it != entries_.end();) {  // of the old size
+      if (!it->first.ends_with(kScreen) || it->second.loading) {
+        ++it;
+        continue;
+      }
+      bytes_ -= size_of(it->second);
+      renderer_->destroy_texture(it->second.texture);
+      it = entries_.erase(it);
+    }
+    if (renderer_ != nullptr) set_aside();
   }
+
+  // There was no memory for something: everything that is not on the screen goes.
+  void let_go() { squeeze(false); }
 
   [[nodiscard]] bool failed(const std::string& path) const {
     const auto found = entries_.find(path);
@@ -124,8 +148,7 @@ class TextureStore {
   void drop(const std::string& path) {
     const auto found = entries_.find(path);
     if (found == entries_.end() || found->second.loading) return;
-    bytes_ -= size_of(found->second);
-    renderer_->destroy_texture(found->second.texture);
+    release(found->second);
     entries_.erase(found);
   }
 
@@ -152,12 +175,18 @@ class TextureStore {
     bool all = false, some = false;
     for (Done& item : ready) {
       const auto found = entries_.find(item.path);
-      if (found == entries_.end()) continue;
+      if (found == entries_.end()) {
+        take_canvas_back(item);
+        continue;
+      }
       Entry& entry = found->second;
       entry.loading = false;
       const bool read = !item.pixels.rgba.empty() && !platform_->refuses_picture(item.path);
-      entry.failed = !read || !renderer_->create_texture(item.pixels.width, item.pixels.height,
-                                                         item.pixels.rgba.data(), entry.texture);
+      const bool filled =
+          read && (item.canvas ? fill(item.pixels, item.path == first_, entry.texture)
+                               : renderer_->create_texture(item.pixels.width, item.pixels.height,
+                                                           item.pixels.rgba.data(), entry.texture));
+      entry.failed = !filled;
       bytes_ += size_of(entry);
       if (!entry.failed) {
         entry.refused = 0;
@@ -171,6 +200,7 @@ class TextureStore {
                    platform_->free_memory() >> 20);
         }
       }
+      take_canvas_back(item);
     }
     if (some) squeeze(all);
     {
@@ -194,12 +224,69 @@ class TextureStore {
 
  private:
   // The menu has about 190 MB for everything. One picture as large as the screen
-  // takes 5 MB, at 1080p 11 MB.
+  // takes 4 MB, at 1080p 8 MB.
   static constexpr std::size_t kMaxBytes = 72u << 20;
   static constexpr std::size_t kKeepFree = 48u << 20;
   static constexpr std::size_t kMaxWaiting = 24u << 20;  // decoded, not uploaded yet
   static constexpr std::size_t kMaxEntries = 600;
   static constexpr int kPatience = 5;  // attempts the others wait for
+  // Pictures of the whole screen kept ready: of the menu and of two games. On a
+  // television they are twice as large.
+  [[nodiscard]] std::size_t spares() const { return screen_.width > 1280 ? 2 : 3; }
+
+  void set_aside() {
+    for (xmb::render::texture& one : spare_) renderer_->destroy_texture(one);
+    spare_.clear();
+    while (spare_.size() < spares()) {
+      xmb::render::texture one;
+      if (!renderer_->create_picture(screen_.width, screen_.height, one)) return;
+      spare_.push_back(std::move(one));
+    }
+  }
+
+  // The texture of a background goes back to the others of its size.
+  void release(Entry& entry) {
+    bytes_ -= size_of(entry);
+    if (entry.whole && entry.texture.valid() && spare_.size() < spares() && fits(entry.texture)) {
+      spare_.push_back(std::move(entry.texture));
+      entry.texture = {};
+    } else {
+      renderer_->destroy_texture(entry.texture);
+    }
+  }
+  [[nodiscard]] bool fits(const xmb::render::texture& one) const {  // screen_ is only written by this thread
+    return one.width() == screen_.width && one.height() == screen_.height;
+  }
+
+  // A background. When there is no texture left, that of the menu takes the one
+  // that was not shown for the longest time.
+  bool fill(const ImagePixels& pixels, bool menu, xmb::render::texture& out) {
+    if (pixels.width != screen_.width || pixels.height != screen_.height) {  // the television was plugged in meanwhile
+      return renderer_->create_texture(pixels.width, pixels.height, pixels.rgba.data(), out);
+    }
+    if (spare_.empty()) {
+      xmb::render::texture one;
+      if (renderer_->create_picture(pixels.width, pixels.height, one)) spare_.push_back(std::move(one));
+    }
+    if (spare_.empty() && menu) {
+      auto oldest = entries_.end();
+      for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+        if (!it->second.whole || !it->second.texture.valid() || !fits(it->second.texture)) continue;
+        if (oldest == entries_.end() || it->second.used < oldest->second.used) oldest = it;
+      }
+      if (oldest == entries_.end()) return false;
+      release(oldest->second);
+      oldest->second.failed = true;  // read again when it is wanted
+      oldest->second.refused = 1;
+      oldest->second.again = frame_ + 30;
+    }
+    if (spare_.empty()) return false;
+    if (!renderer_->fill_picture(spare_.back(), pixels.rgba.data())) return false;
+    out = std::move(spare_.back());
+    spare_.back() = {};
+    spare_.pop_back();
+    return true;
+  }
 
   void order(const std::string& path, int max_size) {
     {
@@ -220,15 +307,14 @@ class TextureStore {
         ++it;
         continue;
       }
-      bytes_ -= size_of(entry);
-      renderer_->destroy_texture(it->second.texture);
+      release(it->second);
       it = entries_.erase(it);
     }
   }
 
-
-  static std::size_t size_of(const Entry& entry) {  // with its smaller copies
-    return static_cast<std::size_t>(entry.texture.width()) * static_cast<std::size_t>(entry.texture.height()) * 16 / 3;
+  static std::size_t size_of(const Entry& entry) {  // with its smaller copies, which a background does not have
+    return static_cast<std::size_t>(entry.texture.width()) * static_cast<std::size_t>(entry.texture.height()) * 4 *
+           (entry.whole ? 3 : 4) / 3;
   }
 
   // Lets go of what was not on the screen for the longest time. The glyphs of
@@ -243,8 +329,7 @@ class TextureStore {
         if (oldest == entries_.end() || it->second.used < oldest->second.used) oldest = it;
       }
       if (oldest == entries_.end()) return;
-      bytes_ -= size_of(oldest->second);
-      renderer_->destroy_texture(oldest->second.texture);
+      release(oldest->second);
       entries_.erase(oldest);
     }
   }
@@ -256,7 +341,19 @@ class TextureStore {
   struct Done {
     std::string path;
     ImagePixels pixels;
+    bool canvas = false;  // its pixels lie in the memory of canvas_
   };
+
+  void take_canvas_back(Done& item) {
+    if (!item.canvas) return;
+    {
+      const std::lock_guard lock(mutex_);
+      canvas_ = std::move(item.pixels.rgba);
+      canvas_.clear();
+      canvas_here_ = true;
+    }
+    wake_.notify_one();
+  }
 
   static void shrink(ImagePixels& image, int max_size) {
     const int factor =
@@ -289,16 +386,24 @@ class TextureStore {
   // Under mutex_: the background, else the newest, for that is what the user
   // is looking at now. -1 = nothing to do.
   [[nodiscard]] int pick() const {
-    for (std::size_t i = 0; i < queue_.size(); ++i) {
-      if (queue_[i].path == first_job_) return static_cast<int>(i);
+    if (canvas_here_) {
+      for (std::size_t i = 0; i < queue_.size(); ++i) {
+        if (queue_[i].path == first_job_) return static_cast<int>(i);
+      }
     }
-    return hold_ ? -1 : static_cast<int>(queue_.size()) - 1;
+    if (hold_) return -1;
+    for (std::size_t i = queue_.size(); i-- > 0;) {
+      if (canvas_here_ || !queue_[i].path.ends_with(kScreen)) return static_cast<int>(i);
+    }
+    return -1;
   }
 
   void work() {
     while (true) {
       Job job;
       ScreenSize screen;
+      bool canvas = false;
+      std::vector<std::uint8_t> memory;
       {
         std::unique_lock lock(mutex_);
         wake_.wait(lock, [this] { return stop_ || (waiting_ < kMaxWaiting && pick() >= 0); });
@@ -307,8 +412,11 @@ class TextureStore {
         job = std::move(queue_[static_cast<std::size_t>(at)]);
         queue_.erase(queue_.begin() + at);
         screen = screen_;
+        if (job.path.ends_with(kScreen)) canvas = std::exchange(canvas_here_, false);
+        if (canvas) memory = std::move(canvas_);
       }
-      Done done{job.path, {}};
+      Done done{job.path, {}, canvas};
+      done.pixels.rgba = std::move(memory);
       if (job.path.ends_with(kFull)) job.path.resize(job.path.size() - kFull.size());
       if (job.path.ends_with(kScreen)) {
         job.path.resize(job.path.size() - kScreen.size());
@@ -319,14 +427,13 @@ class TextureStore {
       const bool film = kind == "mp4" || kind == "webm" || kind == "mkv";
       try {
         if (film ? video_still(job.path, done.pixels) : load_image_pixels(job.path.c_str(), done.pixels, job.max_size, screen)) {
-          shrink(done.pixels, job.max_size);
+          if (!canvas) shrink(done.pixels, job.max_size);
         } else {
-          const bool no_memory = done.pixels.no_memory;
-          done.pixels = {};
-          done.pixels.no_memory = no_memory;
+          done.pixels.rgba.clear();
         }
       } catch (const std::bad_alloc&) {
-        done.pixels = {};
+        done.pixels.rgba.clear();
+        if (!canvas) done.pixels.rgba.shrink_to_fit();
         done.pixels.no_memory = true;
         log_line("[xmb] no memory for %s", job.path.c_str());
       }
@@ -346,6 +453,9 @@ class TextureStore {
   std::string first_job_;    // = first_, under mutex_
   bool hold_ = false;        // under mutex_
   ScreenSize screen_;        // under mutex_
+  std::vector<xmb::render::texture> spare_;  // of the size of the screen, empty
+  std::vector<std::uint8_t> canvas_;         // the pixels of a background, under mutex_
+  bool canvas_here_ = true;                  // nobody uses it, under mutex_
   std::unordered_map<std::string, Entry> entries_;
   std::uint64_t frame_ = 0;
   std::thread worker_;

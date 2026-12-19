@@ -14,6 +14,7 @@ extern "C" {
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <new>
 #include <thread>
 #include <utility>
 
@@ -287,11 +288,18 @@ void VideoPlayer::play(const std::string& path, std::function<void()> prepare,
   impl_->loop = loop;
   impl_->sound_thread = std::thread([this, path, prepare] {
     if (prepare) prepare();
-    impl_->run_sound(path);
+    try {
+      impl_->run_sound(path);
+    } catch (const std::bad_alloc&) {  // a film without sound
+    }
   });
   impl_->thread = std::thread([this, path, prepare = std::move(prepare)] {
     if (prepare) prepare();
-    impl_->run(path);
+    try {
+      impl_->run(path);
+    } catch (const std::bad_alloc&) {
+      impl_->failed = true;
+    }
   });
 }
 

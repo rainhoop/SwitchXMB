@@ -625,6 +625,8 @@ struct Launcher::Impl {
   // ---------------------------------------------------------- GL objects
   render_target scene;
   render_target scene_msaa;
+  int smooth_tries = 0;
+  double smooth_wait = 0.0;
   render_target scene_raw;  // resolved, its edges not smoothed yet
   render_target blur_a;
   render_target blur_b;
@@ -664,6 +666,10 @@ struct Launcher::Impl {
   std::string zone_group;     // "Europe"
 
   std::optional<HomebrewInfo> update_found;  // a newer SwitchXMB on the card
+  bool release_asked = false;  // the check of the day
+  bool release_wanted = false; // install it once it is here
+  double release_look = 0.0;
+  UpdateStatus release_shown;
   bool update_asked = false;
   bool updated = false;       // the first start of this version
   bool update_told = false;
@@ -816,17 +822,21 @@ struct Launcher::Impl {
     }
     loader = std::thread([this, user = settings.active_user] {
       platform.prepare_worker();
-      auto users_found = platform.load_users();
-      post(inbox.users, std::move(users_found));
-      post(inbox.icons, scan_icons());
-      post(inbox.titles, platform.load_titles(user));
-      std::vector<Photo> shots = scan_album(platform.album_folders());
-      const auto films = std::count_if(shots.begin(), shots.end(), [](const Photo& one) { return one.video; });
-      log_line("[xmb] album: %d pictures, %d films", static_cast<int>(shots.size()) - static_cast<int>(films),
-               static_cast<int>(films));
-      post(inbox.photos, std::move(shots));
-      post(inbox.homebrew, platform.load_homebrew());
-      post(inbox.sections, scan_sections());
+      try {
+        auto users_found = platform.load_users();
+        post(inbox.users, std::move(users_found));
+        post(inbox.icons, scan_icons());
+        post(inbox.titles, platform.load_titles(user));
+        std::vector<Photo> shots = scan_album(platform.album_folders());
+        const auto films = std::count_if(shots.begin(), shots.end(), [](const Photo& one) { return one.video; });
+        log_line("[xmb] album: %d pictures, %d films", static_cast<int>(shots.size()) - static_cast<int>(films),
+                 static_cast<int>(films));
+        post(inbox.photos, std::move(shots));
+        post(inbox.homebrew, platform.load_homebrew());
+        post(inbox.sections, scan_sections());
+      } catch (const std::bad_alloc&) {
+        log_line("[xmb] no memory for the lists of the menu");
+      }
       const std::lock_guard lock(loader_mutex);
       loader_running = false;
     });
@@ -839,11 +849,16 @@ struct Launcher::Impl {
     music_started = true;
     music_loader = std::thread([this] {
       platform.prepare_worker();
-      const std::vector<std::string> folders{kMusicDir, "sdmc:/music"};
-      post(inbox.playlists, load_playlists(folders));
-      MusicIndex all = scan_music(folders, music_halt, [this](MusicIndex part) { post(inbox.music, std::move(part)); });
+      try {
+        const std::vector<std::string> folders{kMusicDir, "sdmc:/music"};
+        post(inbox.playlists, load_playlists(folders));
+        MusicIndex all = scan_music(folders, music_halt, [this](MusicIndex part) { post(inbox.music, std::move(part)); });
+        const std::lock_guard lock(inbox.mutex);
+        inbox.music = std::move(all);
+      } catch (const std::bad_alloc&) {
+        log_line("[music] no memory for the collection");
+      }
       const std::lock_guard lock(inbox.mutex);
-      inbox.music = std::move(all);
       inbox.music_done = true;
     });
   }
@@ -1774,11 +1789,14 @@ struct Launcher::Impl {
                          S("Запускать SwitchXMB вместо стандартного меню или вернуть его обратно.",
                            "Start SwitchXMB in place of the standard menu, or bring that back."),
                          badge("xmb/star"), &Impl::home_items));
-    Item update = action("update", S("Обновление SwitchXMB", "SwitchXMB Update"),
+    const std::string fresh = newest_version();
+    Item update = folder("update", S("Обновление SwitchXMB", "SwitchXMB Update"),
                          update_found ? S("На SD-карте лежит новая версия.", "A new version is on the SD card.")
-                                      : S("Как поставить новую версию с SD-карты.", "How to install a new version from the SD card."),
-                         badge("xmb/restart"), [this] { ask_update(); });
-    update.value = update_found ? S("Есть ", "Found ") + update_found->version : std::string(kVersion);
+                         : fresh.empty() ? S("Новые версии из интернета или с SD-карты.",
+                                             "New versions from the internet or the SD card.")
+                                         : S("На GitHub вышла новая версия.", "A new version is out on GitHub."),
+                         badge("xmb/restart"), &Impl::update_items);
+    update.value = fresh.empty() ? std::string(kVersion) : S("Есть ", "Found ") + fresh;
     out.push_back(std::move(update));
     out.push_back(action("system", S("Сведения о системе", "System Information"),
                          S("Версии, память и состояние SwitchXMB.",
@@ -2110,7 +2128,12 @@ struct Launcher::Impl {
     scanning = true;
     scanner = std::thread([this, language = russian] {
       platform.prepare_worker();
-      post(inbox.scan, ThemeScan{list_themes(language), language, new_p3t_files()});
+      try {
+        post(inbox.scan, ThemeScan{list_themes(language), language, new_p3t_files()});
+      } catch (const std::bad_alloc&) {
+        log_line("[xmb] no memory for the list of themes");
+        post(inbox.scan, ThemeScan{{}, !language, false});  // the list stays as it was
+      }
     });
   }
 
@@ -4390,6 +4413,7 @@ struct Launcher::Impl {
   // The names come from the library, so wait for it, but not for ever.
   void take_music(const HomeMenu& now) {
     if (music_taken || !interactive()) return;
+    if (locked && lock_resumes) return;  // it goes on into the game without a break
     if (now.music == home::Music::playing) {
       if (music_asked || (!music_ready && time < 6.0)) return;
       music_asked = true;
@@ -5758,6 +5782,136 @@ struct Launcher::Impl {
     }
     if (update_found) std::erase_if(homebrew, [this](const HomebrewInfo& app) { return app.path == update_found->path; });
   }
+  // Of the card or of the internet, "" = this one is the newest.
+  std::string newest_version() const {
+    std::string best = update_found ? update_found->version : std::string{};
+    if (home::newer_version(settings.update_known, best.empty() ? std::string(kVersion) : best)) best = settings.update_known;
+    return best;
+  }
+
+  std::vector<Item> update_items() {
+    using State = UpdateStatus::State;
+    const UpdateStatus now = platform.update_status();
+    std::vector<Item> out;
+    if (update_found) {
+      Item card = action("update-card", S("Обновить с SD-карты", "Update from the SD card"),
+                         S("Файл новой версии уже на карте.", "The file of the new version is on the card."),
+                         sys("xmb/restart"), [this] { ask_update(); });
+      card.value = update_found->version;
+      out.push_back(std::move(card));
+    }
+    std::string title = S("Проверить обновления", "Check for updates");
+    std::string line = S("Спрашивает GitHub, вышла ли новая версия.", "Asks GitHub whether there is a new version.");
+    std::string value = kVersion;
+    std::function<void()> act = [this] { check_release(); };
+    const std::string megabytes = std::to_string((now.size + (1u << 19)) >> 20) + S(" МБ", " MB");
+    switch (now.state) {
+      case State::asking:
+        value = S("Проверка…", "Checking…");
+        act = {};
+        break;
+      case State::newest: line = S("Установлена последняя версия.", "This is the latest version."); break;
+      case State::failed:
+        line = S("GitHub не ответил. Проверьте подключение к интернету.",
+                 "GitHub did not answer. Check the internet connection.");
+        break;
+      case State::found:
+      case State::broken:
+        title = S("Скачать и обновить", "Download and update");
+        line = now.state == State::broken
+                   ? S("Скачать не удалось. Можно попробовать ещё раз.", "The download failed. You can try again.")
+                   : S("Меню закроется и откроется снова, настройки останутся. Размер: ",
+                       "The menu closes and opens again, the settings stay. Size: ") + megabytes;
+        value = now.version;
+        act = [this] { fetch_release(); };
+        break;
+      case State::ready:
+        title = S("Установить", "Install");
+        line = S("Новая версия скачана.", "The new version has been downloaded.");
+        value = now.version;
+        act = [this, version = now.version] { install_release(version); };
+        break;
+      case State::loading:
+        title = S("Остановить загрузку", "Stop the download");
+        line = S("Скачивается версия ", "Downloading version ") + now.version + ", " + megabytes;
+        value = std::to_string(now.percent) + "%";
+        act = [this] {
+          release_wanted = false;
+          platform.update_stop();
+          refresh();
+        };
+        break;
+      case State::idle: break;
+    }
+    Item main = action("update-check", std::move(title), std::move(line), sys("xmb/globe"), std::move(act));
+    main.value = std::move(value);
+    out.push_back(std::move(main));
+    if (!now.notes.empty()) {
+      out.push_back(action("update-notes", S("Что нового", "What is new"), S("Версия ", "Version ") + now.version,
+                           sys("xmb/info"), [this, now] { message("SwitchXMB " + now.version, now.notes); }));
+    }
+    out.push_back(toggle("update-auto", S("Проверять раз в день", "Check once a day"),
+                         S("Только сообщает о новой версии, сама она не ставится.",
+                           "Only tells about a new version, it is not installed by itself."),
+                         sys("xmb/clock"), &Settings::update_auto));
+    if (!update_found) {
+      out.push_back(action("update-help", S("Обновление с SD-карты", "Update from the SD card"),
+                           S("Как поставить новую версию без интернета.", "How to install a new version without the internet."),
+                           sys("xmb/info"), [this] { ask_update(); }));
+    }
+    return out;
+  }
+
+  void check_release() {
+    if (device.network == 0) {
+      return message(S("Нет подключения к интернету", "No internet connection"),
+                     S("Подключитесь к сети и повторите проверку.", "Connect to a network and check again."));
+    }
+    platform.update_check();
+    release_shown = {};
+    refresh();
+  }
+  void fetch_release() {
+    release_wanted = true;
+    platform.update_fetch(std::string(kDataDir) + "/SwitchXMB-" + platform.update_status().version + ".nro");
+    refresh();
+  }
+  void install_release(const std::string& version) {
+    const std::string error = platform.apply_update(std::string(kDataDir) + "/SwitchXMB-" + version + ".nro");
+    if (!error.empty()) return message(S("Не удалось обновить", "Could not update"), error);
+    exit = true;
+  }
+  // Quiet: a notice and a word in the settings, nothing to answer.
+  void update_release() {
+    using State = UpdateStatus::State;
+    if (time < release_look) return;
+    release_look = time + 0.25;
+    const int today = static_cast<int>(std::time(nullptr) / 86400);
+    const UpdateStatus now = platform.update_status();
+    if (!release_asked && settings.update_auto != 0 && homebrew_ready && interactive() && !locked && time > 8.0 &&
+        device.network != 0) {
+      release_asked = true;
+      if (settings.update_day != today && now.state == State::idle) platform.update_check();
+    }
+    if (now.state == State::ready && release_wanted && interactive() && !locked) {
+      release_wanted = false;
+      return install_release(now.version);
+    }
+    if (now.state == release_shown.state && now.percent == release_shown.percent) return;
+    const State before = std::exchange(release_shown, now).state;
+    if (before != now.state && (now.state == State::found || now.state == State::newest)) {
+      const std::string known = now.state == State::found ? now.version : std::string{};
+      const bool news = !known.empty() && known != settings.update_known;
+      settings.update_day = today;
+      settings.update_known = known;
+      settings_changed();
+      if (news && !in_level("update")) {
+        show_notice(S("Вышел SwitchXMB ", "SwitchXMB ") + known + S(". Настройки → Обновление", " is out. Settings → Update"));
+      }
+    }
+    if (in_level("update") || in_level("settings")) refresh();
+  }
+
   void ask_update() {
     if (!update_found) {
       return message(S("Установлена версия ", "Installed version ") + kVersion,
@@ -5833,6 +5987,7 @@ struct Launcher::Impl {
     }
     update_home();
     offer_update();
+    update_release();
     update_closing(dt);
     update_lock(dt);
     update_idle(dt);
@@ -6426,14 +6581,15 @@ struct Launcher::Impl {
     const int w = std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * scale)));
     const int h = std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * scale)));
     const bool aa = settings.antialias != 0 && gfx->max_samples() >= 4;
-    if (scene.valid() && scene.width() == w && scene.height() == h && scene_aa == aa) return true;
-    release_targets();
-    if (!gfx->create_render_target(w, h, scene)) return false;
-    if (aa && !gfx->create_multisample_target(w, h, 4, scene_msaa)) {
-      gfx->destroy_render_target(scene_msaa);
-      log_line("[xmb] anti-aliasing target unavailable, drawing without it");
+    if (scene.valid() && scene.width() == w && scene.height() == h && scene_aa == aa) {
+      if (aa) smooth_targets(w, h);
+      return true;
     }
-    if (aa) (void)gfx->create_render_target(w, h, scene_raw);
+    release_targets();
+    smooth_tries = 0;
+    smooth_wait = 0.0;
+    if (!gfx->create_render_target(w, h, scene)) return false;
+    if (aa) smooth_targets(w, h);
     const int bw = std::max(8, width / 4);
     const int bh = std::max(8, height / 4);
     (void)gfx->create_render_target(bw, bh, blur_a);
@@ -6442,6 +6598,22 @@ struct Launcher::Impl {
     scene_scale = scale;
     return true;
   }
+
+  // Only waves need them, and they take 18 MB: a menu that opens with a still
+  // theme does without. Once made they stay.
+  void smooth_targets(int w, int h) {
+    if (scene_msaa.valid() || !waves_move() || smooth_tries >= 5 || time < smooth_wait) return;
+    if (smooth_tries > 0) textures.let_go();
+    if (!gfx->create_multisample_target(w, h, 4, scene_msaa)) {
+      gfx->destroy_render_target(scene_msaa);
+      ++smooth_tries;
+      smooth_wait = time + 0.5;
+      log_line("[xmb] no memory for smooth edges, attempt %d", smooth_tries);
+      return;
+    }
+    (void)gfx->create_render_target(w, h, scene_raw);
+  }
+  bool waves_move() const { return kWaveLooks[static_cast<std::size_t>(settings.waves)].sheets > 0; }
 
   void release_targets() {
     gfx->destroy_render_target(scene);
@@ -6501,7 +6673,16 @@ struct Launcher::Impl {
     const bool own = !wallpaper_now.empty() && wallpaper_now == theme.picture;
     const bool hidden = art_t * ui_t > 0.995f || cinema_t > 0.995f;
     const float blend = own && !hidden ? update_moving() : -1.0f;
-    const bool msaa = scene_msaa.valid();
+    const bool film = settings.game_video == 2 && video_t > 0.004f && video_frame.width > 0;
+    // Pictures stay as they are; only the bare waves need their edges smoothed.
+    const bool bare = wallpaper_now.empty() && art_shown.empty() && !film;
+    const float art = art_t * ui_t;
+    const float shown = bare ? 0.0f
+                             : std::max({textures.get(wallpaper_key.of(wallpaper_now), 1920) != nullptr ? 1.0f : 0.0f,
+                                         art, film ? video_t * ui_t : 0.0f});
+    // Behind a picture that hides the waves there is nothing to smooth.
+    const bool waves = waves_move() && (bare || settings.waves_over != 0 || shown < 0.996f);
+    const bool msaa = scene_msaa.valid() && waves;
     render_target& target = msaa ? scene_msaa : scene;
     gfx->set_target(&target);
     gfx->begin_frame(target.width(), target.height(), true, color{0.0f, 0.0f, 0.0f, 1.0f});
@@ -6533,16 +6714,10 @@ struct Launcher::Impl {
           {video_frame.planes[0].data(), video_frame.planes[1].data(), video_frame.planes[2].data()}};
       video_ready = gfx->upload_video(planes);
     }
-    const bool film = settings.game_video == 2 && video_t > 0.004f && video_frame.width > 0;
-    // Pictures stay as they are; only the bare waves need their edges smoothed.
-    const bool bare = wallpaper_now.empty() && art_shown.empty() && !film;
     if (bare) {
       gfx->draw_background(params);
     } else {
       const wave_look look = params.look;
-      const float art = art_t * ui_t;
-      const float shown = std::max({textures.get(wallpaper_key.of(wallpaper_now), 1920) != nullptr ? 1.0f : 0.0f, art,
-                                    film ? video_t * ui_t : 0.0f});
       params.look = {};
       gfx->draw_background(params);
       if (blend >= 0.0f) {
@@ -6564,7 +6739,7 @@ struct Launcher::Impl {
       params.look = look;
       params.backdrop = false;
       params.brightness *= settings.waves_over != 0 ? mix(1.0f, 0.55f, shown) : 1.0f - shown;
-      gfx->draw_background(params);
+      if (waves || (params.sparks > 0.0f && params.brightness > 0.004f)) gfx->draw_background(params);
     }
     gfx->end_frame();
     const bool soften = msaa && bare && scene_raw.valid();
@@ -7644,6 +7819,7 @@ void Launcher::report_frame_time(double average_ms, double late) {
            background_percent());
 }
 
+void Launcher::low_memory() { impl_->textures.let_go(); }
 std::size_t Launcher::picture_bytes() const { return impl_->textures.bytes(); }
 
 int Launcher::background_percent() const {

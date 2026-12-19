@@ -1,6 +1,8 @@
 // Unit tests for the launcher's data: settings file, library, name order.
 // Runs in an empty directory that has a `sdmc:` folder.
 
+#include "image_file.hpp"
+#include "image_texture.hpp"
 #include "launcher/library.hpp"
 #include "launcher/p3t.hpp"
 #include "launcher/settings.hpp"
@@ -13,10 +15,23 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <new>
 #include <sstream>
 #include <string>
+
+// The largest piece of memory our own code asks for.
+std::size_t g_largest = 0;
+void* operator new(std::size_t size) {
+  g_largest = std::max(g_largest, size);
+  if (void* const out = std::malloc(size)) return out;
+  throw std::bad_alloc();
+}
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
 
 namespace {
 
@@ -47,6 +62,61 @@ xmb::TitleInfo title(std::uint64_t id, const char* name, std::uint64_t played,
   out.last_played = played;
   out.play_seconds = seconds;
   return out;
+}
+
+// Left to right red, top to bottom green, a blue stripe in the middle column.
+std::vector<std::uint8_t> painting(int width, int height) {
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u, 255);
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      std::uint8_t* at = out.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
+      at[0] = static_cast<std::uint8_t>(x * 255 / (width - 1));
+      at[1] = static_cast<std::uint8_t>(y * 255 / (height - 1));
+      at[2] = 40;
+    }
+  }
+  return out;
+}
+
+void test_pictures() {
+  const std::string file = "sdmc:/picture.png";
+  ImagePixels canvas;
+  canvas.rgba.reserve(1280u * 720u * 4u);
+  const auto* const place = canvas.rgba.data();
+  struct Size {
+    int width, height;
+    const char* what;
+  };
+  for (const Size size : {Size{1920, 1080, "a larger background"}, Size{1280, 720, "one of the size of the screen"},
+                          Size{1000, 1000, "a smaller square one"}, Size{4000, 700, "a wide one"},
+                          Size{700, 2600, "a tall one"}, Size{1283, 721, "one a little larger"}, Size{3, 2, "a tiny one"}}) {
+    check(xmb::write_png(file, size.width, size.height, painting(size.width, size.height).data()), "a picture is written");
+    g_largest = 0;
+    const bool read = load_image_pixels(file.c_str(), canvas, 0, {1280, 720});
+    const float k = std::max(1280.0f / static_cast<float>(size.width), 720.0f / static_cast<float>(size.height));
+    // The colours say which place of the picture a pixel shows.
+    const auto near = [&](int x, int y) {
+      const std::uint8_t* at = canvas.rgba.data() + (static_cast<std::size_t>(y) * 1280u + static_cast<std::size_t>(x)) * 4u;
+      const auto want = [k](int where, int screen, int whole) {
+        const float from = (static_cast<float>(whole) - static_cast<float>(screen) / k) * 0.5f + (static_cast<float>(where) + 0.5f) / k - 0.5f;
+        return std::clamp(from / static_cast<float>(whole - 1), 0.0f, 1.0f) * 255.0f;
+      };
+      return std::abs(at[0] - want(x, 1280, size.width)) < 3.0f && std::abs(at[1] - want(y, 720, size.height)) < 3.0f &&
+             at[2] == 40 && at[3] == 255;
+    };
+    const bool right = read && canvas.width == 1280 && canvas.height == 720 && near(0, 0) && near(1279, 0) &&
+                       near(0, 719) && near(1279, 719) && near(640, 360) && near(311, 555);
+    if (!right) std::printf("INFO  read %d\n", read ? 1 : 0);
+    check(right, size.what);
+    check(canvas.rgba.data() == place && g_largest < 400'000, "in the memory kept for it, in small pieces");
+  }
+  g_largest = 0;
+  check(load_image_pixels("sdmc:/art/0.jpg", canvas, 0, {1280, 720}) && canvas.width == 1280 && canvas.rgba.data() == place &&
+            g_largest < 400'000, "a JPEG as well");
+  check(load_image_pixels("sdmc:/art/0.jpg", canvas, 256) && std::max(canvas.width, canvas.height) >= 256 &&
+            std::max(canvas.width, canvas.height) < 512, "a cover in a list is small");
+  write(file, contents(file).substr(0, 60));
+  check(!load_image_pixels(file.c_str(), canvas, 0, {1280, 720}) && canvas.rgba.empty(), "a damaged picture is refused");
 }
 
 }  // namespace
@@ -192,6 +262,8 @@ int main() {
     store("sdmc:/switch/SwitchXMB/Flip.p3t", sample::theme({}, sample::packed_scene(good)));
     std::remove((std::string(kThemeDir) + "/Moving.p3t").c_str());
   }
+
+  test_pictures();
 
   Library library;
   library.load();

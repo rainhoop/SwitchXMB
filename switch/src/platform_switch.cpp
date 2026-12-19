@@ -6,6 +6,7 @@
 #include "platform_switch.hpp"
 
 #include "artwork.hpp"
+#include "updates.hpp"
 #include "log.hpp"
 #include "memory_stats.hpp"
 #include "paths.hpp"
@@ -16,6 +17,7 @@ extern "C" {
 }
 
 #include <SDL2/SDL_mixer.h>
+#include <curl/curl.h>
 #include <switch.h>
 
 extern "C" u32 __nx_applet_exit_mode;
@@ -157,7 +159,9 @@ class SwitchPlatform final : public Platform, public HomeShell {
   }
 
   ~SwitchPlatform() override {
+    updater_.stop();
     art_.stop();
+    if (curl_) curl_global_cleanup();
     if (ssl_) sslExit();
     if (socket_) socketExit();
     music_stop();
@@ -379,6 +383,16 @@ class SwitchPlatform final : public Platform, public HomeShell {
     g_update_to = self_;
     return {};
   }
+  void update_check() override {
+    if (!open_network()) return;
+    updater_.check([this] { prepare_worker(); });
+  }
+  void update_fetch(const std::string& path) override {
+    if (!open_network()) return;
+    updater_.fetch(path, [this] { prepare_worker(); });
+  }
+  void update_stop() override { updater_.cancel(); }
+  UpdateStatus update_status() override { return updater_.status(); }
   bool just_updated() override { return home::update_finished(home::Places{}); }
 
   std::string remove_home_menu() override {
@@ -1116,9 +1130,14 @@ class SwitchPlatform final : public Platform, public HomeShell {
   };
 
   // The network is opened by the first request that needs it.
-  void start_art() {
+  bool open_network() {
     if (!socket_) service("sockets", socketInitializeDefault(), socket_);
     if (!ssl_) service("ssl", sslInitialize(3), ssl_);
+    if (!curl_) curl_ = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;  // before any thread uses it
+    return socket_ && ssl_ && curl_;
+  }
+  void start_art() {
+    (void)open_network();
     art_.start([this] { prepare_worker(); });
   }
 
@@ -1829,6 +1848,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool album_card_ = false;
   std::string sound_folder_;
   ArtService art_;
+  Updater updater_;
+  bool curl_ = false;
 };
 
 }  // namespace

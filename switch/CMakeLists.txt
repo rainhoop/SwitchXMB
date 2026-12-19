@@ -13,6 +13,8 @@ set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 pkg_check_modules(SDL2IMAGE REQUIRED IMPORTED_TARGET SDL2_image)
+pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
+pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(SDL2MIXER REQUIRED IMPORTED_TARGET SDL2_mixer)
 pkg_check_modules(GLES2 REQUIRED IMPORTED_TARGET glesv2)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
@@ -29,6 +31,8 @@ add_executable(SwitchXMB
   src/crash.cpp
   src/platform_switch.cpp
   src/artwork.cpp
+  src/updates.cpp
+  src/ffmpeg_tables.c
   src/gpu_timer.cpp
   src/memory_stats.cpp
   ${XMB_SOURCES}
@@ -36,7 +40,7 @@ add_executable(SwitchXMB
 target_sources(SwitchXMB PRIVATE FILE_SET CXX_MODULES FILES ${XMB_MODULES})
 xmb_target_options(SwitchXMB)
 target_link_libraries(SwitchXMB PRIVATE
-  PkgConfig::SDL2MIXER PkgConfig::SDL2IMAGE PkgConfig::SDL2 PkgConfig::GLES2
+  PkgConfig::PNG PkgConfig::JPEG PkgConfig::SDL2MIXER PkgConfig::SDL2IMAGE PkgConfig::SDL2 PkgConfig::GLES2
   PkgConfig::HARFBUZZ PkgConfig::FREETYPE PkgConfig::CURL PkgConfig::JANSSON
   PkgConfig::FFMPEG)
 target_link_options(SwitchXMB PRIVATE -Wl,-wrap,fatalThrow -Wl,-wrap,abort)  # crash.cpp
@@ -45,7 +49,7 @@ set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BIN
 # The HOME menu replacement: a service in place of qlaunch and the loader that
 # opens SwitchXMB.nro for it. Both travel inside the .nro.
 add_executable(xmb_home home/home_main.cpp home/supervisor.cpp home/install.cpp
-  home/jukebox.cpp home/backdrop.cpp src/launcher/audio.cpp)
+  home/jukebox.cpp home/backdrop.cpp src/launcher/audio.cpp src/ffmpeg_tables.c)
 target_compile_features(xmb_home PRIVATE cxx_std_23)
 target_compile_options(xmb_home PRIVATE -Wall -Wextra)
 target_compile_definitions(xmb_home PRIVATE XMB_VERSION="${XMB_VERSION}")

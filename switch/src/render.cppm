@@ -213,6 +213,10 @@ class renderer {
 
   // Texture creation from raw RGBA8 pixels. The pixels are copied by the
   // driver, so the caller may release them immediately.
+  // A picture as large as the screen: made once and filled again and again, so
+  // it does not depend on a large free piece of memory later on.
+  bool create_picture(int width, int height, texture& out);
+  bool fill_picture(texture& out, const std::uint8_t* rgba);
   bool create_texture(int width, int height, const std::uint8_t* rgba,
                       texture& out);
 

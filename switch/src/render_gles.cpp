@@ -822,6 +822,60 @@ bool renderer::valid() const noexcept {
   return impl_ && impl_->ready;
 }
 
+namespace {
+
+// Into the bound texture, in bands: the driver needs a copy of what it is given
+// until the picture is drawn, and small pieces of memory are always there.
+void upload_bands(int width, int height, const std::uint8_t* rgba) {
+  const int band = std::max(16, (256 << 10) / (width * 4));
+  const std::size_t row = static_cast<std::size_t>(width) * 4u;
+  for (int y = 0; y < height; y += band) {
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y, width, std::min(band, height - y), GL_RGBA, GL_UNSIGNED_BYTE,
+                    rgba + static_cast<std::size_t>(y) * row);
+  }
+}
+
+}  // namespace
+
+bool renderer::create_picture(int width, int height, texture& out) {
+  destroy_texture(out);
+  if (!impl_ || width <= 0 || height <= 0) return false;
+  GLuint id = 0;
+  glGenTextures(1, &id);
+  if (id == 0) return false;
+  glBindTexture(GL_TEXTURE_2D, id);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  impl_->current_texture = 0;
+  if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
+    log_line("[gfx] renderer: no place for a picture %dx%d: 0x%04x", width, height, error);
+    glDeleteTextures(1, &id);
+    return false;
+  }
+  out.id_ = id;
+  out.width_ = width;
+  out.height_ = height;
+  return true;
+}
+
+bool renderer::fill_picture(texture& out, const std::uint8_t* rgba) {
+  if (!impl_ || !out.valid() || rgba == nullptr) return false;
+  impl_->flush_shapes();
+  impl_->flush_batch();
+  glBindTexture(GL_TEXTURE_2D, out.id_);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  upload_bands(out.width_, out.height_, rgba);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  impl_->current_texture = 0;
+  const GLenum error = glGetError();
+  if (error != GL_NO_ERROR) log_line("[gfx] renderer: picture not filled: 0x%04x", error);
+  return error == GL_NO_ERROR;
+}
+
 bool renderer::create_texture(int width, int height, const std::uint8_t* rgba,
                               texture& out) {
   destroy_texture(out);
@@ -842,7 +896,8 @@ bool renderer::create_texture(int width, int height, const std::uint8_t* rgba,
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
-               GL_UNSIGNED_BYTE, rgba);
+               GL_UNSIGNED_BYTE, nullptr);
+  upload_bands(width, height, rgba);
   glGenerateMipmap(GL_TEXTURE_2D);
   glBindTexture(GL_TEXTURE_2D, 0);
 

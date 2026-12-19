@@ -41,7 +41,7 @@ are derived from the sources below; each keeps its own license.
 ## Linked libraries
 
 - FFmpeg 7.1 (devkitPro `switch-ffmpeg`, built with `--enable-gpl`): GPL.
-- SDL2, SDL2_image, SDL2_mixer, FreeType, HarfBuzz, libcurl, jansson, Mesa and
+- SDL2, SDL2_image, SDL2_mixer, FreeType, HarfBuzz, libpng, libjpeg-turbo, libcurl, jansson, Mesa and
   libnx from devkitPro under their own licenses.
 
 ## Assets in `switch/romfs/` (read-only, non-Sony)

@@ -1,0 +1,33 @@
+# Once a day SwitchXMB looks for a release. This one is found at once.
+settle
+github found
+wait 6
+called ask github;
+refute dialog
+shot github_notice
+press left
+settle
+press up 20
+press down 14
+settle
+expect settings:update
+press a
+settle
+shot github_found
+# What is new
+press down
+settle
+press a
+wait 1
+expect dialog
+shot github_notes
+press a
+settle
+press up
+settle
+press a
+wait 0.6
+shot github_loading
+wait 5
+called fetch sdmc:/switch/SwitchXMB/SwitchXMB-99.1.0.nro;update sdmc:/switch/SwitchXMB/SwitchXMB-99.1.0.nro;
+exit

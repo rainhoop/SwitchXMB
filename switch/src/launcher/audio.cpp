@@ -8,6 +8,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
+#include <new>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -64,6 +65,7 @@ struct AudioPlayer::Impl {
     duration = source.duration();
     log_line("[music] %s: %s %d Hz", file.c_str(), avcodec_get_name(source.codec->codec_id),
              source.codec->sample_rate);
+    const bool counted = source.codec->codec_id == AV_CODEC_ID_MP3;
     std::vector<std::int16_t> work;
     int mine = 0;
     double skip_to = 0.0;
@@ -95,7 +97,9 @@ struct AudioPlayer::Impl {
           skip_to = from;
           finished = false;
           lock.unlock();
-          if (!source.seek(skip_to)) skip_to = 0.0;
+          // MP3 only knows roughly where a moment lies, with a variable bit rate
+          // many seconds off. Counting from the start is exact and takes a moment.
+          if (!source.seek(counted ? 0.0 : skip_to)) skip_to = 0.0;
           continue;
         }
       }
@@ -109,7 +113,9 @@ struct AudioPlayer::Impl {
         if (round == mine) drained = true;
         continue;
       }
-      if (source.packet->stream_index == source.stream) {
+      const bool early = counted && skip_to > 0.0 && source.packet->pts != AV_NOPTS_VALUE &&
+                         static_cast<double>(source.packet->pts) * source.unit() - source.start() + 0.5 < skip_to;
+      if (source.packet->stream_index == source.stream && !early) {
         avcodec_send_packet(source.codec, source.packet);
         take_frames();
       }
@@ -128,7 +134,11 @@ void AudioPlayer::play(const std::string& path, std::function<void()> prepare) {
   impl_->stop = false;
   impl_->thread = std::thread([this, path, prepare = std::move(prepare)] {
     if (prepare) prepare();
-    impl_->run(path);
+    try {
+      impl_->run(path);
+    } catch (const std::bad_alloc&) {
+      impl_->failed = true;
+    }
   });
 }
 

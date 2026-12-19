@@ -1,7 +1,8 @@
 # Sources shared by the .nro and the Linux test harness.
 set(XMB_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 set(XMB_SRC "${XMB_ROOT}/src")
-set(XMB_VERSION 1.10.4)
+set(XMB_VERSION 1.11.0)
+set(XMB_REPOSITORY "rainhoop/SwitchXMB")  # where updates come from, on GitHub
 
 # Every shader is compiled into the binary as a string constant.
 foreach(shader
@@ -31,6 +32,7 @@ set(XMB_SOURCES
   "${XMB_SRC}/log.cpp"
   "${XMB_ROOT}/home/install.cpp"
   "${XMB_ROOT}/home/jukebox.cpp"
+  "${XMB_SRC}/image_file.cpp"
   "${XMB_SRC}/image_texture.cpp"
   "${XMB_SRC}/text_renderer.cpp"
   "${XMB_SRC}/quad_batch.cpp"
@@ -46,7 +48,8 @@ function(xmb_target_options target)
   target_compile_features(${target} PRIVATE cxx_std_23)
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic
     $<$<COMPILE_LANGUAGE:CXX>:-fmodules-ts>)
-  target_compile_definitions(${target} PRIVATE XMB_VERSION="${XMB_VERSION}")
+  target_compile_definitions(${target} PRIVATE XMB_VERSION="${XMB_VERSION}"
+    XMB_REPOSITORY="${XMB_REPOSITORY}")
   target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated"
     "${XMB_SRC}" "${XMB_ROOT}/home" "${XMB_ROOT}/third_party/puff")
 endfunction()
