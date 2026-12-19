@@ -2,7 +2,7 @@
 
 Лаунчер для Nintendo Switch в стиле меню PlayStation 3 (XMB). Homebrew `.nro`
 на C++23 и OpenGL ES 3, автор — rainhoop. [English](README.md) ·
-[Что изменилось](CHANGELOG.md)
+[Что изменилось (на английском)](CHANGELOG.md)
 
 ![Главное меню](docs/images/menu.png)
 

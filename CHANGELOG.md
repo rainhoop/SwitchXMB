@@ -1,47 +1,48 @@
-# Что изменилось
+# Changes
 
-Раздел версии целиком становится описанием релиза на GitHub, первые строки видны в меню по кнопке «Что нового».
+The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
+"What is new".
 
 ## 1.11.0
 
-- Обновление с GitHub прямо из настроек
-- Фон темы применяется и при нехватке памяти
-- Распаковка тяжёлых тем больше не закрывает меню
-- Музыка после экрана блокировки идёт с того же места
-- Меню занимает меньше памяти
-- Темы Themezer скачиваются сразу на карту
+- Updates from GitHub, right in the settings
+- Theme backgrounds appear even when memory is short
+- Unpacking a large theme no longer closes the menu
+- Music goes on from the same place after the lock screen
+- The menu takes less memory
+- Themezer themes are downloaded straight to the card
 
 ## 1.10
 
-- Сон без разряда, экран блокировки готов до пробуждения
-- Обновление с SD-карты
-- Картинка из 3D-тем на фоне, просмотр тем на весь экран
-- Значки «Стекло», порядок приложений
-- Bluetooth ведёт в системное окно контроллеров
+- Sleep no longer drains the battery; the lock screen is ready before the console wakes up
+- Updates from the SD card
+- The picture of a 3D theme as the background, theme previews in full screen
+- "Glass" icons, sorting of apps
+- Bluetooth leads to the system's controller window
 
 ## 1.9
 
-- Каталог тем Themezer
-- Поиск сетей Wi-Fi и Bluetooth-устройств
-- Карусель, полка и другие виды папок, волны с объёмом
+- Themezer theme catalogue
+- Search for Wi-Fi networks and Bluetooth devices
+- Carousel, shelf and other folder views, waves with depth
 
 ## 1.8
 
-- Настройки консоли внутри меню
-- Экран блокировки с часами
+- Console settings inside the menu
+- A lock screen with a clock
 
 ## 1.7
 
-- Вся память приложениям, музыка в играх
+- Full memory for apps, music in games
 
 ## 1.6
 
-- SwitchXMB вместо меню HOME (нужен Atmosphère)
+- SwitchXMB in place of the HOME menu (needs Atmosphère)
 
 ## 1.5
 
-- Музыкальный плеер, альбом с фото и видео
+- A music player, an album with photos and films
 
 ## 1.0–1.4
 
-- Меню в стиле PS3, свои волны, темы `.p3t`, обложки, фоны и видео игр
+- A menu in the style of the PS3, its own waves, `.p3t` themes, covers, backgrounds and films for games
