@@ -27,6 +27,7 @@ pkg_check_modules(GLES2 REQUIRED IMPORTED_TARGET glesv2)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libswresample libavutil)
+pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(JANSSON REQUIRED IMPORTED_TARGET jansson)
 
@@ -39,7 +40,7 @@ target_compile_definitions(launcher_headless PRIVATE XMB_HEADLESS=1)
 xmb_target_options(launcher_headless)
 target_link_libraries(launcher_headless PRIVATE
   PkgConfig::SDL2 PkgConfig::SDL2IMAGE PkgConfig::PNG PkgConfig::JPEG PkgConfig::GLES2
-  PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG Threads::Threads)
+  PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG PkgConfig::ZLIB Threads::Threads)
 
 # Asks the real sites; run by hand, not part of run_tests.sh.
 add_executable(artwork_probe artwork_probe.cpp "${XMB_SRC}/artwork.cpp" "${XMB_SRC}/log.cpp")
@@ -51,12 +52,13 @@ target_link_libraries(artwork_probe PRIVATE PkgConfig::CURL PkgConfig::JANSSON T
 add_executable(launcher_tests launcher_tests.cpp
   "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp"
   "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/launcher/text.cpp" "${XMB_SRC}/launcher/p3t.cpp" "${XMB_SRC}/log.cpp"
+  "${XMB_SRC}/launcher/scene.cpp" "${XMB_SRC}/launcher/scene_script.cpp"
   "${XMB_SRC}/image_file.cpp" "${XMB_SRC}/image_texture.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff/puff.c")
 target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Wpedantic
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-mismatched-new-delete>)  # it counts memory with its own operator new
 target_compile_definitions(launcher_tests PRIVATE XMB_HEADLESS=1)
-target_link_libraries(launcher_tests PRIVATE PkgConfig::PNG PkgConfig::JPEG PkgConfig::SDL2 PkgConfig::SDL2IMAGE)
+target_link_libraries(launcher_tests PRIVATE PkgConfig::ZLIB PkgConfig::PNG PkgConfig::JPEG PkgConfig::SDL2 PkgConfig::SDL2IMAGE)
 target_include_directories(launcher_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home"
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff")
 

@@ -215,6 +215,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   int seconds = 0;
 
   int drawn = 0;
+  bool driver_short = false;  // the graphics driver lives on the reserve
   bool asleep = false;
   bool unseen = false;  // opened right before the sleep: black until the console wakes up
   double busy = 0.0;  // CPU time of the frames
@@ -264,6 +265,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     if (++drawn == 1) stage("first picture of the menu");
     if (drawn == 20) {
       stage("20 pictures");
+      log_large_blocks();
       home.ready(g_times);
     }
 
@@ -273,20 +275,24 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     ++frames;
     if (elapsed > 0.019) ++late;
     if (second < 1.0) continue;
-    if (keep_reserve()) {
-      log_line("[xmb] the reserve of memory was used, %zu MB free", heap_free() >> 20);
+    const HeapState heap = heap_state();
+    const bool driver = heap.reserve_touched && !std::exchange(driver_short, heap.reserve_touched);
+    driver_short = heap.reserve_touched;
+    if (keep_reserve() || driver) {
+      log_line("[xmb] the reserve of memory was used%s, %zu MB free, the largest piece %zu MB",
+               driver ? " by the graphics driver" : "", heap.free >> 20, heap.largest >> 20);
       launcher.low_memory();
     }
-    g_free_heap = heap_free();
+    g_free_heap = heap.free;
     const double average = second * 1000.0 / frames;
     launcher.report_frame_time(average, static_cast<double>(late) / frames);
     // A line every ten seconds, and whenever frames were late.
     if (seconds++ % 10 == 0 || average > 18.0) {
       const GpuTimer::Report report = gpu.take_report();
       log_line("[xmb] %.1f fps, worst frame %.1f ms, cpu %.2f ms, gpu %.2f ms, draw calls %d, "
-               "background %d%%, free memory %llu MB, pictures %llu MB, at %s",
+               "background %d%%, free memory %llu MB (one piece %zu), pictures %llu MB, at %s",
                frames / second, worst * 1000.0, busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
-               launcher.background_percent(), static_cast<unsigned long long>(g_free_heap.load() >> 20),
+               launcher.background_percent(), static_cast<unsigned long long>(g_free_heap.load() >> 20), heap.largest >> 20,
                static_cast<unsigned long long>(launcher.picture_bytes() >> 20), launcher.describe().c_str());
     }
     second = worst = busy = 0.0;

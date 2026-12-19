@@ -226,7 +226,7 @@ class TextureStore {
   // The menu has about 190 MB for everything. One picture as large as the screen
   // takes 4 MB, at 1080p 8 MB.
   static constexpr std::size_t kMaxBytes = 72u << 20;
-  static constexpr std::size_t kKeepFree = 48u << 20;
+  static constexpr std::size_t kKeepFree = 32u << 20;
   static constexpr std::size_t kMaxWaiting = 24u << 20;  // decoded, not uploaded yet
   static constexpr std::size_t kMaxEntries = 600;
   static constexpr int kPatience = 5;  // attempts the others wait for

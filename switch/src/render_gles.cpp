@@ -330,6 +330,7 @@ struct renderer::impl {
   GLuint blur_program = 0;
   GLuint smooth_program = 0;
   GLuint glass_program = 0;
+  GLuint scene_program = 0;
   GLuint video_program = 0;
   GLuint silk_vao = 0;
   GLuint silk_indices = 0;
@@ -649,8 +650,9 @@ struct renderer::impl {
     smooth_program = build_program(shader::kFullscreenVert, shader::kSmoothFrag, "smooth");
     glass_program = build_program(shader::kQuadVert, shader::kGlassFrag, "glass");
     video_program = build_program(shader::kQuadVert, shader::kVideoFrag, "video");
+    scene_program = build_program(shader::kSceneVert, shader::kSceneFrag, "scene");
     return gradient_program != 0 && silk_program != 0 && blur_program != 0 &&
-           smooth_program != 0 && glass_program != 0 && video_program != 0;
+           smooth_program != 0 && glass_program != 0 && video_program != 0 && scene_program != 0;
   }
 
   bool initialize_buffers() {
@@ -741,11 +743,11 @@ struct renderer::impl {
       white_texture = 0;
     }
     for (const GLuint program :
-         {gradient_program, silk_program, blur_program, smooth_program, glass_program, video_program}) {
+         {gradient_program, silk_program, blur_program, smooth_program, glass_program, video_program, scene_program}) {
       if (program != 0) glDeleteProgram(program);
     }
     gradient_program = silk_program = blur_program = smooth_program = 0;
-    glass_program = video_program = 0;
+    glass_program = video_program = scene_program = 0;
     if (silk_vao != 0) glDeleteVertexArrays(1, &silk_vao);
     if (silk_indices != 0) glDeleteBuffers(1, &silk_indices);
     silk_vao = silk_indices = 0;
@@ -1294,6 +1296,119 @@ void renderer::draw_glass(const rect& destination, color tint, float amount) {
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, impl_->glass_texture);
   impl_->draw_custom_quad(destination, tint);
+}
+
+bool renderer::add_depth(render_target& target) {
+  if (!impl_ || !target.valid() || target.samples_ > 1 || target.renderbuffer_ != 0) return false;
+  GLuint depth = 0;
+  glGenRenderbuffers(1, &depth);
+  glBindRenderbuffer(GL_RENDERBUFFER, depth);
+  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, target.width_, target.height_);
+  glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer_);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+  const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  const GLenum error = glGetError();
+  glBindRenderbuffer(GL_RENDERBUFFER, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, impl_->current_framebuffer);
+  target.renderbuffer_ = depth;  // goes with the target
+  if (status == GL_FRAMEBUFFER_COMPLETE && error == GL_NO_ERROR) return true;
+  log_line("[gfx] renderer: no depth buffer: status 0x%04x, 0x%04x", status, error);
+  return false;
+}
+
+bool renderer::create_scene_mesh(std::span<const float> corners, std::span<const std::uint16_t> indices,
+                                 scene_mesh& out) {
+  destroy_scene_mesh(out);
+  if (!impl_ || !impl_->ready || corners.empty() || indices.empty()) return false;
+  impl_->flush_shapes();
+  impl_->flush_batch();
+  glGenVertexArrays(1, &out.array_);
+  glGenBuffers(2, out.buffers_);
+  glBindVertexArray(out.array_);
+  glBindBuffer(GL_ARRAY_BUFFER, out.buffers_[0]);
+  glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(corners.size_bytes()), corners.data(), GL_STATIC_DRAW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, out.buffers_[1]);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size_bytes()), indices.data(), GL_STATIC_DRAW);
+  constexpr GLsizei kStep = 8 * sizeof(float);
+  const int sizes[3] = {3, 3, 2};
+  std::size_t at = 0;
+  for (GLuint i = 0; i < 3; ++i) {
+    glEnableVertexAttribArray(i);
+    glVertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, kStep, reinterpret_cast<const void*>(at * sizeof(float)));
+    at += static_cast<std::size_t>(sizes[i]);
+  }
+  glBindVertexArray(0);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  out.count_ = static_cast<int>(indices.size());
+  const GLenum error = glGetError();
+  if (error == GL_NO_ERROR) return true;
+  log_line("[gfx] renderer: no place for a model: 0x%04x", error);
+  destroy_scene_mesh(out);
+  return false;
+}
+
+void renderer::destroy_scene_mesh(scene_mesh& value) {
+  if (value.array_ != 0) glDeleteVertexArrays(1, &value.array_);
+  if (value.buffers_[0] != 0) glDeleteBuffers(2, value.buffers_);
+  value = {};
+}
+
+void renderer::tile_texture(texture& value) {
+  if (!impl_ || !value.valid()) return;
+  glBindTexture(GL_TEXTURE_2D, value.id_);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  impl_->current_texture = 0;
+}
+
+void renderer::begin_scene(const render_target& target, const float* view, const float* lamp, const float* light) {
+  if (!impl_ || !impl_->ready || !target.valid()) return;
+  impl_->flush_shapes();
+  impl_->flush_batch();
+  impl_->current_framebuffer = target.framebuffer_;
+  glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer_);
+  glDisable(GL_SCISSOR_TEST);
+  glViewport(0, 0, target.width_, target.height_);
+  glDepthMask(GL_TRUE);
+  glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glEnable(GL_DEPTH_TEST);
+  glDepthFunc(GL_LEQUAL);
+  glEnable(GL_BLEND);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+  const GLuint p = impl_->scene_program;
+  glUseProgram(p);
+  glUniformMatrix4fv(impl::at(p, "u_view"), 1, GL_FALSE, view);
+  glUniform4fv(impl::at(p, "u_lamp"), 1, lamp);
+  glUniform3fv(impl::at(p, "u_light"), 1, light);
+  glUniform1i(impl::at(p, "u_texture"), 0);
+  glActiveTexture(GL_TEXTURE0);
+}
+
+void renderer::draw_scene_mesh(const scene_mesh& mesh, const texture* image, const scene_draw& how) {
+  if (!impl_ || !impl_->ready || !mesh.valid() || how.model == nullptr) return;
+  const GLuint p = impl_->scene_program;
+  glUniformMatrix4fv(impl::at(p, "u_model"), 1, GL_FALSE, how.model);
+  glUniform4f(impl::at(p, "u_color"), how.tint.r, how.tint.g, how.tint.b, how.tint.a);
+  glUniform4fv(impl::at(p, "u_uv"), 1, how.uv);
+  glUniform1f(impl::at(p, "u_cut"), how.see_through ? 1.0f : 0.0f);
+  glDepthMask(how.writes_depth ? GL_TRUE : GL_FALSE);
+  glBindTexture(GL_TEXTURE_2D, image != nullptr && image->valid() ? image->id_ : impl_->white_texture);
+  glBindVertexArray(mesh.array_);
+  glDrawElements(GL_TRIANGLES, mesh.count_, GL_UNSIGNED_SHORT, nullptr);
+  ++impl_->draw_calls;
+}
+
+void renderer::end_scene() {
+  if (!impl_ || !impl_->ready) return;
+  glBindVertexArray(0);
+  glDepthMask(GL_TRUE);
+  glDisable(GL_DEPTH_TEST);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  impl_->current_texture = 0;
+  impl_->current_shape_texture = 0;
 }
 
 bool renderer::upload_video(const video_frame& frame) {

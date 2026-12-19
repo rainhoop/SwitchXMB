@@ -160,6 +160,7 @@ Theme load_theme(const std::string& folder, const std::string& language) {
   }
   theme.preview = is_file(folder + "/preview.png") ? folder + "/preview.png" : theme.picture;
   if (is_file(folder + "/background.anim")) theme.moving = folder + "/background.anim";
+  if (is_file(folder + "/background.scene")) theme.scene = folder + "/background.scene";
   theme.icons = is_folder(folder + "/icons");
   theme.sounds = is_folder(folder + "/sounds");
   return theme;

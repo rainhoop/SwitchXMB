@@ -5,9 +5,11 @@
 #include "image_texture.hpp"
 #include "launcher/library.hpp"
 #include "launcher/p3t.hpp"
+#include "launcher/scene.hpp"
 #include "launcher/settings.hpp"
 #include "launcher/text.hpp"
 #include "launcher/theme.hpp"
+#include "page_heap.hpp"
 #include "sample_p3t.hpp"
 
 #include <atomic>
@@ -122,6 +124,103 @@ void test_pictures() {
 
 }  // namespace
 
+// Large blocks of memory come and go as pictures do.
+void test_page_heap() {
+  using xmb::PageHeap;
+  constexpr std::size_t kSize = 64u << 20;
+  constexpr std::size_t kReserve = 4u << 20;
+  static PageHeap heap;
+  char* const memory = static_cast<char*>(std::malloc(kSize));
+  const auto start = reinterpret_cast<std::uintptr_t>(memory);
+  heap.open(start, start + kSize, kReserve);
+  struct Block { unsigned char* at; std::size_t size; unsigned char mark; };
+  std::vector<Block> blocks;
+  std::uint32_t seed = 7;
+  const auto next = [&] { return seed = seed * 1664525u + 1013904223u, seed >> 8; };
+  const auto whole = [](const Block& b) {
+    for (std::size_t i = 0; i < b.size; i += 4096) if (b.at[i] != b.mark) return false;
+    return b.at[b.size - 1] == b.mark;
+  };
+  const auto fill = [](const Block& b) {
+    for (std::size_t i = 0; i < b.size; i += 4096) b.at[i] = b.mark;
+    b.at[b.size - 1] = b.mark;
+  };
+  bool good = true, aligned = true;
+  std::uintptr_t floor = start;
+  for (int round = 0; round < 200000 && good; ++round) {
+    const std::uint32_t what = next() % 10;
+    if (what < 5 || blocks.empty()) {
+      const std::size_t size = 60000 + next() % (next() % 8 == 0 ? 6000000 : 900000);
+      const std::size_t step = next() % 3 == 0 ? 0x20000 : 4096;
+      auto* const at = static_cast<unsigned char*>(heap.take(size, step, floor, next() % 50 == 0));
+      if (at == nullptr) {
+        for (int i = 0; i < 6 && !blocks.empty(); ++i) {
+          good = good && whole(blocks.back());
+          heap.give_back(blocks.back().at);
+          blocks.pop_back();
+        }
+        continue;
+      }
+      aligned = aligned && reinterpret_cast<std::uintptr_t>(at) % step == 0 && heap.owns(at) && heap.size_of(at) >= size;
+      blocks.push_back({at, size, static_cast<unsigned char>(next())});
+      fill(blocks.back());
+    } else if (what < 9) {
+      const std::size_t i = next() % blocks.size();
+      good = whole(blocks[i]);
+      heap.give_back(blocks[i].at);
+      blocks[i] = blocks.back();
+      blocks.pop_back();
+    } else {
+      Block& b = blocks[next() % blocks.size()];
+      good = whole(b);
+      const std::size_t size = std::max<std::size_t>(4096, b.size / 2 + next() % b.size);
+      if (heap.resize(b.at, size)) {
+        b.size = size;
+        fill(b);
+      }
+    }
+    floor = std::min(start + next() % (8u << 20), heap.low());
+    if (round % 1000 == 0) {
+      std::size_t sum = 0;
+      for (const Block& b : blocks) sum += heap.size_of(b.at);
+      good = good && sum == heap.sum().used;
+    }
+  }
+  for (const Block& b : blocks) good = good && whole(b);
+  for (const Block& b : blocks) heap.give_back(b.at);
+  check(good, "200000 large blocks keep their contents");
+  check(aligned, "and their alignment");
+  check(heap.sum().used == 0 && heap.low() >= start + kSize - kReserve - 4096 && !heap.sum().reserve_touched,
+        "all of the memory comes back in one piece");
+  void* const most = heap.take(kSize - kReserve - 8192, 4096, start, false);
+  check(most != nullptr && heap.take(1u << 20, 4096, start, false) == nullptr, "the reserve is not for pictures");
+  void* const driver = heap.take(1u << 20, 4096, start, true);
+  check(driver != nullptr && heap.sum().reserve_touched, "but for the graphics driver");
+  std::free(memory);
+}
+
+// A 3D scene from the file of a theme to its first seconds.
+void test_scene(const std::string& path) {
+  using namespace xmb;
+  SceneData scene;
+  check(read_scene(path, scene) && scene.actors.size() == 2 && scene.meshes.size() == 1 && scene.pictures.size() == 2,
+        "a 3D scene is read");
+  if (scene.actors.size() != 2 || scene.meshes.size() != 1) return;
+  const SceneMesh& mesh = scene.meshes[0];
+  check(mesh.indices == std::vector<std::uint16_t>{0, 1, 2, 2, 1, 3} && mesh.vertices.size() == 4 &&
+            mesh.vertices[3].x == 1.0f && mesh.vertices[3].u == 1.0f && mesh.vertices[2].v == 0.0f,
+        "its model has the right corners");
+  SceneScript script;
+  check(script.start(scene) && script.problem().empty(), "its script runs");
+  for (int i = 0; i < 61; ++i) script.update(1.0 / 60.0);
+  check(scene.actors[0].position[0] == 2.0f && std::abs(scene.actors[0].color[3] - 0.49f) < 0.02f,
+        "timers move it and colours change slowly");
+  for (int i = 0; i < 61; ++i) script.update(1.0 / 60.0);
+  check(scene.actors[0].color[3] == 0.0f && scene.actors[1].color[3] == 1.0f, "a change comes to its end");
+  const Matrix view = scene_view(scene.camera, 1.0f);
+  check(view[11] < 0.0f && view[0] > 0.0f, "the camera looks ahead");
+}
+
 int main() {
   using namespace xmb;
   mkdir("sdmc:/switch", 0777);
@@ -225,7 +324,10 @@ int main() {
           "its pictures are in order");
     check(film.frame_ms == 250 && film.fade_ms == 100, "its speed comes from the script");
     const Theme solid = scene_to("Solid", sample::packed_scene(sample::scene(true)));
-    check(solid.moving.empty() && solid.waves == 0, "a 3D scene is left out");
+    check(solid.moving.empty() && solid.scene.empty() && solid.waves == 0, "a scene without a camera is left out");
+    const Theme real = scene_to("Real", sample::packed_scene(sample::solid_scene()));
+    check(!real.scene.empty() && real.moving.empty() && !real.picture.empty() && real.waves == 4, "a 3D scene is a background");
+    test_scene(real.scene);
     const Theme painted = scene_to("Painted", sample::packed_scene(sample::scene(true, true)));
     const std::string still = contents(painted.picture);
     check(painted.moving.empty() && painted.waves == 4 && still.size() > 24 && still[18] == 5 && still[22] == 2,
@@ -259,11 +361,32 @@ int main() {
       import_p3t("sdmc:/hurt.p3t", std::string(kThemeDir) + "/Hurt");
     }
     check(true, "200 damaged scenes are survived");
+    const sample::Bytes models = sample::solid_scene();
+    for (int round = 0; round < 150; ++round) {
+      sample::Bytes hurt = models;
+      for (int i = 0; i < 6; ++i) hurt[next() % hurt.size()] = static_cast<std::uint8_t>(next());
+      // Most of the damage goes to the model and the script at the end.
+      for (int i = 0; i < 4; ++i) hurt[hurt.size() - 1 - next() % 1300] = static_cast<std::uint8_t>(next());
+      store("sdmc:/hurt.p3t", sample::theme({}, sample::packed_scene(hurt)));
+      import_p3t("sdmc:/hurt.p3t", std::string(kThemeDir) + "/Hurt");
+    }
+    check(true, "150 damaged 3D scenes are survived");
+    const std::string fine = contents(real.scene);
+    for (int round = 0; round < 400; ++round) {
+      std::string hurt = fine;
+      for (int i = 0; i < 4; ++i) hurt[next() % (i < 2 ? 200 : hurt.size())] = static_cast<char>(next());
+      write("sdmc:/hurt.scene", hurt);
+      SceneData scene;
+      SceneScript script;
+      if (read_scene("sdmc:/hurt.scene", scene) && script.start(scene)) script.update(1.0);
+    }
+    check(true, "400 damaged scene files are survived");
     write(std::string(kThemeDir) + "/Moving.p3t", "");
     store("sdmc:/switch/SwitchXMB/Flip.p3t", sample::theme({}, sample::packed_scene(good)));
     std::remove((std::string(kThemeDir) + "/Moving.p3t").c_str());
   }
 
+  test_page_heap();
   test_pictures();
 
   Library library;

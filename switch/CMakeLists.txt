@@ -19,6 +19,7 @@ pkg_check_modules(SDL2MIXER REQUIRED IMPORTED_TARGET SDL2_mixer)
 pkg_check_modules(GLES2 REQUIRED IMPORTED_TARGET glesv2)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
+pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(JANSSON REQUIRED IMPORTED_TARGET jansson)
 # --static: FFmpeg lists the libraries it needs as private ones.
@@ -35,6 +36,7 @@ add_executable(SwitchXMB
   src/ffmpeg_tables.c
   src/gpu_timer.cpp
   src/memory_stats.cpp
+  src/memory_switch.cpp
   ${XMB_SOURCES}
 )
 target_sources(SwitchXMB PRIVATE FILE_SET CXX_MODULES FILES ${XMB_MODULES})
@@ -42,8 +44,11 @@ xmb_target_options(SwitchXMB)
 target_link_libraries(SwitchXMB PRIVATE
   PkgConfig::PNG PkgConfig::JPEG PkgConfig::SDL2MIXER PkgConfig::SDL2IMAGE PkgConfig::SDL2 PkgConfig::GLES2
   PkgConfig::HARFBUZZ PkgConfig::FREETYPE PkgConfig::CURL PkgConfig::JANSSON
-  PkgConfig::FFMPEG)
+  PkgConfig::FFMPEG PkgConfig::ZLIB)
 target_link_options(SwitchXMB PRIVATE -Wl,-wrap,fatalThrow -Wl,-wrap,abort)  # crash.cpp
+foreach(name _malloc_r _free_r _calloc_r _realloc_r _memalign_r nouveau_mm_allocate nouveau_bo_new)
+  target_link_options(SwitchXMB PRIVATE "-Wl,-wrap,${name}")  # memory_switch.cpp
+endforeach()
 set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # The HOME menu replacement: a service in place of qlaunch and the loader that

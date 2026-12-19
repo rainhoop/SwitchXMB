@@ -6,6 +6,7 @@ module;
 #include "launcher/moving.hpp"
 #include "launcher/music.hpp"
 #include "launcher/platform.hpp"
+#include "launcher/scene.hpp"
 #include "launcher/settings.hpp"
 #include "launcher/text.hpp"
 #include "launcher/p3t.hpp"
@@ -50,6 +51,7 @@ module xmb.launcher;
 
 import xmb.render;
 
+#include "launcher/stage.hpp"
 #include "launcher/textures.hpp"
 
 namespace xmb {
@@ -542,6 +544,8 @@ struct Launcher::Impl {
   texture moving_next;
   int moving_at = -1;          // picture in moving_now
   int moving_after = -1;
+  SceneStage stage;            // or its 3D scene
+  double stage_time = 0.0;
   bool unpack_checked = false;
   Rgb top{};         // as drawn now
   Rgb bottom{};
@@ -1380,6 +1384,7 @@ struct Launcher::Impl {
   }
 
   void stop_moving() {
+    stage.stop(gfx);
     moving.stop();
     moving_at = -1;
     moving_after = -1;
@@ -1387,7 +1392,9 @@ struct Launcher::Impl {
   }
   void load_moving_background() {
     stop_moving();
-    if (theme.moving.empty() || gfx == nullptr) return;
+    if (gfx == nullptr) return;
+    if (!theme.scene.empty()) return stage.start(theme.scene, [this] { platform.prepare_worker(); });
+    if (theme.moving.empty()) return;
     moving.start(theme.moving, [this] { platform.prepare_worker(); });
   }
   // Uploads the picture of this moment, and the next one while they blend.
@@ -6702,6 +6709,8 @@ struct Launcher::Impl {
     const bool own = !wallpaper_now.empty() && wallpaper_now == theme.picture;
     const bool hidden = art_t * ui_t > 0.995f || cinema_t > 0.995f;
     const float blend = own && !hidden ? update_moving() : -1.0f;
+    const float staged = own && !hidden ? stage.update(*gfx, time - stage_time, scene.width(), scene.height()) : 0.0f;
+    stage_time = time;
     const bool film = settings.game_video == 2 && video_t > 0.004f && video_frame.width > 0;
     // Pictures stay as they are; only the bare waves need their edges smoothed.
     const bool bare = wallpaper_now.empty() && art_shown.empty() && !film;
@@ -6756,7 +6765,11 @@ struct Launcher::Impl {
         if (blend > 0.004f) gfx->draw_image(moving_next, at, color{1.0f, 1.0f, 1.0f, blend});
         veil(1.0f, 0.18f);
       } else {
-        cover(wallpaper_key, wallpaper_now, 1.0f, theme.ps3 && own ? 0.10f : 0.36f);
+        if (staged < 0.996f) cover(wallpaper_key, wallpaper_now, 1.0f, theme.ps3 && own ? 0.10f : 0.36f);
+        if (staged > 0.004f) {
+          gfx->draw_target(stage.picture(), whole, blend_mode::alpha, staged);
+          veil(staged, 0.10f);
+        }
       }
       cover(art_key, art_shown, art);
       if (film) {
@@ -7861,7 +7874,7 @@ int Launcher::background_percent() const {
 bool Launcher::settled() const {
   Impl& d = *impl_;
   if (d.loading() || d.booting || d.unpacking || d.scanning || d.asking || d.home_state_wanted || !d.unpack_checked || d.textures.busy()) return false;
-  if (d.moving.busy()) return false;
+  if (d.moving.busy() || d.stage.busy()) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);
     if (d.inbox.titles || d.inbox.photos || d.inbox.homebrew) return false;

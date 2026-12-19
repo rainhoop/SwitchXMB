@@ -1,6 +1,7 @@
 #include "launcher/p3t.hpp"
 
 #include "launcher/library.hpp"
+#include "launcher/scene.hpp"
 #include "launcher/theme.hpp"
 #include "image_file.hpp"
 #include "log.hpp"
@@ -20,6 +21,8 @@
 #include <utility>
 #include <vector>
 
+#include <zlib.h>
+
 extern "C" {
 #include "puff.h"
 }
@@ -30,11 +33,13 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 constexpr std::size_t kMaxFile = 64u << 20;
+constexpr std::size_t kMaxTable = 8u << 20;
 constexpr std::size_t kMaxPart = 16u << 20;
-constexpr std::size_t kMaxScene = 160u << 20;
+constexpr std::size_t kMaxScene = 160u << 20;  // unpacked, on the card
+constexpr std::size_t kMaxPictures = 40u << 20;  // of a 3D scene, in memory
 constexpr std::size_t kMaxMoving = 48u << 20;  // on the card
 // Raised when the importer learns something, so old folders are redone.
-constexpr const char* kImportMark = "import=3";
+constexpr const char* kImportMark = "import=4";
 
 // Read-only view; every access is checked because the file is not trusted.
 struct View {
@@ -53,6 +58,12 @@ struct View {
   [[nodiscard]] std::uint32_t u16(std::size_t at) const {
     if (size < 2 || at > size - 2) return 0;
     return static_cast<std::uint32_t>(data[at]) << 8 | data[at + 1];
+  }
+  [[nodiscard]] float f32(std::size_t at) const {
+    const std::uint32_t bits = u32(at);
+    float out = 0.0f;
+    std::memcpy(&out, &bits, sizeof(out));
+    return std::isfinite(out) ? out : 0.0f;
   }
   // For compiled scripts, which are little-endian.
   [[nodiscard]] std::uint32_t le32(std::size_t at) const {
@@ -81,23 +92,125 @@ Bytes unpack(View raw, std::size_t limit) {
   return out;
 }
 
-// The file is a header, a tree of named elements, tables of ids and strings,
-// and the packed files themselves. All numbers are big-endian.
+// A file on the card. Themes unpack to a hundred megabytes, so only the part
+// that is looked at is in memory.
+class OnCard {
+ public:
+  OnCard() = default;
+  ~OnCard() { close(); }
+  OnCard(const OnCard&) = delete;
+  OnCard& operator=(const OnCard&) = delete;
+
+  bool open(const std::string& path, std::size_t most) {
+    close();
+    file_ = std::fopen(path.c_str(), "rb");
+    if (file_ == nullptr) return false;
+    std::fseek(file_, 0, SEEK_END);
+    const long size = std::ftell(file_);
+    size_ = size > 0 && static_cast<std::size_t>(size) <= most ? static_cast<std::size_t>(size) : 0;
+    return size_ > 0;
+  }
+  void close() {
+    if (file_ != nullptr) std::fclose(file_);
+    file_ = nullptr;
+    size_ = 0;
+  }
+  [[nodiscard]] std::size_t size() const { return size_; }
+  // As much of the wanted part as there is.
+  [[nodiscard]] Bytes read(std::size_t at, std::size_t length, std::size_t most) const {
+    if (at >= size_) return {};
+    Bytes out(std::min({length, size_ - at, most}));
+    if (std::fseek(file_, static_cast<long>(at), SEEK_SET) != 0 ||
+        std::fread(out.data(), 1, out.size(), file_) != out.size()) {
+      return {};
+    }
+    return out;
+  }
+  // Writes a part to another file, unpacked when it is a zlib stream.
+  bool spread(std::size_t at, std::size_t length, bool packed, const std::string& path, std::size_t most) const {
+    if (at >= size_ || std::fseek(file_, static_cast<long>(at), SEEK_SET) != 0) return false;
+    length = std::min(length, size_ - at);
+    std::FILE* to = std::fopen(path.c_str(), "wb");
+    if (to == nullptr) return false;
+    constexpr std::size_t kStep = 128u << 10;
+    Bytes in(kStep);
+    Bytes out(packed ? kStep : 0);
+    z_stream stream{};
+    bool good = !packed || inflateInit(&stream) == Z_OK;
+    bool end = false;
+    std::size_t written = 0;
+    while (good && length > 0 && !end) {
+      const std::size_t part = std::min(length, in.size());
+      good = std::fread(in.data(), 1, part, file_) == part;
+      length -= part;
+      if (!packed) {
+        good = good && std::fwrite(in.data(), 1, part, to) == part;
+        written += part;
+        continue;
+      }
+      stream.next_in = in.data();
+      stream.avail_in = static_cast<uInt>(part);
+      while (good && !end && (stream.avail_in > 0 || stream.avail_out == 0)) {
+        stream.next_out = out.data();
+        stream.avail_out = static_cast<uInt>(out.size());
+        const int result = inflate(&stream, Z_NO_FLUSH);
+        if (result == Z_BUF_ERROR) break;
+        good = result == Z_OK || result == Z_STREAM_END;
+        end = result == Z_STREAM_END;
+        const std::size_t made = out.size() - stream.avail_out;
+        written += made;
+        const bool kept = written <= most && std::fwrite(out.data(), 1, made, to) == made;
+        good = good && kept;
+      }
+    }
+    if (packed) inflateEnd(&stream);
+    // A wrong checksum at the end does not matter: everything is there by then.
+    const bool closed = std::fclose(to) == 0;
+    return closed && written > 0 && (good || (packed && stream.avail_in <= 4 && length == 0));
+  }
+
+ private:
+  std::FILE* file_ = nullptr;
+  std::size_t size_ = 0;
+};
+
+// The file is a header, a tree of named elements, tables of ids, strings and
+// numbers, and the packed files themselves. All numbers are big-endian.
 struct Archive {
-  View tree, ids, strings, files;
+  OnCard card;
+  Bytes tables[4];
+  View tree, ids, strings, floats;
+  std::size_t files_at = 0;
+  std::size_t files_size = 0;
 
   struct Element {
     std::size_t at = 0;
     std::string name;
   };
 
-  bool open(View file, const char* magic) {
-    if (file.size < 0x40 || std::memcmp(file.data, magic, 4) != 0) return false;
-    tree = file.part(file.u32(0x08), file.u32(0x0C));
-    ids = file.part(file.u32(0x10), file.u32(0x14));
-    strings = file.part(file.u32(0x18), file.u32(0x1C));
-    files = file.part(file.u32(0x30), file.u32(0x34));
-    return tree.size >= 28;
+  // "" or what is wrong.
+  std::string open(const std::string& path, std::size_t most, const char* magic) {
+    if (!card.open(path, most)) return "cannot read";
+    const Bytes head = card.read(0, 0x40, 0x40);
+    const View h{head.data(), head.size()};
+    if (h.size < 0x40 || std::memcmp(h.data, magic, 4) != 0) return "wrong kind of file";
+    constexpr std::array<std::size_t, 4> kPlaces{0x08, 0x10, 0x18, 0x28};
+    const std::array<View*, 4> views{&tree, &ids, &strings, &floats};
+    for (std::size_t i = 0; i < kPlaces.size(); ++i) {
+      tables[i] = card.read(h.u32(kPlaces[i]), h.u32(kPlaces[i] + 4), kMaxTable);
+      *views[i] = {tables[i].data(), tables[i].size()};
+    }
+    files_at = h.u32(0x30);
+    files_size = files_at < card.size() ? std::min<std::size_t>(h.u32(0x34), card.size() - files_at) : 0;
+    return tree.size >= 28 ? "" : "damaged";
+  }
+
+  // Where the file of an attribute lies: {0, 0} = there is none.
+  [[nodiscard]] std::pair<std::size_t, std::size_t> place(const Element& element, std::string_view name) const {
+    const std::size_t at = attribute(element, name);
+    if (at == 0 || tree.u32(at) != 6 || tree.u32(at + 4) >= files_size) return {0, 0};
+    const std::size_t from = tree.u32(at + 4);
+    return {files_at + from, std::min<std::size_t>(tree.u32(at + 8), files_size - from)};
   }
 
   [[nodiscard]] std::vector<Element> elements() const {
@@ -135,16 +248,29 @@ struct Archive {
     const std::size_t at = attribute(element, name);
     return at != 0 && tree.u32(at) == 1 ? static_cast<int>(tree.u32(at + 4)) : fallback;
   }
+  [[nodiscard]] float real(const Element& element, std::string_view name, float fallback) const {
+    const std::size_t at = attribute(element, name);
+    if (at == 0) return fallback;
+    if (tree.u32(at) == 1) return static_cast<float>(static_cast<std::int32_t>(tree.u32(at + 4)));
+    return tree.u32(at) == 2 ? tree.f32(at + 4) : fallback;
+  }
+  void reals(const Element& element, std::string_view name, Four& out) const {
+    const std::size_t at = attribute(element, name);
+    if (at == 0 || tree.u32(at) != 5) return;
+    const std::size_t count = std::min<std::size_t>(tree.u32(at + 8), out.size());
+    for (std::size_t i = 0; i < count; ++i) out[i] = floats.f32((tree.u32(at + 4) + i) * 4);
+  }
   // Pictures and sounds are zlib streams, photos are stored as they are.
   [[nodiscard]] Bytes file(const Element& element, std::string_view name) const {
-    const std::size_t at = attribute(element, name);
-    if (at == 0 || tree.u32(at) != 6) return {};
-    const View raw = files.part(tree.u32(at + 4), tree.u32(at + 8));
-    if (raw.size > 6 && (raw.data[0] & 0x0F) == 8 && raw.u16(0) % 31 == 0) {
-      if (Bytes out = unpack(raw, kMaxPart); !out.empty()) return out;
+    const auto [at, size] = place(element, name);
+    Bytes raw = card.read(at, size, kMaxPart);
+    const View view{raw.data(), raw.size()};
+    if (is_packed(view)) {
+      if (Bytes out = unpack(view, kMaxPart); !out.empty()) return out;
     }
-    return raw.size > 0 ? Bytes(raw.data, raw.data + raw.size) : Bytes{};
+    return raw;
   }
+  static bool is_packed(View raw) { return raw.size > 6 && (raw.data[0] & 0x0F) == 8 && raw.u16(0) % 31 == 0; }
 };
 
 struct Picture {
@@ -210,7 +336,7 @@ bool write_picture(const std::string& path, const Picture& picture) {
 // A RAF file is the same kind of tree: actors (a model with a material),
 // materials, textures and a compiled script. Most dynamic themes made from a
 // video are a pack of pictures on one flat model, switched by the script.
-// Those are turned into a MovingPicture; scenes with real 3D are not.
+// Those are turned into a MovingPicture, real 3D into a file of scene.hpp.
 
 int block_size(int format) { return format == 1 ? 8 : 16; }
 
@@ -219,17 +345,21 @@ struct Frame {
   int height = 0;
   int format = -1;
   std::size_t pitch = 0;  // bytes between rows of blocks (or pixels), 0 = swizzled
-  View pixels;
+  std::size_t at = 0;     // where its pixels lie in its file
+  std::size_t length = 0;
+  int file = -1;
+  View pixels;            // once they are read
 };
 
-Frame read_gtf(View file) {
+// `file` is the beginning of a file of `whole` bytes.
+Frame read_gtf(View file, std::size_t whole, int smallest) {
   Frame out;
   if (file.size < 48 || file.data[27] != 0) return out;
   const int kind = file.data[24] & ~0x60;
   const bool linear = (file.data[24] & 0x20) != 0;
   out.width = static_cast<int>(file.u16(32));
   out.height = static_cast<int>(file.u16(34));
-  if (out.width < 16 || out.height < 16 || out.width > 2048 || out.height > 2048) return out;
+  if (out.width < smallest || out.height < smallest || out.width > 2048 || out.height > 2048) return out;
   const int format = kind == 0x86 ? 1 : kind == 0x87 ? 3 : kind == 0x88 ? 5 : kind == 0x85 ? 0 : -1;
   if (format < 0) return out;
   const auto w = static_cast<std::size_t>(out.width);
@@ -237,9 +367,10 @@ Frame read_gtf(View file) {
   const std::size_t tight = format == 0 ? w * 4 : (w + 3) / 4 * static_cast<std::size_t>(block_size(format));
   const std::size_t rows = format == 0 ? h : (h + 3) / 4;
   out.pitch = linear && file.u32(40) >= tight ? file.u32(40) : format == 0 && !linear ? 0 : tight;
-  out.pixels = file.part(file.u32(16), file.u32(20));
+  out.at = file.u32(16);
+  out.length = out.at < whole ? std::min<std::size_t>(file.u32(20), whole - out.at) : 0;
   const std::size_t need = out.pitch == 0 ? tight * rows : out.pitch * (rows - 1) + tight;
-  if (out.pixels.size >= need) out.format = format;
+  if (out.length >= need) out.format = format;
   return out;
 }
 
@@ -358,13 +489,16 @@ void put_le(std::FILE* file, int value) {
 
 // A 3D scene stands in front of a painted backdrop: the picture that covers the
 // most and hides what is behind it. Empty when there is none.
-Frame backdrop(const std::vector<Frame>& pictures) {
+template <typename Read>
+Frame backdrop(const std::vector<Frame>& pictures, Read read) {
   Frame best;
-  for (const Frame& one : pictures) {
+  for (Frame one : pictures) {
     const float aspect = static_cast<float>(one.width) / static_cast<float>(std::max(one.height, 1));
     if (one.format < 0 || one.width < 1024 || one.height < 512 || aspect < 0.95f || aspect > 2.5f) continue;
     if (one.width * one.height <= best.width * best.height) continue;
     Bytes data(MovingPicture{.width = one.width, .height = one.height, .format = one.format}.frame_size());
+    const Bytes held = read(one);
+    if (held.empty()) continue;
     copy_frame(one, data.data());
     const std::size_t step = one.format == 0 ? 4 : static_cast<std::size_t>(block_size(one.format));
     double solid = 0.0;
@@ -377,6 +511,7 @@ Frame backdrop(const std::vector<Frame>& pictures) {
     }
     if (solid < 0.6 * static_cast<double>(count)) continue;
     best = one;
+    best.pixels = {};
   }
   return best;
 }
@@ -397,18 +532,153 @@ Picture to_screen(Picture in) {
   return out;
 }
 
-// Writes background.anim and the first picture as background.png. Returns ""
-// or why the scene cannot be shown.
-std::string import_scene(Bytes packed, const std::string& folder) {
-  Bytes raw;
-  if (packed.size() > 16 && std::memcmp(packed.data(), "_RAF", 4) == 0) {
-    raw = unpack({packed.data() + 8, packed.size() - 8}, kMaxScene);
-  } else {
-    raw = std::move(packed);
+// Runs the script once on a copy of the actors: "" or why it stops.
+std::string check_script(const SceneData& scene) {
+  SceneData copy;
+  copy.actors = scene.actors;
+  copy.camera = scene.camera;
+  copy.light = scene.light;
+  copy.script = scene.script;
+  SceneScript script;
+  (void)script.start(copy);
+  for (int i = 0; i < 60; ++i) script.update(1.0 / 30.0);
+  return script.problem();
+}
+
+// Collects the models, pictures and places of a real scene. "" or what is
+// missing. Animated skeletons stand in the pose of the model.
+template <typename Elements, typename Links, typename Look, typename Pixels, typename Content>
+std::string build_scene(const Archive& scene, const Elements& elements, const Links& materials, const Links& textures,
+                        Look picture, Pixels pixels, Content content, int script, SceneData& out) {
+  std::vector<std::string> model_names;
+  std::vector<std::pair<std::string, std::string>> effects;  // material -> how it is drawn
+  std::vector<int> geometry;
+  std::vector<std::pair<int, bool>> repeats;  // file -> tiled
+  for (const Archive::Element& e : elements) {
+    if (e.name == "model") model_names.push_back(scene.text(e, "id"));
+    if (e.name == "geometry" && model_names.size() == geometry.size() + 1) geometry.push_back(scene.number(e, "fileindex", -1));
+    if (e.name == "material") effects.emplace_back(scene.text(e, "id"), scene.text(e, "effect"));
+    if (e.name == "texture") {
+      repeats.emplace_back(scene.number(e, "fileindex", -1), scene.number(e, "wrap_s", 1) == 1 || scene.number(e, "wrap_t", 1) == 1);
+    }
+    if (e.name == "camera" && out.camera.id.empty()) {
+      SceneCamera& c = out.camera;
+      c.id = scene.text(e, "id");
+      scene.reals(e, "position", c.position);
+      scene.reals(e, "direction", c.direction);
+      scene.reals(e, "up", c.up);
+      c.angle = scene.real(e, "yfov", c.angle);
+      c.height = scene.number(e, "type", 0) == 1 ? scene.real(e, "ymag", 0.0f) : 0.0f;
+      c.near_plane = scene.real(e, "znear", c.near_plane);
+      c.far_plane = scene.real(e, "zfar", c.far_plane);
+    }
+    if (e.name == "light" && !out.light.on && scene.number(e, "type", 0) == 0) {
+      out.light.on = true;
+      scene.reals(e, "color", out.light.color);
+      scene.reals(e, "position", out.light.position);
+      Four fading{1.0f, 0.0f, 0.0f, 0.0f};
+      scene.reals(e, "attenuation", fading);
+      out.light.fading = std::max(fading[0], 0.01f);
+    }
   }
-  packed = {};  // these are tens of megabytes
+  if (out.camera.id.empty()) return "no camera";
+  geometry.resize(model_names.size(), -1);
+  std::vector<int> model_of(model_names.size(), -1);
+  std::vector<std::pair<int, int>> picture_of;  // file -> place in out.pictures
+  (void)textures;
+  std::size_t bytes = 0;
+  std::size_t corners = 0;
+  for (const Archive::Element& e : elements) {
+    if (e.name != "actor") continue;
+    SceneActor actor;
+    actor.id = scene.text(e, "id");
+    const auto found = std::find(model_names.begin(), model_names.end(), scene.text(e, "model"));
+    const std::string material = scene.text(e, "material");
+    if (found == model_names.end()) continue;
+    const auto m = static_cast<std::size_t>(found - model_names.begin());
+    if (model_of[m] < 0) {
+      const Bytes file = content(geometry[m]);
+      const std::size_t first = out.meshes.size();
+      if (!read_edge_model(file.data(), file.size(), out.meshes)) return "model " + model_names[m] + " not readable";
+      std::vector<int> parts;
+      for (std::size_t i = first; i < out.meshes.size(); ++i) {
+        parts.push_back(static_cast<int>(i));
+        corners += out.meshes[i].vertices.size();
+      }
+      model_of[m] = static_cast<int>(out.models.size());
+      out.models.push_back(std::move(parts));
+      if (corners > 400'000) return "too many corners";
+    }
+    actor.model = model_of[m];
+    const auto link = std::find_if(materials.begin(), materials.end(), [&](const auto& one) { return one.first == material; });
+    const int file = link != materials.end() ? link->second : -1;
+    const auto known = std::find_if(picture_of.begin(), picture_of.end(), [&](const auto& one) { return one.first == file; });
+    if (known != picture_of.end()) {
+      actor.picture = known->second;
+    } else if (file >= 0) {
+      Frame frame = picture(file, 4);
+      if (frame.format < 0) return "a picture of an unknown kind";
+      ScenePicture one{.width = frame.width, .height = frame.height, .format = frame.format, .repeat = true, .data = {}};
+      const auto tiled = std::find_if(repeats.begin(), repeats.end(), [&](const auto& r) { return r.first == file; });
+      one.repeat = tiled == repeats.end() || tiled->second;
+      one.data.resize(MovingPicture{.width = frame.width, .height = frame.height, .format = frame.format}.frame_size());
+      bytes += one.data.size();
+      if (bytes > kMaxPictures) return "too many pictures";
+      const Bytes held = pixels(frame);
+      if (held.empty()) return "a picture cannot be read";
+      copy_frame(frame, one.data.data());
+      actor.picture = static_cast<int>(out.pictures.size());
+      picture_of.emplace_back(file, actor.picture);
+      out.pictures.push_back(std::move(one));
+    }
+    const auto effect = std::find_if(effects.begin(), effects.end(), [&](const auto& one) { return one.first == material; });
+    const std::string how = effect != effects.end() ? effect->second : std::string{};
+    actor.lit = how.find("lighting") != how.npos;
+    actor.see_through = how.find("alpha_0") == how.npos;
+    actor.writes_depth = how.find("depth_0") == how.npos;
+    scene.reals(e, "position", actor.position);
+    scene.reals(e, "rotation", actor.rotation);
+    scene.reals(e, "scale", actor.scale);
+    scene.reals(e, "color", actor.color);
+    scene.reals(e, "uv_offset", actor.uv_offset);
+    scene.reals(e, "uv_scale", actor.uv_scale);
+    out.actors.push_back(std::move(actor));
+    if (out.actors.size() > 2000) return "too many actors";
+  }
+  if (out.actors.empty()) return "nothing in it";
+  out.script = content(script);
+  return {};
+}
+
+// Puts the unpacked scene beside the theme.
+bool unpack_scene(const Archive& theme, const Archive::Element& element, const std::string& to) {
+  const auto [at, size] = theme.place(element, "anim");
+  Bytes head = theme.card.read(at, 16, 16);
+  if (head.size() < 16) return false;
+  const auto is_raf = [](const Bytes& bytes) { return bytes.size() >= 16 && std::memcmp(bytes.data(), "_RAF", 4) == 0; };
+  if (is_raf(head)) return theme.card.spread(at + 8, size - 8, true, to, kMaxScene);
+  if (!Archive::is_packed({head.data(), head.size()})) return theme.card.spread(at, size, false, to, kMaxScene);
+  // packed twice
+  const std::string between = to + "2";
+  bool good = theme.card.spread(at, size, true, between, kMaxScene);
+  {
+    OnCard inner;
+    good = good && inner.open(between, kMaxScene);
+    const bool again = good && is_raf(inner.read(0, 16, 16));
+    good = good && inner.spread(again ? 8 : 0, inner.size(), again, to, kMaxScene);
+  }
+  std::remove(between.c_str());
+  return good;
+}
+
+// Writes background.anim or background.scene, and a still as background.png.
+// `spare` is the still when the scene has no picture for it. Returns "" or why
+// the scene cannot be shown.
+std::string import_scene(const std::string& unpacked, const std::string& folder, const Picture* spare) {
   Archive scene;
-  if (!scene.open({raw.data(), raw.size()}, "RAFO")) return "scene not readable";
+  if (const std::string problem = scene.open(unpacked, kMaxScene, "RAFO"); !problem.empty()) {
+    return "scene not readable: " + problem;
+  }
   const std::vector<Archive::Element> elements = scene.elements();
   using Links = std::vector<std::pair<std::string, int>>;
   const auto named = [](const Links& list, const std::string& id) {
@@ -436,11 +706,26 @@ std::string import_scene(Bytes packed, const std::string& folder) {
   for (const auto& [id, texture] : uses) {
     if (named(materials, id) < 0) materials.emplace_back(id, named(textures, texture));
   }
-  const auto content = [&](int index) -> View {
-    if (index < 0 || index >= static_cast<int>(files.size())) return {};
-    const std::size_t at = scene.attribute(*files[static_cast<std::size_t>(index)], "src");
-    if (at == 0 || scene.tree.u32(at) != 6) return {};
-    return scene.files.part(scene.tree.u32(at + 4), scene.tree.u32(at + 8));
+  const auto place = [&](int index) -> std::pair<std::size_t, std::size_t> {
+    if (index < 0 || index >= static_cast<int>(files.size())) return {0, 0};
+    return scene.place(*files[static_cast<std::size_t>(index)], "src");
+  };
+  const auto content = [&](int index) {
+    const auto [at, size] = place(index);
+    return scene.card.read(at, size, kMaxPart);
+  };
+  const auto picture = [&](int index, int smallest = 16) {  // without its pixels
+    const auto [at, size] = place(index);
+    const Bytes head = scene.card.read(at, 64, 64);
+    Frame out = read_gtf({head.data(), head.size()}, size, smallest);
+    out.file = index;
+    return out;
+  };
+  const auto pixels = [&](Frame& frame) {  // the result has to outlive the use of the frame
+    Bytes out = scene.card.read(place(frame.file).first + frame.at, frame.length, kMaxPart);
+    if (out.size() != frame.length) out.clear();
+    frame.pixels = {out.data(), out.size()};
+    return out;
   };
   // The model most actors share carries the pictures.
   std::string model;
@@ -457,7 +742,7 @@ std::string import_scene(Bytes packed, const std::string& folder) {
   std::vector<Frame> frames;
   for (const Actor& actor : actors) {
     if (actor.model != model) continue;
-    const Frame frame = read_gtf(content(named(materials, actor.material)));
+    const Frame frame = picture(named(materials, actor.material));
     if (frame.format < 0 || frame.width < 256 || frame.height < 128) continue;
     if (!frames.empty() && (frame.width != frames[0].width || frame.height != frames[0].height ||
                             frame.format != frames[0].format)) {
@@ -465,21 +750,49 @@ std::string import_scene(Bytes packed, const std::string& folder) {
     }
     frames.push_back(frame);
   }
-  if (frames.empty() || frames.size() * 10 < actors.size() * 6) {
-    std::vector<Frame> all;
-    for (const auto& [id, file] : textures) all.push_back(read_gtf(content(file)));
-    const Frame still = backdrop(all);
-    if (still.format < 0) return "3D scene without a backdrop";
-    Bytes data(MovingPicture{.width = still.width, .height = still.height, .format = still.format}.frame_size());
-    copy_frame(still, data.data());
-    std::remove((folder + kMovingFile).c_str());  // of an earlier import
-    if (!write_picture(folder + "/background.png",
-                       to_screen(decode(still.width, still.height, still.format, data.data())))) {
-      return "cannot write";
+  std::remove((folder + kMovingFile).c_str());  // of an earlier import
+  std::remove((folder + kSceneFile).c_str());
+  const bool flip_book = !frames.empty() && frames.size() * 10 >= actors.size() * 6;
+  // A few slides with a moving camera are a small scene as well.
+  if (!flip_book || frames.size() <= 12) {
+    SceneData data;
+    std::string problem = build_scene(scene, elements, materials, textures, picture, pixels, content, script, data);
+    if (problem.empty() && !write_scene(folder + kSceneFile, data)) problem = "cannot write";
+    if (problem.empty()) {
+      const std::string script_problem = check_script(data);
+      log_line("[theme] 3D scene: %zu actors, %zu models, %zu pictures%s%s", data.actors.size(), data.models.size(),
+               data.pictures.size(), script_problem.empty() ? "" : ", script: ", script_problem.c_str());
+    } else {
+      log_line("[theme] 3D scene stands still: %s", problem.c_str());
     }
-    log_line("[theme] 3D scene of %d parts: its backdrop %dx%d stands still", static_cast<int>(actors.size()),
-             still.width, still.height);
-    return {};
+    if (!flip_book) {
+      data = {};
+      std::vector<Frame> all;
+      for (const auto& [id, file] : textures) all.push_back(picture(file));
+      Frame still = backdrop(all, pixels);
+      Picture shown;
+      if (still.format >= 0) {
+        Bytes tight(MovingPicture{.width = still.width, .height = still.height, .format = still.format}.frame_size());
+        const Bytes held = pixels(still);
+        if (held.empty()) return "cannot read";
+        copy_frame(still, tight.data());
+        shown = to_screen(decode(still.width, still.height, still.format, tight.data()));
+      } else if (problem.empty() && spare != nullptr) {
+        shown = to_screen(*spare);
+      } else {
+        return "3D scene without a backdrop";
+      }
+      return write_picture(folder + "/background.png", shown) ? "" : "cannot write";
+    }
+    if (problem.empty()) {
+      Bytes tight(MovingPicture{.width = frames[0].width, .height = frames[0].height, .format = frames[0].format}.frame_size());
+      const Bytes held = pixels(frames[0]);
+      if (held.empty()) return "cannot read";
+      copy_frame(frames[0], tight.data());
+      return write_picture(folder + "/background.png", decode(frames[0].width, frames[0].height, frames[0].format, tight.data()))
+                 ? ""
+                 : "cannot write";
+    }
   }
 
   MovingPicture moving;
@@ -487,7 +800,8 @@ std::string import_scene(Bytes packed, const std::string& folder) {
   moving.height = frames[0].height;
   moving.format = frames[0].format;
   const std::size_t size = moving.frame_size();
-  const View code = content(script);
+  const Bytes script_file = content(script);
+  const View code{script_file.data(), script_file.size()};
   const bool slides = frames.size() <= 12;
   float seconds = script_number(code, "duration");
   float fade = script_number(code, "switch_time");
@@ -501,6 +815,8 @@ std::string import_scene(Bytes packed, const std::string& folder) {
       static_cast<int>(std::clamp(fade * 1000.0f, 0.0f, static_cast<float>(moving.frame_ms) * 0.5f));
 
   Bytes one(size);
+  Bytes held = pixels(frames[0]);
+  if (held.empty()) return "cannot read";
   copy_frame(frames[0], one.data());
   if (!write_picture(folder + "/background.png", decode(moving.width, moving.height, moving.format, one.data()))) {
     return "cannot write";
@@ -515,8 +831,11 @@ std::string import_scene(Bytes packed, const std::string& folder) {
   }
   bool ok = true;
   for (std::size_t i = 0; ok && i < frames.size(); i += step) {
-    copy_frame(frames[i], one.data());
-    ok = std::fwrite(one.data(), 1, size, file) == size;
+    held = {};
+    held = pixels(frames[i]);
+    if (held.empty()) ok = false;
+    if (ok) copy_frame(frames[i], one.data());
+    ok = ok && std::fwrite(one.data(), 1, size, file) == size;
   }
   ok = std::fclose(file) == 0 && ok;
   if (!ok) {
@@ -674,21 +993,10 @@ std::vector<Found> unpacked_files() {
 }  // namespace
 
 std::string import_p3t(const std::string& path, const std::string& folder) {
-  Bytes bytes;
-  {
-    std::FILE* file = std::fopen(path.c_str(), "rb");
-    if (file == nullptr) return "cannot open";
-    std::fseek(file, 0, SEEK_END);
-    const long size = std::ftell(file);
-    std::fseek(file, 0, SEEK_SET);
-    const bool fits = size > 0 && static_cast<std::size_t>(size) <= kMaxFile;
-    if (fits) bytes.resize(static_cast<std::size_t>(size));
-    const bool ok = fits && std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    std::fclose(file);
-    if (!ok) return "cannot read";
-  }
   Archive archive;
-  if (!archive.open({bytes.data(), bytes.size()}, "P3TF")) return "not a PS3 theme";
+  if (std::string problem = archive.open(path, kMaxFile, "P3TF"); !problem.empty()) {
+    return problem == "cannot read" ? problem : "not a PS3 theme";
+  }
   const std::vector<Archive::Element> elements = archive.elements();
 
   mkdir(kThemeDir, 0777);
@@ -700,13 +1008,15 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
   Rgb bottom{0.42f, 0.44f, 0.48f};
   bool background = false;
   std::string moving;  // why the moving background is missing
+  std::optional<Picture> preview;
   int icons = 0;
   int sounds = 0;
   for (const Archive::Element& element : elements) {
     if (element.name == "info") {
       name = archive.text(element, "name");
       author = archive.text(element, "author");
-      if (const auto preview = read_gim(archive.file(element, "preview"))) {
+      preview = read_gim(archive.file(element, "preview"));
+      if (preview) {
         top = average(*preview, 0.0f, 0.4f);
         bottom = average(*preview, 0.6f, 1.0f);
         if (!write_picture(folder + "/preview.png", *preview)) return "cannot write";
@@ -724,7 +1034,17 @@ std::string import_p3t(const std::string& path, const std::string& folder) {
         if (!background) return "cannot write";
       }
       if (!background && archive.attribute(element, "anim") != 0) {
-        moving = import_scene(archive.file(element, "anim"), folder);
+        const std::string unpacked = folder + "/scene.tmp";
+        moving = "cannot unpack the scene";
+        try {
+          if (unpack_scene(archive, element, unpacked)) {
+            moving = import_scene(unpacked, folder, preview ? &*preview : nullptr);
+          }
+        } catch (const std::bad_alloc&) {
+          std::remove(unpacked.c_str());
+          throw;
+        }
+        std::remove(unpacked.c_str());
         background = moving.empty();
       }
     } else if (element.name == "icon") {

@@ -7,7 +7,8 @@ set(XMB_REPOSITORY "rainhoop/SwitchXMB")  # where updates come from, on GitHub
 # Every shader is compiled into the binary as a string constant.
 foreach(shader
     fullscreen.vert gradient.frag silk.vert silk.frag quad.vert texture.frag
-    text.frag rounded_rect.vert rounded_rect.frag glass.frag blur.frag smooth.frag video.frag)
+    text.frag rounded_rect.vert rounded_rect.frag glass.frag blur.frag smooth.frag video.frag
+    scene.vert scene.frag)
   string(REPLACE ".vert" "_VERTEX_SHADER" name "${shader}")
   string(REPLACE ".frag" "_FRAGMENT_SHADER" name "${name}")
   string(TOUPPER "${name}" name)
@@ -26,6 +27,8 @@ set(XMB_SOURCES
   "${XMB_SRC}/launcher/theme.cpp"
   "${XMB_SRC}/launcher/text.cpp"
   "${XMB_SRC}/launcher/p3t.cpp"
+  "${XMB_SRC}/launcher/scene.cpp"
+  "${XMB_SRC}/launcher/scene_script.cpp"
   "${XMB_SRC}/launcher/audio.cpp"
   "${XMB_SRC}/launcher/music.cpp"
   "${XMB_SRC}/launcher/video.cpp"

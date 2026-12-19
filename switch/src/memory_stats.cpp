@@ -1,22 +1,8 @@
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE 1  // sbrk()
-#endif
 #include "memory_stats.hpp"
 
 #include "log.hpp"
 
 #include <switch.h>
-
-#include <malloc.h>
-#include <unistd.h>
-
-extern "C" char* fake_heap_end;
-
-std::size_t heap_free() {
-  const auto top = reinterpret_cast<std::uintptr_t>(sbrk(0));
-  const auto end = reinterpret_cast<std::uintptr_t>(fake_heap_end);
-  return (end > top ? end - top : 0) + static_cast<std::size_t>(mallinfo().fordblks);
-}
 
 namespace {
 

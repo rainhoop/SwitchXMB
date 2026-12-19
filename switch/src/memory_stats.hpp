@@ -3,8 +3,17 @@
 #include <cstddef>
 #include <cstdint>
 
-// What malloc can still hand out.
-std::size_t heap_free();
+// The memory of the program (memory_switch.cpp).
+struct HeapState {
+  std::size_t free = 0;        // everything malloc can still hand out
+  std::size_t small_free = 0;  // of it only for small pieces
+  std::size_t largest = 0;     // the largest single block there is a place for
+  std::size_t pages_used = 0;  // in large blocks
+  bool reserve_touched = false;
+};
+HeapState heap_state();
+std::size_t heap_free();   // free for pictures and other large blocks
+void log_large_blocks();
 
 // Per-process memory usage from svcGetInfo.
 // InfoType_UsedMemorySize / InfoType_TotalMemorySize with CUR_PROCESS_HANDLE

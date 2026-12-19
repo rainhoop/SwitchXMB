@@ -3,6 +3,7 @@
 // any file of a real theme.
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -87,6 +88,7 @@ struct Node {
   std::string id;
   std::vector<Node> children;
   std::vector<std::pair<std::string, std::uint32_t>> numbers = {};
+  std::vector<std::pair<std::string, std::vector<float>>> reals = {};
 };
 
 class Writer {
@@ -97,13 +99,13 @@ class Writer {
     word(out, magic);
     put(out, 0x110, 4);
     std::uint32_t at = 0x40;
-    for (const Bytes* part : {&tree_, &ids_, &strings_, &none_, &none_, &files_}) {
+    for (const Bytes* part : {&tree_, &ids_, &strings_, &none_, &floats_, &files_}) {
       put(out, at, 4);
       put(out, static_cast<std::uint32_t>(part->size()), 4);
       at += static_cast<std::uint32_t>(part->size());
     }
     while (out.size() < 0x40) out.push_back(0);
-    for (const Bytes* part : {&tree_, &ids_, &strings_, &files_}) {
+    for (const Bytes* part : {&tree_, &ids_, &strings_, &floats_, &files_}) {
       out.insert(out.end(), part->begin(), part->end());
     }
     return out;
@@ -124,7 +126,7 @@ class Writer {
   std::uint32_t node(const Node& n, std::uint32_t parent) {
     const auto at = static_cast<std::uint32_t>(tree_.size());
     put(tree_, text(n.name), 4);
-    put(tree_, static_cast<std::uint32_t>(n.texts.size() + n.numbers.size() + n.files.size() + (n.id.empty() ? 0 : 1)), 4);
+    put(tree_, static_cast<std::uint32_t>(n.texts.size() + n.numbers.size() + n.reals.size() + n.files.size() + (n.id.empty() ? 0 : 1)), 4);
     put(tree_, parent, 4);
     for (int i = 0; i < 4; ++i) put(tree_, 0xFFFFFFFFu, 4);
     for (const auto& [key, value] : n.texts) {
@@ -134,6 +136,12 @@ class Writer {
     for (const auto& [key, value] : n.numbers) {
       put(tree_, text(key), 4); put(tree_, 1, 4);
       put(tree_, value, 4); put(tree_, 0, 4);
+    }
+    for (const auto& [key, value] : n.reals) {
+      put(tree_, text(key), 4); put(tree_, value.size() == 1 ? 2 : 5, 4);
+      put(tree_, value.size() == 1 ? std::bit_cast<std::uint32_t>(value[0]) : static_cast<std::uint32_t>(floats_.size() / 4), 4);
+      put(tree_, value.size() == 1 ? 0 : static_cast<std::uint32_t>(value.size()), 4);
+      for (const float one : value) put(floats_, std::bit_cast<std::uint32_t>(one), 4);
     }
     for (const auto& [key, value] : n.files) {
       put(tree_, text(key), 4); put(tree_, 6, 4);
@@ -159,7 +167,7 @@ class Writer {
     }
     return at;
   }
-  Bytes tree_, ids_, strings_, files_, none_;
+  Bytes tree_, ids_, strings_, floats_, files_, none_;
   std::map<std::string, std::uint32_t> known_;
 };
 
@@ -218,6 +226,102 @@ inline Bytes scene(bool solid = false, bool painted = false) {
   files.children.push_back({"file", {}, {{"src", script()}}, {}, {}});
   return Writer().write({"raf", {}, {}, {}, {actors, materials, textures, files}}, "RAFO");
 }
+
+// A square of two triangles as the EDGE tools store it, its indices packed.
+inline Bytes square() {
+  Bytes out;
+  const auto real = [&](float v) { put(out, std::bit_cast<std::uint32_t>(v), 4); };
+  put(out, 1, 4);
+  while (out.size() < 0x10) out.push_back(0);
+  put(out, 0, 4); put(out, 0, 2); out.push_back(0x20); out.push_back(0);
+  put(out, 4, 2); put(out, 6, 2);                     // corners, indices
+  put(out, 0, 4);
+  put(out, 0x90, 4); put(out, 16, 4); put(out, 0xA0, 4); put(out, 0, 4);
+  while (out.size() < 0x10 + 0x2C) out.push_back(0);
+  put(out, 0xD0, 4);                                  // places in the picture
+  while (out.size() < 0x10 + 0x74) out.push_back(0);
+  put(out, 0xF0, 4);
+  while (out.size() < 0x90) out.push_back(0);
+  put(out, 0, 2); put(out, 0, 2); put(out, 1, 2); out.push_back(0); out.push_back(0);
+  out.push_back(0x00); out.push_back(0xD0);           // all new; three new ones, then an edge kept
+  while (out.size() < 0xA0) out.push_back(0);
+  for (const float x : {-1.0f, 1.0f}) {
+    for (const float y : {-1.0f, 1.0f}) { real(x); real(y); real(0.0f); }
+  }
+  for (const std::uint32_t u : {0u, 0x3C00u}) {       // halves: 0 and 1
+    for (const std::uint32_t v : {0u, 0x3C00u}) { put(out, u, 2); put(out, v, 2); put(out, 0, 4); }
+  }
+  out.push_back(1); out.push_back(8);
+  while (out.size() < 0xF8) out.push_back(0);
+  out.push_back(0); out.push_back(3); out.push_back(2); out.push_back(5);
+  put(out, 0, 4);
+  return out;
+}
+
+// box = new Actor("box"); box.setColor([1, 1, 1, 0], 2);
+// System.timer[0] = new IntervalTimer(0.5, function() { box.position = box.position + [1, 0, 0]; });
+inline Bytes moving_script() {
+  Bytes out;
+  const auto le = [&](std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+  };
+  const auto wide = [](const std::string& text) {
+    std::string made;
+    for (const char c : text) { made.push_back(c); made.push_back(0); }
+    return made;
+  };
+  const std::string texts = wide(std::string("box") + '\0');
+  const std::string fields = wide(std::string("timer") + '\0' + "position" + '\0' + "setColor" + '\0');
+  const std::string names = std::string("box") + '\0' + "Actor" + '\0' + "System" + '\0' + "IntervalTimer" + '\0';
+  const std::uint32_t one = 0x3F800000u;
+  const std::vector<std::pair<std::uint32_t, std::uint32_t>> code{
+      {0x2E, 0}, {0x2E, 1}, {0x28, 0}, {0x3E, 1}, {0x01, 0}, {0x22, 0},
+      {0x2E, 0}, {0x30, 2}, {0x27, one}, {0x27, one}, {0x27, one}, {0x27, 0}, {0x49, 4}, {0x26, 2}, {0x3D, 2}, {0x22, 0},
+      {0x2E, 2}, {0x2F, 0}, {0x26, 0}, {0x34, 0}, {0x2E, 3}, {0x27, 0x3F000000u}, {0x2A, 26}, {0x3E, 2}, {0x01, 0}, {0x45, 0},
+      {0x2E, 0}, {0x2F, 1}, {0x2E, 0}, {0x2F, 1}, {0x27, one}, {0x26, 0}, {0x26, 0}, {0x49, 3}, {0x02, 0}, {0x01, 0}, {0x22, 0},
+      {0x23, 0}, {0x3F, 0}};
+  word(out, "VSMX");
+  const auto size = static_cast<std::uint32_t>(code.size() * 8);
+  std::uint32_t at = 52;
+  le(0x10000u);
+  le(at); le(size); at += size;
+  for (const auto& [part, count] : {std::pair{&texts, 1u}, std::pair{&fields, 3u}, std::pair{&names, 4u}}) {
+    le(at); le(static_cast<std::uint32_t>(part->size())); le(count);
+    at += static_cast<std::uint32_t>(part->size());
+  }
+  for (const auto& [kind, value] : code) { le(kind); le(value); }
+  word(out, texts); word(out, fields); word(out, names);
+  return out;
+}
+
+// A real 3D scene: a red square in front of a blue one, moved by a script.
+inline Bytes solid_scene() {
+  Node actors{"scene", {}, {}, {}, {}};
+  Node materials{"materialtable", {}, {}, {}, {}};
+  Node textures{"texturetable", {}, {}, {}, {}};
+  Node models{"modeltable", {}, {}, {}, {}};
+  Node files{"filetable", {}, {}, {}, {}};
+  actors.children.push_back({"camera", {}, {}, "camera", {}, {{"type", 0}},
+                             {{"position", {0, 0, 4}}, {"direction", {0, 0, -1}}, {"up", {0, 1, 0}}, {"yfov", {0.8f}},
+                              {"znear", {0.1f}}, {"zfar", {100.0f}}}});
+  std::uint32_t n = 0;
+  for (const std::uint32_t colour : {0xF800u, 0x001Fu}) {
+    const std::string id = n == 0 ? "box" : "far";
+    const float far = n == 0 ? 0.0f : -2.0f;
+    actors.children.push_back({"actor", {{"model", "square"}, {"material", id}}, {}, id, {}, {},
+                               {{"position", {0, 0, far}}, {"scale", {1.0f + static_cast<float>(n), 1, 1}}, {"color", {1, 1, 1, 1}}}});
+    materials.children.push_back({"material", {{"effect", "pure_texture"}}, {}, id, {{"_texture", {{"texref", id + ".gtf"}}, {}, {}, {}}}});
+    textures.children.push_back({"texture", {}, {}, id + ".gtf", {}, {{"fileindex", n}}});
+    files.children.push_back({"file", {}, {{"src", gtf(colour, 64, 64)}}, {}, {}});
+    ++n;
+  }
+  models.children.push_back({"model", {}, {}, "square", {{"geometry", {}, {}, {}, {}, {{"fileindex", 2}}}}});
+  actors.children.push_back({"script", {}, {}, {}, {}, {{"fileindex", 3}}});
+  files.children.push_back({"file", {}, {{"src", square()}}, {}, {}});
+  files.children.push_back({"file", {}, {{"src", moving_script()}}, {}, {}});
+  return Writer().write({"raf", {}, {}, {}, {actors, materials, textures, models, files}}, "RAFO");
+}
+
 inline Bytes packed_scene(const Bytes& raw) {
   Bytes out;
   word(out, "_RAF");

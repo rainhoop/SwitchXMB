@@ -55,6 +55,7 @@ struct Theme {
   bool color_icons = false;  // the icons are full-colour pictures, not white glyphs
   std::string icon_set;      // icons of another theme folder, "standard", "" = own
   std::string moving;        // moving background of a PS3 theme, "" = none
+  std::string scene;         // 3D scene of a PS3 theme, "" = none
   bool sounds = false;
 };
 

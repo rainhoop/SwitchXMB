@@ -194,6 +194,33 @@ class render_target {
   friend class renderer;
 };
 
+// A model of a 3D scene on the graphics side.
+class scene_mesh {
+ public:
+  scene_mesh() = default;
+  scene_mesh(const scene_mesh&) = delete;
+  scene_mesh& operator=(const scene_mesh&) = delete;
+  scene_mesh(scene_mesh&&) noexcept = default;
+  scene_mesh& operator=(scene_mesh&&) noexcept = default;
+  [[nodiscard]] bool valid() const noexcept { return array_ != 0; }
+
+ private:
+  std::uint32_t array_ = 0;
+  std::uint32_t buffers_[2] = {};
+  int count_ = 0;
+
+  friend class renderer;
+};
+
+struct scene_draw {
+  const float* model = nullptr;  // 16 numbers, column by column
+  color tint{};
+  float uv[4] = {0.0f, 0.0f, 1.0f, 1.0f};  // offset, scale
+  bool see_through = false;    // the picture's own transparency counts
+  bool writes_depth = true;
+  bool lit = false;
+};
+
 class renderer {
  public:
   renderer();
@@ -241,6 +268,8 @@ class renderer {
   // Multisampled colour target (colour renderbuffer). `samples <= 1` falls
   // back to create_render_target(); a count above the driver maximum is
   // clamped. Returns false when the multisampled FBO is incomplete.
+  // Gives a target of one sample a depth buffer, for scenes.
+  bool add_depth(render_target& target);
   bool create_multisample_target(int width, int height, int samples,
                                  render_target& out);
 
@@ -331,6 +360,14 @@ class renderer {
   // themselves. Set it once per frame before draw_glass().
   void set_glass_source(const render_target& blurred);
   void draw_glass(const rect& destination, color tint, float amount);
+
+  // 3D scenes. Corners are eight numbers: place, normal, place in the picture.
+  bool create_scene_mesh(std::span<const float> corners, std::span<const std::uint16_t> indices, scene_mesh& out);
+  void destroy_scene_mesh(scene_mesh& value);
+  void tile_texture(texture& value);
+  void begin_scene(const render_target& target, const float* view, const float* lamp, const float* light);
+  void draw_scene_mesh(const scene_mesh& mesh, const texture* image, const scene_draw& how);
+  void end_scene();
 
   // The background video: upload a decoded frame, then draw it.
   bool upload_video(const video_frame& frame);
