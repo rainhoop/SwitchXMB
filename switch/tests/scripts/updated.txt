@@ -1,0 +1,6 @@
+# The first start after an update: the service follows by itself.
+settle
+wait 1
+called install home;
+expect dialog
+shot updated

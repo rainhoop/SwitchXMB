@@ -389,12 +389,9 @@ int start(const char* self, bool home) {
              reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
              reinterpret_cast<const char*>(glGetString(GL_VERSION)));
     // First picture at once: black beats the last frame of hbmenu.
-    // As the HOME menu: the service has something better on the screen already.
-    if (!home) {
-      glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-      glClear(GL_COLOR_BUFFER_BIT);
-      SDL_GL_SwapWindow(window);
-    }
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    SDL_GL_SwapWindow(window);
     stage("OpenGL");
 
     xmb::render::renderer renderer;
@@ -421,6 +418,7 @@ int start(const char* self, bool home) {
   IMG_Quit();
   SDL_Quit();
   romfsExit();
+  xmb::finish_update();
   return result;
 }
 

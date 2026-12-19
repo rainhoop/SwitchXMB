@@ -23,5 +23,8 @@ class HomeShell {
   virtual bool sleeping() const = 0;  // draw nothing for now
 };
 HomeShell& home_shell(Platform& platform);
+// Puts the new .nro in place, if there is one. Only once romfs is closed: it
+// keeps the old file open.
+void finish_update();
 
 }  // namespace xmb

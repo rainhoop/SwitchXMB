@@ -7,8 +7,24 @@ sleep
 wait 1.5
 expect locked
 shot lock_game
+# Nobody there: the console goes back to sleep, again and again
+wait 31
+called sleep ;
+wait 31
+called sleep ;
 press down
 wait 1
+refute locked
+# The menu waits as long as the settings of the console say
+plan 60
+wait 65
+refute locked
+wait 12
+called sleep ;
+press down
+press up
+plan 0
+wait 100
 refute locked
 press x
 settle

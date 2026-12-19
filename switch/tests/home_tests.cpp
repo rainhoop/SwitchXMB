@@ -101,18 +101,8 @@ struct World final : Host {
   void music_pause(bool on) override { muted = on; }
   bool muted = false;
   void home_front() override { calls += "home;"; }
-  // Apart from the other calls: most tests are about those.
-  void curtain_set(bool on, std::uint32_t top, std::uint32_t bottom) override {
-    curtain_on = on;
-    curtain_top = top;
-    curtain_bottom = bottom;
-  }
-  void curtain_raise(bool from_game) override { curtain += from_game ? "melt;" : "cover;"; }
-  void curtain_drop() override { curtain += "drop;"; }
-  std::string curtain;
-  bool curtain_on = false;
-  std::uint32_t curtain_top = 0, curtain_bottom = 0;
   void sleep() override { calls += "sleep;"; }
+  void awake() override {}
   void power(bool reboot) override { calls += reboot ? "reboot;" : "off;"; }
   int failed_starts() override { return starts; }
   void set_failed_starts(int count) override { starts = count; }
@@ -177,31 +167,6 @@ void* operator new(std::size_t size) {
 void operator delete(void* at) noexcept { std::free(at); }
 void operator delete(void* at, std::size_t) noexcept { std::free(at); }
 namespace {
-
-// What the service shows while the menu opens.
-void curtain_tests() {
-  Run r;
-  r.home.boot();
-  Request request;
-  request.command = Command::ready;
-  request.title = kCurtain | 0x102030ULL << kTopShift | 0x405060ULL << kBottomShift;
-  r.world.said.push_back(request);
-  r.steps();
-  check(r.world.curtain == "cover;drop;", "the curtain leaves when the menu has drawn itself");
-  check(r.world.curtain_on && r.world.curtain_top == 0x102030 && r.world.curtain_bottom == 0x405060,
-        "the service learns the colours of the theme");
-  r.game();
-  r.world.curtain.clear();
-  r.world.events.push_back(Event::home);
-  r.steps();
-  check(r.world.curtain.empty(), "nothing is drawn before the screen is ours");
-  r.world.events.push_back(Event::foreground);
-  r.steps();
-  check(r.world.curtain == "melt;", "the picture of the game melts as soon as the screen is ours");
-  r.world.say(Command::ready);
-  r.steps();
-  check(r.world.curtain == "melt;drop;" && !r.world.curtain_on, "and the menu takes over; it can be switched off");
-}
 
 void later_tests() {
   {
@@ -584,12 +549,46 @@ void install_tests(const fs::path& root) {
   check(install_state(places) == InstallState::installed && uninstall(places).empty() && !fs::exists(home), "a half-finished update can still be removed");
 }
 
+void update_tests(const fs::path& root) {
+  const Places places{root.string(), "", (root / "switch/SwitchXMB/system").string()};
+  check(newer_version("1.10.0", "1.9.2") && newer_version("2.0", "1.99.99") && newer_version("1.9.1", "1.9.0"), "newer versions are told");
+  check(!newer_version("1.9.0", "1.9.0") && !newer_version("1.9.0", "1.10.0") && !newer_version("next", "1.0.0") && !newer_version("", "1.0.0"), "older and odd ones are not");
+  const fs::path now = root / "switch/SwitchXMB.nro", fresh = root / "SwitchXMB (1).nro";
+  write(now, "old");
+  check(!update_finished(places), "no update, nothing to tell");
+  check(!replace_program(places, fresh.string(), now.string()).empty() && read(now) == "old", "a missing file changes nothing");
+  check(!replace_program(places, now.string(), now.string()).empty() && read(now) == "old", "nor does the program itself");
+  write(fresh, "new");
+  check(replace_program(places, fresh.string(), now.string()).empty() && read(now) == "new" && !fs::exists(fresh), "the new version takes the old one's place");
+  check(read(root / "switch/SwitchXMB/system/previous.nro") == "old", "which is kept until the new one has started");
+  check(update_finished(places) && !update_finished(places) && !fs::exists(root / "switch/SwitchXMB/system/previous.nro"), "then it goes, and the update is told once");
+}
+
+void sleep_saver_tests(const fs::path& root) {
+  const Places places{root.string(), "", ""};
+  const fs::path file = root / "atmosphere/config/system_settings.ini";
+  check(sleep_saver(places) == -1 && !set_sleep_saver(places, true).empty(), "no Atmosphère, no settings of it");
+  fs::create_directories(root / "atmosphere");
+  check(sleep_saver(places) == 0 && set_sleep_saver(places, true).empty() && sleep_saver(places) == 1, "saves the battery in sleep");
+  check(read(file).find("[bgtc]\nenable_halfawake = u32!0x0\n") != std::string::npos, "the console stops waking up by itself");
+  check(set_sleep_saver(places, false).empty() && !fs::exists(file), "nothing is left of it");
+  const std::string own = "[usb]\r\nusb30_force_enabled = u8!0x1\r\n[ bgtc ]\r\n; note\r\nenable_halfawake=u32!0x1\r\nother = u8!0x1\r\n[atmosphere]\r\nenable_halfawake = u8!0x1";
+  write(file, own);
+  check(set_sleep_saver(places, true).empty() && set_sleep_saver(places, true).empty(), "joins settings of one's own");
+  const std::string mixed = read(file);
+  check(mixed.find("; SwitchXMB put aside: enable_halfawake=u32!0x1") != std::string::npos && mixed.find("\nother = u8!0x1") != std::string::npos &&
+            mixed.find("[atmosphere]\r\nenable_halfawake") != std::string::npos && mixed.find("[npns]") == mixed.rfind("[npns]"),
+        "the same names are put aside, once, in their own section only");
+  check(set_sleep_saver(places, false).empty() && read(file).starts_with(own) && read(file).size() <= own.size() + 1, "and come back");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   supervisor_tests();
   later_tests();
-  curtain_tests();
   install_tests(argc > 1 ? argv[1] : "home-card");
+  update_tests(fs::path(argc > 1 ? argv[1] : "home-card") / "update");
+  sleep_saver_tests(fs::path(argc > 1 ? argv[1] : "home-card") / "sleep");
   return failures == 0 ? 0 : 1;
 }

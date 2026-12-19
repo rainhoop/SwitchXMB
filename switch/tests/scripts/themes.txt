@@ -14,6 +14,15 @@ press down 2
 settle
 expect themes/sample
 shot theme_grid
+# in large
+press y
+wait 1.2
+expect viewer
+shot theme_large
+press b
+wait 1
+refute viewer
+expect themes/sample
 press up 2
 settle
 expect themes:standard

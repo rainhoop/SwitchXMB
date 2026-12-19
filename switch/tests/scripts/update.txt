@@ -1,0 +1,38 @@
+# A newer SwitchXMB lies on the card.
+settle
+wait 1
+expect dialog
+shot update_ask
+# Later: the settings still offer it
+press right
+press a
+settle
+refute dialog
+press left
+settle
+press up 20
+press down 14
+settle
+expect settings:update
+shot update_row
+press a
+wait 1
+expect dialog
+# A copy that was cut short
+fail incomplete
+press left
+press a
+settle
+shot update_failed
+called update sdmc:/switch/SwitchXMB (2).nro;
+expect dialog
+press a
+settle
+fail -
+press a
+settle
+press left
+press a
+wait 0.5
+called update sdmc:/switch/SwitchXMB (2).nro;
+exit

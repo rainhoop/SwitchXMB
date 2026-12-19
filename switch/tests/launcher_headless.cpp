@@ -99,8 +99,16 @@ class FakeConsole final : public xmb::Platform {
   }
   std::vector<xmb::HomebrewInfo> load_homebrew() override {
     return {{"sdmc:/hbmenu.nro", "Homebrew Menu", "switchbrew", "3.6.0", "sdmc:/icons/3.png"},
-            {"sdmc:/switch/tool/tool.nro", "Example Tool", "someone", "1.2", ""}};
+            {"sdmc:/switch/tool/tool.nro", "Example Tool", "someone", "1.2", ""},
+            {"sdmc:/switch/SwitchXMB (2).nro", "SwitchXMB", "rainhoop", new_version, ""}};
   }
+  std::string new_version = "1.0.0";  // an old copy
+  bool updated = false;
+  std::string apply_update(const std::string& path) override {
+    calls += "update " + path + ";";
+    return error;
+  }
+  bool just_updated() override { return updated; }
 
   std::string launch_title(std::uint64_t id, const std::string& user) override {
     char text[40];
@@ -126,13 +134,7 @@ class FakeConsole final : public xmb::Platform {
     if (error.empty()) installed = xmb::home::InstallState::absent;
     return error;
   }
-  void home_options(const HomeOptions& options) override {
-    if (options.lock_in_games != told.lock_in_games || calls.empty()) {
-      calls += options.lock_in_games ? "lock games;" : "lock menu;";
-    }
-    told = options;
-  }
-  HomeOptions told;
+  void home_options(bool lock_in_games) override { calls += lock_in_games ? "lock games;" : "lock menu;"; }
   void take_music_back() override {
     calls += "music back;";
     xmb::home::Playlist left;
@@ -185,10 +187,13 @@ class FakeConsole final : public xmb::Platform {
       case xmb::SystemOption::volume: return 60;
       case xmb::SystemOption::vibration: return 100;
       case xmb::SystemOption::sleep_handheld: return 3;
+      case xmb::SystemOption::sleep_saver: return 0;
       case xmb::SystemOption::nfc: return -1;  // a console without this setting
       default: return 1;
     }
   }
+  int sleep_after() override { return sleep_plan; }
+  int sleep_plan = 600;
   std::string system_set(xmb::SystemOption option, int value) override {
     calls += "set " + std::to_string(static_cast<int>(option)) + " " + std::to_string(value) + ";";
     if (error.empty()) console_[option] = value;
@@ -349,6 +354,7 @@ class FakeConsole final : public xmb::Platform {
       item.source = "someone|" + std::to_string(1200 - i * 7) + (i % 3 == 0 ? "|1" : "|0");
       item.thumb = "sdmc:/art/" + std::to_string(i % 4) + ".jpg";
       item.url = "https://api.themezer.net/" + item.id;
+      item.large = "https://cdn/" + item.id + ".jpg";
       item.total = 52;
       pending_.push_back(std::move(item));
     }
@@ -466,13 +472,15 @@ int main(int argc, char** argv) {
     if (key == "--month") console.month = std::atoi(value.c_str()) - 1;
     if (key == "--hour") console.hour = std::atoi(value.c_str());
     if (key == "--applet") console.application = value != "1";
+    if (key == "--update") console.new_version = value;
     if (key == "--home") {  // in place of the HOME menu, "1" or the suspended game
       console.application = false;
       console.menu.active = true;
       console.installed = xmb::home::InstallState::installed;
-      if (value != "1" && value != "music" && value != "old") console.menu.running = std::stoull(value, nullptr, 16);
+      if (value != "1" && value != "music" && value != "old" && value != "updated") console.menu.running = std::stoull(value, nullptr, 16);
+      if (value == "updated") console.updated = console.menu.old_service = true;
       if (value == "music") console.menu.music = xmb::home::Music::playing;
-      console.menu.old_service = value == "old";
+      if (value == "old") console.menu.old_service = true;
     }
   }
 
@@ -594,6 +602,8 @@ int main(int argc, char** argv) {
       } else if (command == "sleep") {
         launcher.lock();
         step(0.1);
+      } else if (command == "plan") {  // seconds until the console sleeps
+        arguments >> console.sleep_plan;
       } else if (command == "has") {
         check(std::ifstream(rest).good(), where + "file " + rest);
       } else if (command == "foreign") {

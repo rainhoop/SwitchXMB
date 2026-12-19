@@ -36,17 +36,13 @@ class Host {
   virtual void title_kill() = 0;
   virtual void home_front() = 0;
 
-  // What is on the screen until the menu has drawn itself. Returns at once.
-  virtual void curtain_set(bool on, std::uint32_t top, std::uint32_t bottom) = 0;
-  virtual void curtain_raise(bool from_game) = 0;
-  virtual void curtain_drop() = 0;
-
   // The music of the menu while the menu is not there.
   virtual bool music_start() = 0;     // if the menu left some
   virtual void music_hand_over() = 0;  // stop and write down where
   virtual void music_pause(bool on) = 0;
 
   virtual void sleep() = 0;
+  virtual void awake() = 0;  // writes down how the night went
   virtual void power(bool reboot) = 0;
 
   // Starts of the console that never reached the menu; kept on the card.
@@ -86,9 +82,6 @@ class Supervisor {
   std::string app_;                  // .nro that runs as a game, "" = a real game
   int closing_ = 0;                  // 1 asked to exit, 2 killed
   std::uint64_t closing_since_ = 0;
-  void cover(bool from_game);
-  void uncover();
-  bool covered_ = false;
   bool lock_in_games_ = false;
   bool locked_ = false;
   Music music_ = Music::none;

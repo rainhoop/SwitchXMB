@@ -51,7 +51,6 @@ struct Settings {
   int auto_art = 1;        // 0 never, 1 SteamGridDB, 2 all sources
   // In place of the HOME menu
   int homebrew_memory = 1; // 1 the memory of a game, 0 of a system window
-  int home_curtain = 1;    // the service fills the wait for the menu
   int lock_screen = 1;     // after sleep: 0 off, 1 over the menu, 2 over games too
   std::string homebrew_title;  // the game homebrew runs in place of, "" = choose
   // Optional columns
@@ -61,6 +60,7 @@ struct Settings {
   std::string active_user;
   std::string theme;       // folder of the chosen theme, "" = standard look
   std::string icons;       // "" = of the theme, "standard", or a theme folder
+  std::string update_later;   // updates that were put off
   std::string wallpaper;   // picture file, "" = background.png in the data folder
 };
 

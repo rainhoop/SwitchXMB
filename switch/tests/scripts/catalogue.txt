@@ -16,6 +16,23 @@ press down
 settle
 expect tz:A104
 shot catalogue
+# Y: the picture over the whole screen, a better one is fetched
+press y
+wait 0.3
+expect viewer
+wait 2
+called fetch https://cdn/A104.jpg
+has sdmc:/art/large-A104.jpg
+shot catalogue_large
+press r
+wait 1.5
+called fetch https://cdn/A105.jpg
+press b
+wait 2
+refute viewer
+expect tz:A105
+press left
+settle
 # the next page comes before the list ends
 press down 3
 wait 1
@@ -24,7 +41,7 @@ called 0 0 2
 press x
 wait 0.5
 shot catalogue_options
-press down 3
+press down 4
 press a
 wait 1
 called themes  2 0 1
@@ -71,6 +88,7 @@ settle
 expect themes/themezer-A100
 press x
 wait 0.5
+press down
 press a
 wait 0.6
 expect dialog

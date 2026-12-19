@@ -71,6 +71,7 @@ enum class SystemOption {
   nfc,               // 0 / 1
   sleep_handheld,    // SetSysHandheldSleepPlan: 1, 3, 5, 10, 30 min, never
   sleep_docked,      // SetSysConsoleSleepPlan: 1, 2, 3, 6, 12 h, never
+  sleep_saver,       // 0 / 1, see set_sleep_saver() in home/install.hpp
   system_theme,      // 0 light, 1 dark
   album_storage,     // 0 console memory, 1 SD card
   auto_clock,        // 0 / 1, set the clock from the internet
@@ -148,6 +149,7 @@ struct ArtItem {
   std::string label;   // game or trailer name
   std::string thumb;   // local file
   std::string url;     // what to download
+  std::string large;   // themes: the preview in full size, to download
   std::string id;      // themes: of the catalogue
   int total = 0;       // themes: how many there are in all
 };
@@ -231,20 +233,18 @@ class Platform {
   virtual const HomeMenu& home() = 0;
   virtual void resume_title() = 0;
   virtual void close_title() = 0;  // returns at once, home() tells when it is gone
-  struct HomeOptions {
-    bool lock_in_games = false;
-    bool curtain = true;       // the service shows something until the menu is there
-    std::uint32_t top = 0;     // 0xRRGGBB, the background of the menu
-    std::uint32_t bottom = 0;
-    bool operator==(const HomeOptions&) const = default;
-  };
-  virtual void home_options(const HomeOptions& options) = 0;
+  virtual void home_options(bool lock_in_games) = 0;
   virtual void take_music_back() = 0;  // home().music tells when
   // Compares megabytes on the card: on a worker thread.
   virtual home::InstallState home_install_state() = 0;
   // Takes effect at the next start of the console.
   virtual std::string install_home_menu() = 0;
   virtual std::string remove_home_menu() = 0;
+  // The .nro at `path` takes the place of this one once the launcher has left.
+  // Returns why not: an incomplete copy, for one. Then SwitchXMB opens again.
+  virtual std::string apply_update(const std::string& path) = 0;
+  // Is this the first start after that? Asked once.
+  virtual bool just_updated() = 0;
 
   virtual bool keyboard(const std::string& header, std::string& text) = 0;
 
@@ -256,6 +256,8 @@ class Platform {
   virtual void set_brightness(int percent) = 0;
   virtual int system_get(SystemOption option) = 0;
   virtual std::string system_set(SystemOption option, int value) = 0;
+  // Seconds without a button after which the console should sleep, 0 = never.
+  virtual int sleep_after() = 0;
   // On a worker thread.
   virtual std::vector<SystemEntry> system_list(SystemList list) = 0;
   virtual std::string system_do(SystemCommand command, const std::string& id) = 0;

@@ -1,13 +1,11 @@
 // The service that takes the place of qlaunch (program 0100000000001000). It
-// draws nothing but the short wait for the menu (curtain.cpp): it opens SwitchXMB as a system window, starts and closes
-// games, and answers the HOME and power buttons. The rules are in
+// draws nothing: it opens SwitchXMB as a system window, starts and closes games, and answers the HOME and power buttons. The rules are in
 // supervisor.cpp; this file only speaks to the system.
 //
 // How the system expects a HOME menu to behave (order of the calls, the
 // preselected user, saves made before the first start) follows sLaunch,
 // GPL-3.0, see THIRD_PARTY_NOTICES.md.
 
-#include "curtain.hpp"
 #include "install.hpp"
 #include "jukebox.hpp"
 #include "log.hpp"
@@ -27,7 +25,7 @@
 extern "C" {
 u32 __nx_applet_type = AppletType_SystemApplet;
 u32 __nx_fs_num_sessions = 3;
-size_t __nx_heap_size = 48 * 1024 * 1024;  // a third each: a song with a large cover, the curtain
+size_t __nx_heap_size = 32 * 1024 * 1024;  // half of it for a song with a large cover
 u64 __real_appletGetAppletResourceUserId(void);
 u64 __wrap_appletGetAppletResourceUserId(void);
 void __appInit(void);
@@ -42,7 +40,7 @@ constexpr const char* kStarts = "sdmc:/switch/SwitchXMB/system/starts.txt";
 constexpr const char* kMusic = "sdmc:/switch/SwitchXMB/system/music.txt";
 constexpr const char* kSelf = "sdmc:/atmosphere/contents/0100000000001000/exefs.nsp";
 
-Result g_applet = 0, g_ns = 0, g_account = 0, g_pm = 0, g_card = 0;
+Result g_applet = 0, g_ns = 0, g_account = 0, g_pm = 0, g_card = 0, g_psm = 0, g_time = 0;
 
 [[gnu::format(printf, 1, 2)]] void write_log(const char* format, ...) {
   std::FILE* file = std::fopen(kLog, "a");
@@ -468,15 +466,32 @@ class Console final : public xmb::home::Host {
     }
   }
 
-  void curtain_set(bool on, std::uint32_t top, std::uint32_t bottom) override { curtain_.set(on, top, bottom); }
-  void curtain_raise(bool from_game) override { curtain_.raise(from_game); }
-  void curtain_drop() override { curtain_.drop(); }
-
   bool music_start() override { return music_.start(); }
   void music_hand_over() override { music_.hand_over(); }
   void music_pause(bool on) override { music_.pause(on); }
 
-  void sleep() override { write_log("sleep -> 0x%x", appletStartSleepSequence(true)); }
+  void sleep() override {
+    const Power now = power_now();
+    const Result result = appletStartSleepSequence(true);
+    write_log("sleep -> 0x%x, battery %d%%", result, now.percent);
+    if (asleep_) return;  // the first one counts
+    asleep_ = true;
+    before_ = now;
+    beats_ = 0;
+  }
+  // How long the console really was asleep: the service runs only while the
+  // processor does, so its own steps add up to the time it was kept awake.
+  void awake() override {
+    const Power now = power_now();
+    if (!asleep_) return write_log("awake");
+    asleep_ = false;
+    const u64 minutes = now.time > before_.time ? (now.time - before_.time) / 60 : 0;
+    write_log("awake after %llu min, battery %d%% -> %d%%, busy for %llu s of it",
+              static_cast<unsigned long long>(minutes), before_.percent, now.percent,
+              static_cast<unsigned long long>(beats_ * kStep / 1'000'000'000));
+  }
+  void beat() { ++beats_; }
+  static constexpr u64 kStep = 16'666'666;  // ns between two steps of the rules
   void power(bool reboot) override { change_power(reboot); }
 
   int failed_starts() override {
@@ -496,6 +511,18 @@ class Console final : public xmb::home::Host {
   bool restore() override { return standard_menu_back(); }
 
  private:
+  struct Power {
+    int percent = -1;
+    u64 time = 0;  // s, by the clock of the console
+  };
+  static Power power_now() {
+    Power out;
+    u32 percent = 0;
+    if (R_SUCCEEDED(g_psm) && R_SUCCEEDED(psmGetBatteryChargePercentage(&percent))) out.percent = static_cast<int>(percent);
+    if (R_FAILED(g_time) || R_FAILED(timeGetCurrentTime(TimeType_Default, &out.time))) out.time = 0;
+    return out;
+  }
+
   void give_back() {
     if (borrowed_) xmb::home::return_title(xmb::home::Places{});
     borrowed_ = false;
@@ -580,9 +607,11 @@ class Console final : public xmb::home::Host {
   AppletApplication game_{};
   bool seen_ = false;
   bool borrowed_ = false;  // homebrew runs in place of a game
+  bool asleep_ = false;
+  Power before_;
+  u64 beats_ = 0;
   std::uint64_t asked_ = 0;
   MusicOut music_;
-  xmb::home::Curtain curtain_;
   std::uint64_t started_ = 0;
 };
 
@@ -624,6 +653,8 @@ void __appInit(void) {
   g_ns = nsInitialize();
   g_account = accountInitialize(AccountServiceType_System);
   g_pm = pmshellInitialize();
+  g_psm = psmInitialize();
+  g_time = timeInitialize();
 }
 
 void __appExit(void) {}
@@ -647,7 +678,14 @@ int main() {
   xmb::home::return_title(xmb::home::Places{});  // left over from a power cut
   std::remove(kMusic);
   // Without this call the windows opened below stay invisible.
-  write_log("idle policy -> 0x%x", appletLoadAndApplyIdlePolicySettings());
+  SetSysSleepSettings plan{};
+  Result plan_known = setsysInitialize();
+  if (R_SUCCEEDED(plan_known)) {
+    plan_known = setsysGetSleepSettings(&plan);
+    setsysExit();
+  }
+  write_log("idle policy -> 0x%x, sleep plan %d handheld, %d docked (0x%x)", appletLoadAndApplyIdlePolicySettings(),
+            plan.handheld_sleep_plan, plan.console_sleep_plan, plan_known);
 
   std::set_terminate([] {  // the thread stops, the service stays
     write_log("a thread failed and was stopped");
@@ -657,12 +695,13 @@ int main() {
   static xmb::home::Supervisor supervisor(console);
   supervisor.boot();
   while (true) {  // the HOME menu never ends: the system would stop with 2128-0100
+    console.beat();
     try {
       supervisor.step();
     } catch (const std::exception& error) {
       write_log("error: %s", error.what());
       svcSleepThread(500'000'000);
     }
-    svcSleepThread(16'666'666);
+    svcSleepThread(Console::kStep);
   }
 }

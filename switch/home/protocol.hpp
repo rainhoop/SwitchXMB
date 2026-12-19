@@ -30,9 +30,6 @@ enum class Command : std::uint32_t {
 
 // Options the menu sends along with Command::ready, in Request::title.
 inline constexpr std::uint64_t kLockInGames = 1;  // a lock screen also after sleeping in a game
-inline constexpr std::uint64_t kCurtain = 2;      // the service fills the wait, see curtain.hpp
-inline constexpr int kTopShift = 8;               // 0xRRGGBB, the colours of the theme
-inline constexpr int kBottomShift = 32;
 // Request::text of Command::ready: how long opening took, for home.log.
 
 enum class Music : std::uint32_t { none, playing, handed_over };

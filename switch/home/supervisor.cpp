@@ -38,16 +38,6 @@ void Supervisor::note(const char* format, std::uint64_t ms) {
   host_.log(text);
 }
 
-void Supervisor::cover(bool from_game) {
-  if (!covered_) host_.curtain_raise(from_game);
-  covered_ = true;
-}
-
-void Supervisor::uncover() {
-  if (covered_) host_.curtain_drop();
-  covered_ = false;
-}
-
 void Supervisor::forget_title() {
   if (title_ != 0) host_.title_stop();
   title_ = 0;
@@ -82,7 +72,6 @@ void Supervisor::give_up(const char* why) {
 }
 
 void Supervisor::start_menu() {
-  cover(false);
   if (music_at_ != 0) {
     music_at_ = 0;
     if (host_.music_start()) music_ = Music::playing;
@@ -171,10 +160,6 @@ void Supervisor::read_requests() {
           note("menu: on the screen after %llu ms", host_.now_ms() - menu_since_);
           if (request.text[0] != '\0') host_.log(request.text);
         }
-        uncover();
-        host_.curtain_set((request.title & kCurtain) != 0,
-                          static_cast<std::uint32_t>(request.title >> kTopShift & 0xFFFFFF),
-                          static_cast<std::uint32_t>(request.title >> kBottomShift & 0xFFFFFF));
         ready_ = true;
         first_ = false;
         lock_in_games_ = (request.title & kLockInGames) != 0;
@@ -248,7 +233,6 @@ void Supervisor::carry_out(const Request& request) {
         host_.home_front();
         return start_menu();
       }
-      uncover();
       title_ = request.title;
       app_ = app;
       title_since_ = host_.now_ms();
@@ -278,7 +262,6 @@ void Supervisor::carry_out(const Request& request) {
   }
   // Back to the suspended game.
   if (title_ != 0 && host_.title_front()) {
-    uncover();
     screen_ = Screen::title;
     title_since_ = host_.now_ms();
   } else {
@@ -325,7 +308,6 @@ void Supervisor::on_event(Event event) {
     case Event::home: return on_home();
     case Event::foreground:
       if (!switching_) return;
-      cover(true);
       note("home: the screen is free after %llu ms", host_.now_ms() - switching_since_);
       host_.pause(kScreenSettles);
       return start_menu();
@@ -340,7 +322,7 @@ void Supervisor::on_event(Event event) {
       host_.sleep();
       return;
     case Event::awake:
-      host_.log("awake");
+      host_.awake();
       host_.music_pause(false);
       if (screen_ == Screen::title && lock_in_games_ && !switching_) {
         host_.home_front();

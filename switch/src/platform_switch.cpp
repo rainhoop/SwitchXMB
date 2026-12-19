@@ -68,6 +68,8 @@ std::string one_line(std::string text) {
   return text;
 }
 
+std::string g_update_from, g_update_to;  // see finish_update()
+
 bool file_exists(const std::string& path) {
   struct stat info{};
   return stat(path.c_str(), &info) == 0 && info.st_size > 0;
@@ -314,6 +316,11 @@ class SwitchPlatform final : public Platform, public HomeShell {
     std::vector<std::string> files;
     if (file_exists("sdmc:/hbmenu.nro")) files.push_back("sdmc:/hbmenu.nro");
     collect_nro("sdmc:/switch", 1, files);
+    std::vector<std::string> top;  // a new SwitchXMB may have been dropped here
+    collect_nro("sdmc:", 0, top);
+    for (const std::string& path : top) {
+      if (strncasecmp(path.c_str(), "sdmc:/SwitchXMB", 15) == 0) files.push_back(path);
+    }
     std::vector<HomebrewInfo> out;
     for (const std::string& path : files) {
       if (same_file(path, self_)) continue;
@@ -335,8 +342,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
   void resume_title() override { (void)ask(home::Command::resume); }
   void close_title() override { (void)ask(home::Command::close_title); }
 
-  void home_options(const HomeOptions& options) override {
-    options_ = options;
+  void home_options(bool lock_in_games) override {
+    lock_in_games_ = lock_in_games;
     if (shown_) ready("");
   }
   void take_music_back() override { (void)ask(home::Command::music_back); }
@@ -355,6 +362,24 @@ class SwitchPlatform final : public Platform, public HomeShell {
     log_flush();
     return why;
   }
+
+  std::string apply_update(const std::string& path) override {
+    if (!complete_nro(path)) {
+      log_line("[xmb] update: %s is incomplete", path.c_str());
+      return russian_ ? "Файл скопирован не полностью: " + path : "The file is incomplete: " + path;
+    }
+    if (home_.active) {
+      // To the service this is homebrew that closes at once; then the menu opens.
+      if (const std::string why = ask(home::Command::homebrew); !why.empty()) return why;
+      handing_over_ = true;  // leave properly, the files change hands at the end
+    } else if (envHasNextLoad() && R_SUCCEEDED(envSetNextLoad(self_.c_str(), ("\"" + self_ + "\"").c_str()))) {
+      __nx_applet_exit_mode = 0;
+    }
+    g_update_from = path;
+    g_update_to = self_;
+    return {};
+  }
+  bool just_updated() override { return home::update_finished(home::Places{}); }
 
   std::string remove_home_menu() override {
     if (home_.active) return ask(home::Command::restore);
@@ -393,9 +418,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     shown_ = true;
     home::Request request;
     request.command = home::Command::ready;
-    request.title = (options_.lock_in_games ? home::kLockInGames : 0) | (options_.curtain ? home::kCurtain : 0) |
-                    static_cast<std::uint64_t>(options_.top) << home::kTopShift |
-                    static_cast<std::uint64_t>(options_.bottom) << home::kBottomShift;
+    request.title = lock_in_games_ ? home::kLockInGames : 0;
     std::snprintf(request.text, sizeof(request.text), "%s", times);
     (void)send(request);
   }
@@ -732,6 +755,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
         return option == SystemOption::sleep_handheld ? sleep.handheld_sleep_plan
                                                       : sleep.console_sleep_plan;
       }
+      case SystemOption::sleep_saver: return home::sleep_saver(home::Places{});
       case SystemOption::system_theme: {
         ColorSetId color{};
         return R_SUCCEEDED(setsysGetColorSetId(&color)) ? static_cast<int>(color) : -1;
@@ -773,6 +797,14 @@ class SwitchPlatform final : public Platform, public HomeShell {
     }
   }
 
+  int sleep_after() override {
+    static constexpr std::array<int, 5> kHandheld{60, 180, 300, 600, 1800};
+    static constexpr std::array<int, 5> kDocked{3600, 7200, 10800, 21600, 43200};
+    const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    const int plan = system_get(docked ? SystemOption::sleep_docked : SystemOption::sleep_handheld);
+    if (plan < 0 || plan > 4) return 0;
+    return (docked ? kDocked : kHandheld)[static_cast<std::size_t>(plan)];
+  }
   std::string system_set(SystemOption option, int value) override {
     const bool on = value != 0;
     log_line("[xmb] console setting %d = %d", static_cast<int>(option), value);
@@ -813,7 +845,15 @@ class SwitchPlatform final : public Platform, public HomeShell {
         if (R_FAILED(result)) return report("sleep settings", result);
         (option == SystemOption::sleep_handheld ? sleep.handheld_sleep_plan
                                                 : sleep.console_sleep_plan) = value;
-        return report("sleep settings", setsysSetSleepSettings(&sleep));
+        const std::string why = report("sleep settings", setsysSetSleepSettings(&sleep));
+        // Without this the new time counts from the next start of the console.
+        if (why.empty()) (void)report("idle policy", appletLoadAndApplyIdlePolicySettings());
+        return why;
+      }
+      case SystemOption::sleep_saver: {
+        const std::string why = home::set_sleep_saver(home::Places{}, on);
+        log_line("[xmb] sleep saver %s: %s", on ? "on" : "off", why.empty() ? "written" : why.c_str());
+        return why;
       }
       case SystemOption::system_theme:
         return report("colour set", setsysSetColorSetId(static_cast<ColorSetId>(value)));
@@ -1207,6 +1247,23 @@ class SwitchPlatform final : public Platform, public HomeShell {
     closedir(dir);
     if (depth <= 0) return;
     for (const std::string& next : folders) collect_nro(next, depth - 1, out);
+  }
+
+  // A copy that was cut short has its tail missing: the pictures and fonts.
+  static bool complete_nro(const std::string& path) {
+    std::FILE* file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) return false;
+    NroHeader header{};
+    NroAssetHeader assets{};
+    bool good = std::fseek(file, sizeof(NroStart), SEEK_SET) == 0 &&
+                std::fread(&header, 1, sizeof(header), file) == sizeof(header) && header.magic == NROHEADER_MAGIC &&
+                std::fseek(file, static_cast<long>(header.size), SEEK_SET) == 0 &&
+                std::fread(&assets, 1, sizeof(assets), file) == sizeof(assets) &&
+                assets.magic == NROASSETHEADER_MAGIC && assets.romfs.size > 0;
+    good = good && std::fseek(file, 0, SEEK_END) == 0 &&
+           static_cast<u64>(std::ftell(file)) >= header.size + assets.romfs.offset + assets.romfs.size;
+    std::fclose(file);
+    return good;
   }
 
   static bool read_nro(const std::string& path, HomebrewInfo& app) {
@@ -1683,7 +1740,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool leaving_ = false;
   bool handing_over_ = false;
   bool shown_ = false;
-  HomeOptions options_;
+  bool lock_in_games_ = false;
   u64 sleeping_since_ = 0;
   std::string self_;
   const u32 main_core_;  // where the frame loop runs
@@ -1709,6 +1766,12 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
 std::unique_ptr<Platform> make_switch_platform(const char* self, bool home, unsigned main_core) {
   return std::make_unique<SwitchPlatform>(self, home, main_core);
+}
+
+void finish_update() {
+  if (g_update_from.empty()) return;
+  const std::string why = home::replace_program(home::Places{}, g_update_from, g_update_to);
+  log_line("[xmb] update from %s: %s", g_update_from.c_str(), why.empty() ? "done" : why.c_str());
 }
 
 HomeShell& home_shell(Platform& platform) { return static_cast<SwitchPlatform&>(platform); }

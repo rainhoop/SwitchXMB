@@ -51,7 +51,6 @@ constexpr Field kFields[] = {
     {"music_in_games", &Settings::music_in_games, 0, 1},
     {"homebrew_memory", &Settings::homebrew_memory, 0, 1},
     {"lock_screen", &Settings::lock_screen, 0, 2},
-    {"home_curtain", &Settings::home_curtain, 0, 1},
     {"sort", &Settings::sort, 0, 3},
     {"game_view", &Settings::game_view, 0, 6},
     {"folder_view", &Settings::folder_view, 0, 7},
@@ -79,6 +78,7 @@ constexpr TextField kTextFields[] = {
     {"theme", &Settings::theme},
     {"icons", &Settings::icons},
     {"wallpaper", &Settings::wallpaper},
+    {"update_later", &Settings::update_later},
 };
 
 bool exists(const char* path) {

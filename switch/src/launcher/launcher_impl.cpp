@@ -33,6 +33,7 @@ module;
 #include <numeric>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -189,6 +190,12 @@ struct Photo {
   std::string path;
   std::string day;  // "2026-12-18"
   bool video = false;
+  // Previews of themes
+  std::string key = {};    // of the item it stands for, "" = the path
+  std::string title = {};
+  std::string pick = {};   // what A does with it
+  std::string large = {};  // a better picture than `path`, once it is on the card
+  std::string url = {};    // where to get it
 };
 
 struct Section {
@@ -471,6 +478,7 @@ struct Launcher::Impl {
   float viewer_idle = 0.0f;   // seconds since the last button
   int viewer_named = -1;      // the shot the two labels belong to
   std::string viewer_title;
+  std::optional<std::string> viewer_file;  // of the picture in full size, "" = there is none yet
   std::string viewer_place;
 
   // The music player
@@ -594,6 +602,9 @@ struct Launcher::Impl {
     bool stopped = false;
   };
   std::optional<ThemeFetch> theme_fetch;
+  std::string preview_fetch;                // a large preview on its way: its file without the ending
+  std::set<std::string> previews;           // asked for while the viewer was open
+  std::function<void()> after_preview;      // the choice made meanwhile
   std::optional<ThemeFetch> theme_arrived;  // waits to be unpacked
 
   std::tm clock{};
@@ -641,12 +652,18 @@ struct Launcher::Impl {
   float headphones_time = 0.0f;
   std::string zone_group;     // "Europe"
 
+  std::optional<HomebrewInfo> update_found;  // a newer SwitchXMB on the card
+  bool update_asked = false;
+  bool updated = false;       // the first start of this version
+  bool update_told = false;
+
   bool locked = false;
   bool lock_resumes = false;  // unlocking returns to the game
   bool lock_touched = false;
-  Platform::HomeOptions told;   // the service knows these
-  Platform::HomeOptions settling;
+  std::optional<bool> lock_told;  // the service knows this much
   float lock_t = 0.0f;
+  float idle = 0.0f;          // seconds without a button
+  float idle_check = 0.0f;
   float lock_in = 0.0f;       // how far its parts have come in
   float dark_t = 0.0f;        // black before and after sleep
 
@@ -949,7 +966,10 @@ struct Launcher::Impl {
       take(inbox.users, users);
       take(inbox.icons, own_icons);
       if (take(inbox.titles, titles)) titles_ready = true;
-      if (take(inbox.homebrew, homebrew)) homebrew_ready = true;
+      if (take(inbox.homebrew, homebrew)) {
+        homebrew_ready = true;
+        find_update();
+      }
       if (take(inbox.photos, photos)) photos_ready = true;
       if (take(inbox.playlists, playlists)) find_favourites();
       if (take(inbox.music, music)) {
@@ -1745,6 +1765,12 @@ struct Launcher::Impl {
                          S("Запускать SwitchXMB вместо стандартного меню или вернуть его обратно.",
                            "Start SwitchXMB in place of the standard menu, or bring that back."),
                          badge("xmb/star"), &Impl::home_items));
+    Item update = action("update", S("Обновление SwitchXMB", "SwitchXMB Update"),
+                         update_found ? S("На SD-карте лежит новая версия.", "A new version is on the SD card.")
+                                      : S("Как поставить новую версию с SD-карты.", "How to install a new version from the SD card."),
+                         badge("xmb/restart"), [this] { ask_update(); });
+    update.value = update_found ? S("Есть ", "Found ") + update_found->version : std::string(kVersion);
+    out.push_back(std::move(update));
     out.push_back(action("system", S("Сведения о системе", "System Information"),
                          S("Версии, память и состояние SwitchXMB.",
                            "Versions, storage and SwitchXMB status."),
@@ -1822,10 +1848,6 @@ struct Launcher::Impl {
                              "takes a few seconds."),
                            sys("xmb/info"), &Settings::lock_screen,
                            {{0, S("Выкл.", "Off")}, {1, S("В меню", "In the menu")}, {2, S("В меню и играх", "In the menu and games")}}));
-      out.push_back(toggle("home-curtain", S("Плавный выход из игры", "Smooth way out of a game"),
-                           S("Пока меню открывается, кадр игры растворяется в цветах темы.",
-                             "While the menu opens, the picture of the game melts into the colours of the theme."),
-                           sys("xmb/info"), &Settings::home_curtain));
     }
     if (state == InstallState::installed || state == InstallState::outdated) {
       out.push_back(action("home-remove", S("Вернуть стандартное меню HOME", "Restore the standard HOME menu"),
@@ -1879,6 +1901,11 @@ struct Launcher::Impl {
     if (error.empty()) home_state = home::InstallState::installed;
     refresh();
     if (!error.empty()) return message(S("Не удалось поставить", "Could not install"), error);
+    if (updated || platform.home().active) {
+      return ask_restart(S("SwitchXMB обновлён до ", "SwitchXMB updated to ") + kVersion +
+                         S(". Служба меню начнёт работать в новой версии после перезапуска консоли. Запущенная игра закроется.",
+                           ". The HOME menu service follows after a restart of the console. A running game closes."));
+    }
     ask_restart(S("Готово. SwitchXMB откроется вместо меню HOME после перезапуска консоли.",
                   "Done. SwitchXMB opens in place of the HOME menu after a restart."));
   }
@@ -1963,11 +1990,11 @@ struct Launcher::Impl {
                                    : S("Своя тема", "Own theme");
       if (!entry.author.empty() && !bundled) from += " · " + entry.author;
       add(entry.path, entry.name, std::move(from), std::move(icon), entry.path);
-      if (!bundled) {
-        out.back().options = [this, folder = entry.path, name = entry.name] {
-          return Options{{S("Удалить тему", "Delete the theme"), [this, folder, name] { delete_theme(folder, name); }}};
-        };
-      }
+      out.back().options = [this, folder = entry.path, name = entry.name, bundled] {
+        Options rows{{S("Рассмотреть крупно", "View in large"), [this] { look_at_themes(); }}};
+        if (!bundled) rows.push_back({S("Удалить тему", "Delete the theme"), [this, folder, name] { delete_theme(folder, name); }});
+        return rows;
+      };
     }
     return out;
   }
@@ -2057,8 +2084,8 @@ struct Launcher::Impl {
   }
 
   std::string theme_hint() const {
-    return S("Темы PS3: положите файлы .p3t в /switch/SwitchXMB/themes",
-             "PS3 themes: put .p3t files in /switch/SwitchXMB/themes");
+    return S("Y — рассмотреть крупно  ·  темы PS3: файлы .p3t в /switch/SwitchXMB/themes",
+             "Y: view in large  ·  PS3 themes: .p3t files in /switch/SwitchXMB/themes");
   }
 
   // Reading dozens of small files takes the card a while: never in a frame.
@@ -2300,12 +2327,37 @@ struct Launcher::Impl {
                SystemOption::sleep_docked,
                {{0, "1" + hours}, {1, "2" + hours}, {2, "3" + hours}, {3, "6" + hours},
                 {4, "12" + hours}, {5, S("Никогда", "Never")}});
+    if (const int saver = platform.system_get(SystemOption::sleep_saver); saver >= 0) {
+      Item row = action("sleep-saver", S("Беречь заряд во сне", "Save the battery in sleep"),
+                        S("С включённым Wi-Fi прошивка будит консоль во сне и может разрядить её за ночь.",
+                          "With Wi-Fi on, the firmware keeps waking the sleeping console and can drain it overnight."),
+                        sys("xmb/moon"), [this, saver] { ask_sleep_saver(saver == 0); });
+      row.value = saver != 0 ? S("Вкл.", "On") : S("Выкл.", "Off");
+      out.push_back(std::move(row));
+    }
     // Part of the standard menu; ours is in Settings → HOME Menu.
     if (!platform.home().active) add_system(out, "lock", S("Экран блокировки", "Lock screen"),
                S("После сна консоль ждёт трёх нажатий.", "Asks for three presses after sleep."),
                SystemOption::lock_screen, on_off());
     if (out.empty()) out.push_back(unavailable());
     return out;
+  }
+
+  void ask_sleep_saver(bool on) {
+    confirm(on ? S("Запретить консоли просыпаться для фоновых задач? Во сне не будут загружаться игры и обновления, "
+                   "не придут уведомления. Wi-Fi во сне отключится и вернётся при пробуждении. Строки "
+                   "добавятся в atmosphere/config/system_settings.ini, выключить можно здесь же.",
+                   "Stop the console from waking up for background tasks? Games and updates will not download in "
+                   "sleep and no notifications arrive. Wi-Fi goes off in sleep and returns afterwards. The lines "
+                   "go into atmosphere/config/system_settings.ini and can be taken out here.")
+               : S("Вернуть фоновые задачи во сне? Строки SwitchXMB будут убраны из system_settings.ini.",
+                   "Allow background tasks in sleep again? The lines of SwitchXMB leave system_settings.ini."),
+            on ? S("Включить", "Turn on") : S("Выключить", "Turn off"), [this, on] {
+      const std::string error = platform.system_set(SystemOption::sleep_saver, on ? 1 : 0);
+      refresh();
+      if (!error.empty()) return message(S("Не удалось записать", "Could not write"), error);
+      ask_restart(S("Готово. Начнёт действовать после перезапуска консоли.", "Done. Takes effect after a restart of the console."));
+    });
   }
 
   Item unavailable() {
@@ -3409,7 +3461,6 @@ struct Launcher::Impl {
   std::vector<Item> catalogue_items() {
     std::vector<Item> out;
     if (!catalogue) return out;
-    const auto options = [this] { return catalogue_options(); };
     Item search = action("find", catalogue->query.text.empty() ? S("Найти тему…", "Find a theme…") : catalogue->query.text,
                          S("Поиск по названию. Порядок и отбор: кнопка X.", "Search by name. Order and filter: X button."),
                          Icon{"romfs:/icons/player/search.png", false, false, 16.0f / 9.0f},
@@ -3434,12 +3485,91 @@ struct Launcher::Impl {
           return show_notice(S("Дождитесь конца загрузки", "Wait for the download to finish"));
         }
         mkdir(kThemeDir, 0777);
-        theme_fetch = ThemeFetch{found.id, found.label, author};
-        platform.art_fetch(found, theme_folder(found.id));
+        const auto start = [this, found, author] {
+          theme_fetch = ThemeFetch{found.id, found.label, author};
+          platform.art_fetch(found, theme_folder(found.id));
+        };
+        if (preview_fetch.empty()) return start();
+        after_preview = start;  // one download at a time
       }));
     }
-    for (Item& item : out) item.options = options;
+    for (Item& item : out) item.options = [this, look = item.key != "find" && item.icon.path.size() > 0] { return catalogue_options(look); };
     return out;
+  }
+
+  // ---- themes in large, over the whole screen
+  void look_at_themes() {
+    const Item* item = focused();
+    if (item == nullptr) return;
+    const std::string id = active().id;
+    std::vector<Photo> list;
+    const auto add = [&](std::string key, std::string path, std::string title, std::string pick) -> Photo& {
+      Photo& one = list.emplace_back();
+      one.key = std::move(key);
+      one.path = std::move(path);
+      one.title = std::move(title);
+      one.pick = std::move(pick);
+      return one;
+    };
+    const std::string apply = S("Включить", "Apply");
+    if (id == "catalogue" && catalogue) {
+      for (const ArtItem& found : catalogue->found) {
+        if (found.thumb.empty()) continue;
+        const bool here = file_exists(theme_folder(found.id) + "/theme.txt");
+        Photo& one = add("tz:" + found.id, found.thumb, found.label + "  ·  " + theme_facts(found.source)[0],
+                         here ? apply : S("Скачать и включить", "Download and apply"));
+        one.large = found.thumb.substr(0, found.thumb.rfind('/')) + "/large-" + found.id;
+        one.url = found.large;
+      }
+    } else if (id == "themes") {
+      add("standard", "romfs:/themes/standard.png", S("Стандартная", "Standard"), apply);
+      for (const Theme& entry : all_themes()) {
+        if (entry.preview.empty() && entry.picture.empty()) continue;
+        Photo& one = add(entry.path, entry.preview.empty() ? entry.picture : entry.preview, entry.name, apply);
+        one.large = entry.picture;
+      }
+    } else {
+      return;
+    }
+    const auto here = std::find_if(list.begin(), list.end(), [&](const Photo& one) { return one.key == item->key; });
+    if (here == list.end()) {
+      platform.play(Sound::cancel);
+      return;
+    }
+    const int index = static_cast<int>(here - list.begin());
+    platform.play(Sound::ok);
+    open_viewer(std::move(list), index);
+  }
+  // What the viewer shows in full size: `large` as soon as there is one.
+  static std::string viewer_picture(const Photo& photo) {
+    if (photo.large.empty()) return photo.path;
+    if (photo.url.empty()) return photo.large;
+    for (const char* ending : {".jpg", ".png"}) {
+      if (file_exists(photo.large + ending)) return photo.large + ending;
+    }
+    return {};
+  }
+  void update_previews() {
+    if (!preview_fetch.empty() && platform.art_download().state != ArtDownload::State::running) {
+      preview_fetch.clear();
+      viewer_file.reset();
+    }
+    if (!viewer_open && viewer.empty() && preview_fetch.empty() && !previews.empty()) {
+      for (const std::string& stem : previews) {  // a megabyte for every ten themes
+        std::remove((stem + ".jpg").c_str());
+        std::remove((stem + ".png").c_str());
+      }
+      previews.clear();
+    }
+    if (preview_fetch.empty() && after_preview) std::exchange(after_preview, nullptr)();
+    if (!viewer_open || viewer_idle < 0.4f || !preview_fetch.empty() || fetch || theme_fetch) return;
+    const Photo& photo = viewer[static_cast<std::size_t>(viewer_index)];
+    if (photo.url.empty() || !previews.insert(photo.large).second) return;
+    ArtItem wanted;
+    wanted.thumb = photo.path;
+    wanted.url = photo.url;
+    preview_fetch = photo.large;
+    platform.art_fetch(wanted, photo.large);
   }
 
   void find_theme() {
@@ -3450,7 +3580,7 @@ struct Launcher::Impl {
     ask_themes_anew();
   }
 
-  Options catalogue_options() {
+  Options catalogue_options(bool look) {
     Options out;
     if (!catalogue) return out;
     if (theme_fetch) {
@@ -3460,6 +3590,7 @@ struct Launcher::Impl {
         platform.art_stop_download();
       }});
     }
+    if (look) out.push_back({S("Рассмотреть крупно", "View in large"), [this] { look_at_themes(); }});
     out.push_back({S("Найти по названию…", "Search by name…"), [this] { find_theme(); }});
     if (!catalogue->query.text.empty()) {
       out.push_back({S("Сбросить поиск", "Clear the search"), [this] {
@@ -3513,6 +3644,7 @@ struct Launcher::Impl {
   }
 
   void update_catalogue() {
+    update_previews();
     if (catalogue && !in_level("catalogue")) {
       platform.art_cancel();
       catalogue.reset();
@@ -3545,7 +3677,7 @@ struct Launcher::Impl {
                           : S("Ничего не нашлось или нет интернета", "Nothing found, or no internet");
         } else {
           level->status = "themezer.net  ·  " + S("тем: ", "themes: ") + std::to_string(catalogue->total) +
-                          S("  ·  A — скачать и включить", "  ·  A: download and apply");
+                          S("  ·  A — скачать и включить  ·  Y — рассмотреть", "  ·  A: download and apply  ·  Y: view in large");
         }
       }
     }
@@ -4016,10 +4148,12 @@ struct Launcher::Impl {
     viewer_index = index;
     viewer_open = true;
     viewer_idle = 0.0f;
+    viewer_file.reset();
   }
 
   void close_viewer() {
-    const std::string& path = viewer[static_cast<std::size_t>(viewer_index)].path;
+    const Photo& photo = viewer[static_cast<std::size_t>(viewer_index)];
+    const std::string& path = photo.key.empty() ? photo.path : photo.key;
     Level& level = active();
     const auto same = std::find_if(level.items.begin(), level.items.end(),
                                    [&](const Item& item) { return item.key == path; });
@@ -4214,7 +4348,13 @@ struct Launcher::Impl {
     locked = true;
     lock_t = 1.0f;
     lock_in = 0.0f;
+    idle = 0.0f;
     close_panels();
+    // Only the background waits behind it: nothing of a game is loaded or shown.
+    if (watching()) viewer_open = false;
+    cinema = false;
+    cinema_t = 0.0f;
+    stop_video();
   }
   void unlock() {
     if (!locked) return;
@@ -4229,24 +4369,33 @@ struct Launcher::Impl {
     }
     lock_resumes = false;
   }
+  // Games and the standard menu are sent to sleep by the system. On the console
+  // it left this menu on for a whole night, so the menu keeps the time itself.
+  static constexpr float kLockIdle = 30.0f;
+  void update_idle(float dt) {
+    if (!platform.home().active || exit || launched) return;
+    if (kept_awake && !locked) idle = 0.0f;
+    idle += dt;
+    if (idle < kLockIdle) return;
+    if (!locked) {
+      if (idle < idle_check) return;
+      idle_check = idle + 5.0f;
+      const int after = platform.sleep_after();
+      // A moment later than the system, which knows more: downloads, for one.
+      if (after <= 0 || idle < static_cast<float>(after) + 10.0f) return;
+    }
+    log_line("[xmb] nobody here for %.0f s%s: sleep", static_cast<double>(idle), locked ? ", locked" : "");
+    touched();
+    platform.run(SystemAction::sleep, {});
+  }
+  void touched() {
+    idle = 0.0f;
+    idle_check = 0.0f;
+  }
   void update_lock(float dt) {
-    if (platform.home().active) {
-      const auto packed = [](const auto& c) {
-        std::uint32_t out = 0;
-        for (int i = 0; i < 3; ++i) out = out << 8 | static_cast<std::uint32_t>(clamp01(c[i]) * 255.0f + 0.5f);
-        return out;
-      };
-      Platform::HomeOptions now;
-      now.lock_in_games = settings.lock_screen == 2;
-      now.curtain = settings.home_curtain != 0;
-      now.top = packed(top);
-      now.bottom = packed(bottom);
-      // Colours glide to a new theme: only where they stop is of interest.
-      if (now == settling && !(now == told)) {
-        told = now;
-        platform.home_options(now);
-      }
-      settling = now;
+    if (const bool in_games = settings.lock_screen == 2; platform.home().active && lock_told != in_games) {
+      lock_told = in_games;
+      platform.home_options(in_games);
     }
     approach(dark_t, 0.0f, dt, 5.0f);
     if (locked) {
@@ -4270,7 +4419,6 @@ struct Launcher::Impl {
     if (a <= 0.004f) return;
     const rect screen{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
     if (scene.valid()) gfx->draw_target(scene, screen, blend_mode::alpha, a);
-    if (lock_resumes) fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, 0.35f * a});
     // Darker towards the bottom, where the words are; the waves stay bright.
     const color clear{0.0f, 0.0f, 0.0f, 0.0f};
     const color dark{0.0f, 0.0f, 0.0f, 0.62f * a};
@@ -4328,21 +4476,10 @@ struct Launcher::Impl {
     const HomeMenu& now = platform.home();
     const bool game = now.running != 0;
     if (game || !playing.empty()) {
-      Icon icon;
-      if (!game) {
-        icon = player_song.cover.empty() ? player_blank : Icon{player_song.cover, false, true};
-      } else if (now.app.empty()) {
-        icon = title_icon(now.running);
-      } else {
-        icon = sys("xmb/apps");
-      }
-      constexpr float kSize = 150.0f;
-      const float top = 660.0f + side.shift;
-      draw_icon(icon, kRight - kSize * 0.5f, top + kSize * 0.5f, kSize, side.alpha);
-      const float right = kRight - kSize - 34.0f;
-      draw_text(kSub, game ? S("Приостановлено", "Suspended") : S("Играет", "Now playing"), right, top + 62.0f,
+      const float top = 756.0f + side.shift;
+      draw_text(kSub, game ? S("Приостановлено", "Suspended") : S("Играет", "Now playing"), kRight, top,
                 0.75f * side.alpha, Align::right);
-      draw_text(kTitle, fit(kTitle, game ? running_name() : player_song.title, 620.0f), right, top + 104.0f, side.alpha,
+      draw_text(kTitle, fit(kTitle, game ? running_name() : player_song.title, 780.0f), kRight, top + 42.0f, side.alpha,
                 Align::right);
     }
     draw_text(kSub, L("Нажмите любую кнопку", "Press any button"), kLeft, 984.0f + lock_part(3).shift,
@@ -5057,6 +5194,7 @@ struct Launcher::Impl {
   bool interactive() const { return !booting && ui_t > 0.5f && !pending_launch && !launched; }
 
   void press(Button button, int repeat) {
+    touched();
     if (locked) {
       if (repeat == 0) unlock();
       return;
@@ -5097,6 +5235,10 @@ struct Launcher::Impl {
     if (settings.game_video == 0) video_path.clear();
   }
 
+  void forget_viewed() {
+    if (viewer_file && !viewer_file->empty()) textures.forget(full_size(*viewer_file));
+    viewer_file.reset();
+  }
   void press_viewer(Button button, int repeat) {
     viewer_idle = 0.0f;
     const bool film = watching();
@@ -5109,13 +5251,21 @@ struct Launcher::Impl {
     const int by = back || button == Button::l ? -1 : button == Button::right || button == Button::r ? 1 : 0;
     const int next = std::clamp(viewer_index + by, 0, static_cast<int>(viewer.size()) - 1);
     if (next != viewer_index) {
-      textures.forget(full_size(viewer[static_cast<std::size_t>(viewer_index)].path));
+      forget_viewed();
       viewer_index = next;
       platform.play(Sound::cursor);
     }
     if (repeat != 0) return;
     if (button == Button::a && film && !video.failed()) return pause_film();
-    if (button == Button::b || button == Button::a) close_viewer();
+    if (button != Button::b && button != Button::a) return;
+    const bool pick = button == Button::a && !viewer[static_cast<std::size_t>(viewer_index)].pick.empty();
+    close_viewer();
+    if (!pick) return;
+    platform.play(Sound::ok);
+    if (const Item* item = focused(); item != nullptr && item->act) {
+      const std::function<void()> act = item->act;
+      act();
+    }
   }
 
   void press_dialog(Button button) {
@@ -5336,6 +5486,7 @@ struct Launcher::Impl {
         return;
       case Button::y: {
         const Item* item = focused();
+        if (repeat == 0 && (level.id == "themes" || level.id == "catalogue")) return look_at_themes();
         if (repeat != 0 || item == nullptr || item->title_id == 0) return;
         if (film_ready()) return open_cinema(item->title_id);
         Panel panel;
@@ -5361,6 +5512,7 @@ struct Launcher::Impl {
   void touch(Touch phase, float nx, float ny) {
     const float x = nx * 1920.0f;
     const float y = ny * 1080.0f;
+    touched();
     if (locked) {
       if (phase == Touch::down) lock_touched = true;
       if (phase == Touch::up && std::exchange(lock_touched, false)) unlock();
@@ -5490,6 +5642,56 @@ struct Launcher::Impl {
   }
 
   // ============================================================== update
+  // -------------------------------------------------------------- updates
+  static constexpr const char* kServiceUpdate = "service-" XMB_VERSION;
+  bool put_off(const std::string& what) const { return settings.update_later.find(what + ";") != std::string::npos; }
+  void put_off_update(const std::string& what) {
+    if (put_off(what)) return;
+    if (settings.update_later.size() > 120) settings.update_later.clear();
+    settings.update_later += what + ";";
+    settings_changed();
+  }
+  // A newer SwitchXMB among the programs is not a program to start.
+  void find_update() {
+    update_found.reset();
+    for (const HomebrewInfo& app : homebrew) {
+      if (app.name != "SwitchXMB" || app.author != "rainhoop") continue;
+      if (home::newer_version(app.version, update_found ? update_found->version : std::string(kVersion))) update_found = app;
+    }
+    if (update_found) std::erase_if(homebrew, [this](const HomebrewInfo& app) { return app.path == update_found->path; });
+  }
+  void ask_update() {
+    if (!update_found) {
+      return message(S("Установлена версия ", "Installed version ") + kVersion,
+                     S("Скопируйте новый SwitchXMB.nro на SD-карту: в корень, в папку switch или switch/SwitchXMB, под любым "
+                       "именем, начинающимся с SwitchXMB. Затем откройте SwitchXMB снова, и он предложит обновиться.",
+                       "Copy the new SwitchXMB.nro to the SD card: its root, the folder switch or switch/SwitchXMB, under any "
+                       "name that begins with SwitchXMB. Open SwitchXMB again and it offers the update."));
+    }
+    Dialog box;
+    box.text = S("На карте есть SwitchXMB ", "There is SwitchXMB ") + update_found->version +
+               S(", сейчас стоит ", " on the card, this one is ") + kVersion +
+               S(". Обновить? Меню закроется и откроется снова, настройки останутся.",
+                 ". Update? The menu closes and opens again, the settings stay.");
+    box.buttons.push_back({S("Обновить", "Update"), [this] {
+      const std::string error = platform.apply_update(update_found->path);
+      if (!error.empty()) return message(S("Не удалось обновить", "Could not update"), error);
+      exit = true;
+    }});
+    box.buttons.push_back({S("Позже", "Later"), [this] { put_off_update(update_found->version); }});
+    open_dialog(std::move(box));
+  }
+  void offer_update() {
+    if (!interactive() || locked || dialog_open) return;
+    if (updated && !update_told) {
+      update_told = true;
+      show_notice(S("SwitchXMB обновлён до ", "SwitchXMB updated to ") + kVersion);
+    }
+    if (update_asked || !homebrew_ready || viewer_open || player_open || !panels.empty()) return;
+    update_asked = true;
+    if (update_found && !put_off(update_found->version)) ask_update();
+  }
+
   void update_home() {
     const HomeMenu& now = platform.home();
     if (!now.active) return;
@@ -5503,14 +5705,16 @@ struct Launcher::Impl {
       if (!now.error.empty()) {
         message(S("Не удалось выполнить действие", "The action failed"),
                 S("Код ошибки: ", "Error code: ") + now.error);
-      } else if (now.old_service) {
+      } else if (updated && now.old_service) {
+        install_home();
+      } else if (now.old_service && !put_off(kServiceUpdate)) {
         Dialog box;
         box.text = S("Служба меню HOME осталась от прошлой версии. Без обновления приложения получают "
                      "мало памяти, а музыка не играет в играх. Обновить? Потом понадобится перезапуск.",
                      "The HOME menu service is from the previous version. Until it is updated, apps get little "
                      "memory and music stops in games. Update it? A restart is needed afterwards.");
         box.buttons.push_back({S("Обновить", "Update"), [this] { install_home(); }});
-        box.buttons.push_back({S("Позже", "Later"), {}});
+        box.buttons.push_back({S("Позже", "Later"), [this] { put_off_update(kServiceUpdate); }});
         open_dialog(std::move(box));
       }
     }
@@ -5530,8 +5734,10 @@ struct Launcher::Impl {
       device = platform.status();
     }
     update_home();
+    offer_update();
     update_closing(dt);
     update_lock(dt);
+    update_idle(dt);
     update_lists(dt);
     update_theme(dt);
     wave_clock += static_cast<double>(dt) * settings.wave_speed / 100.0;
@@ -5623,17 +5829,19 @@ struct Launcher::Impl {
   void update_viewer(float dt) {
     if (!viewer_open) {
       if (viewer_t < 0.01f && !viewer.empty()) {
-        textures.forget(full_size(viewer[static_cast<std::size_t>(viewer_index)].path));
+        forget_viewed();
         viewer.clear();
         viewer_named = -1;
       }
       return;
     }
     viewer_idle += dt;
+    if (!viewer_file) viewer_file = viewer_picture(viewer[static_cast<std::size_t>(viewer_index)]);
     const std::string& path = viewer[static_cast<std::size_t>(viewer_index)].path;
     if (viewer_named != viewer_index) {
       viewer_named = viewer_index;
-      viewer_title = photo_title(path);
+      const std::string& title = viewer[static_cast<std::size_t>(viewer_index)].title;
+      viewer_title = title.empty() ? photo_title(path) : title;
       viewer_place = std::to_string(viewer_index + 1) + " / " + std::to_string(viewer.size());
     }
     if (!watching()) {
@@ -5672,6 +5880,18 @@ struct Launcher::Impl {
 
   // Game artwork and music follow the cursor, but only after it rests.
   void update_focus(float dt) {
+    if (locked) {  // begins afresh once the screen is free
+      focus_id = 0;
+      focus_time = 0.0f;
+      focus_done = false;
+      art_path.clear();
+      art_shown.clear();
+      art_t = 0.0f;
+      spot_t = 0.0f;
+      big_path.clear();
+      big_t = 0.0f;
+      return;
+    }
     focus_time += dt;
     const Item* item = focused();
     const bool calm = interactive() && panels.empty();
@@ -7056,7 +7276,8 @@ struct Launcher::Impl {
       const float k = std::min(1920.0f / iw, 1080.0f / ih);
       return box(960.0f - iw * k * 0.5f, 540.0f - ih * k * 0.5f, iw * k, ih * k);
     };
-    const TextureStore::Entry* entry = photo.video ? nullptr : textures.get(full_size(photo.path), 1920);
+    const bool whole_size = !photo.video && viewer_file && !viewer_file->empty();
+    const TextureStore::Entry* entry = whole_size ? textures.get(full_size(*viewer_file), 1920) : nullptr;
     const TextureStore::Entry* shown = entry != nullptr ? entry : textures.get(photo.path, 512);
     if (shown != nullptr) {
       gfx->draw_image(shown->texture,
@@ -7078,8 +7299,9 @@ struct Launcher::Impl {
     draw_text(kSub, viewer_place, 1798.0f, line, 0.85f * a, Align::right);
     if (!photo.video) {
       if (settings.hints != 0) {
-        const float x = draw_key("L", S("Назад", "Previous"), 700.0f, line - 9.0f, 0.85f * a);
-        draw_key("R", S("Вперёд", "Next"), x, line - 9.0f, 0.85f * a);
+        float x = draw_key("L", S("Назад", "Previous"), photo.pick.empty() ? 700.0f : 860.0f, line - 9.0f, 0.85f * a);
+        x = draw_key("R", S("Вперёд", "Next"), x, line - 9.0f, 0.85f * a);
+        if (!photo.pick.empty()) draw_key("A", photo.pick, x, line - 9.0f, 0.85f * a);
       }
       return;
     }
@@ -7252,6 +7474,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
     d.lock();
     d.lock_resumes = d.locked;
   }
+  d.updated = d.platform.just_updated();
   d.start_loader();
   d.start_music();
   return true;

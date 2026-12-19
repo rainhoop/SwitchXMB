@@ -415,7 +415,7 @@ struct ArtService::Impl {
       json_decref(name);
     }
     text += "){pageInfo{itemCount} nodes{hexId name downloadCount isDynamic customAuthor creator{username} "
-            "downloadUrl preview{thumbUrl}}}}}";
+            "downloadUrl preview{thumbUrl hdUrl}}}}}";
     std::string body;
     {
       json_t* request = json_object();
@@ -452,8 +452,13 @@ struct ArtService::Impl {
       });
       if (!plain_id || !item.url.starts_with("https://api.themezer.net/")) continue;
       // The site keeps WebP and converts on request.
-      std::string picture = text_of(json_object_get(node, "preview"), "thumbUrl");
-      if (const std::size_t end = picture.find(".webp"); end != std::string::npos) picture.insert(end + 5, "@jpg");
+      const auto jpeg = [node](const char* size) {
+        std::string url = text_of(json_object_get(node, "preview"), size);
+        if (const std::size_t end = url.find(".webp"); end != std::string::npos) url.insert(end + 5, "@jpg");
+        return url;
+      };
+      const std::string picture = jpeg("thumbUrl");
+      item.large = jpeg("hdUrl");
       if (!picture.empty()) {
         std::string path = thumb_path(picture);
         if (!path.ends_with(".jpg")) path += ".jpg";
