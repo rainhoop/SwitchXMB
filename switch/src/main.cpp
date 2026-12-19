@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <new>
 
 extern "C" u32 __nx_applet_exit_mode;
@@ -196,11 +197,14 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
 
   int drawn = 0;
   bool asleep = false;
+  bool unseen = false;  // opened right before the sleep: black until the console wakes up
   double busy = 0.0;  // CPU time of the frames
 
   while (appletMainLoop() && !launcher.exit_requested() && !home.leaving()) {
     home.poll();
-    if (home.sleeping()) {
+    if (drawn == 0) unseen = home.sleeping();
+    if (drawn >= 20 && std::exchange(unseen, false)) log_line("[xmb] lock screen ready before the sleep");
+    if (!unseen && home.sleeping()) {
       if (!asleep) {
         asleep = true;
         launcher.lock();
@@ -232,6 +236,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
 
     gpu.begin_frame();
     gpu.begin_stage(gpu_stage::ui);
+    if (unseen) launcher.lock();
     launcher.render();
     gpu.end_stage(gpu_stage::ui);
     gpu.end_frame();

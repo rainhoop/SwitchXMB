@@ -34,6 +34,13 @@ wait 0.4
 called set 3 0
 press down
 settle
+expect settings/bluetooth:bt-setup
+press a
+wait 0.4
+called controllers
+settle
+press down
+settle
 expect settings/bluetooth:bt-search
 shot bluetooth
 press a

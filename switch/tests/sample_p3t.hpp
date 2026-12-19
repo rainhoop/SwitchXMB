@@ -164,16 +164,17 @@ class Writer {
 };
 
 // A DXT1 texture of one RGB565 colour, 256x128.
-inline Bytes gtf(std::uint32_t colour) {
+inline Bytes gtf(std::uint32_t colour, std::uint32_t width = 256, std::uint32_t height = 128) {
   Bytes out;
-  put(out, 0x02020000u, 4); put(out, 16384, 4); put(out, 1, 4); put(out, 0, 4);
-  put(out, 0x80, 4); put(out, 16384, 4);
+  const std::uint32_t blocks = width / 4 * (height / 4);
+  put(out, 0x02020000u, 4); put(out, blocks * 8, 4); put(out, 1, 4); put(out, 0, 4);
+  put(out, 0x80, 4); put(out, blocks * 8, 4);
   out.push_back(0xA6); out.push_back(1); out.push_back(2); out.push_back(0);
   put(out, 0xAAE4, 4);
-  put(out, 256, 2); put(out, 128, 2); put(out, 1, 2); put(out, 0, 2);
-  put(out, 512, 4);
+  put(out, width, 2); put(out, height, 2); put(out, 1, 2); put(out, 0, 2);
+  put(out, width * 2, 4);
   while (out.size() < 0x80) out.push_back(0);
-  for (int block = 0; block < 64 * 32; ++block) {
+  for (std::uint32_t block = 0; block < blocks; ++block) {
     out.push_back(static_cast<std::uint8_t>(colour));
     out.push_back(static_cast<std::uint8_t>(colour >> 8));
     for (int i = 0; i < 6; ++i) out.push_back(0);
@@ -198,7 +199,8 @@ inline Bytes script() {
 
 // The scene of a dynamic theme: pictures on one model, switched by a script.
 // With `solid` every actor has its own model, as in a real 3D scene.
-inline Bytes scene(bool solid = false) {
+// `painted`: the first picture is a large backdrop.
+inline Bytes scene(bool solid = false, bool painted = false) {
   Node actors{"scene", {}, {}, {}, {}};
   Node materials{"materialtable", {}, {}, {}, {}};
   Node textures{"texturetable", {}, {}, {}, {}};
@@ -209,7 +211,7 @@ inline Bytes scene(bool solid = false) {
     actors.children.push_back({"actor", {{"model", solid ? "mdl_" + id : "mdl"}, {"material", "mtrl_" + id}}, {}, {}, {}});
     materials.children.push_back({"material", {}, {}, "mtrl_" + id, {{"_texture", {{"texref", id + ".gtf"}}, {}, {}, {}}}});
     textures.children.push_back({"texture", {}, {}, id + ".gtf", {}, {{"fileindex", n}}});
-    files.children.push_back({"file", {}, {{"src", gtf(colour)}}, {}, {}});
+    files.children.push_back({"file", {}, {{"src", painted && n == 0 ? gtf(colour, 1024, 1024) : gtf(colour)}}, {}, {}});
     ++n;
   }
   actors.children.push_back({"script", {}, {}, {}, {}, {{"fileindex", n}}});

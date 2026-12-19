@@ -155,6 +155,10 @@ int main() {
     check(film.frame_ms == 250 && film.fade_ms == 100, "its speed comes from the script");
     const Theme solid = scene_to("Solid", sample::packed_scene(sample::scene(true)));
     check(solid.moving.empty() && solid.waves == 0, "a 3D scene is left out");
+    const Theme painted = scene_to("Painted", sample::packed_scene(sample::scene(true, true)));
+    const std::string still = contents(painted.picture);
+    check(painted.moving.empty() && painted.waves == 4 && still.size() > 24 && still[18] == 5 && still[22] == 2,
+          "its painted backdrop is shown, as wide as the screen");
     write(std::string(kThemeDir) + "/Sample/theme.txt", "name=Old\nsource=ps3\n");
     check(new_p3t_files(), "a theme of an older version is noticed");
     const P3tImport again = import_new_p3t();

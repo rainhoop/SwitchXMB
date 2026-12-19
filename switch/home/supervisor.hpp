@@ -71,6 +71,7 @@ class Supervisor {
   void menu_missed(const char* why);
   void give_up(const char* why);
   void forget_title();
+  void go_to_bed();
   void note(const char* format, std::uint64_t ms);
   Status status() const;
 
@@ -84,7 +85,10 @@ class Supervisor {
   std::uint64_t closing_since_ = 0;
   bool lock_in_games_ = false;
   bool locked_ = false;
-  std::uint64_t covered_since_ = 0;  // asleep over a game, with our black picture in front of it
+  // Power pressed in a game: the menu opens behind the black picture first, so
+  // that the lock screen is there the moment the console wakes up.
+  enum class Bed { none, waiting, opening } bed_ = Bed::none;
+  std::uint64_t bed_since_ = 0;
   Music music_ = Music::none;
   std::uint64_t music_at_ = 0;       // homebrew in the menu's place: start a little later
   bool first_ = true;

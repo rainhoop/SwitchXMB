@@ -1851,10 +1851,10 @@ struct Launcher::Impl {
         }));
       }
       out.push_back(choice("lock-screen", S("Экран блокировки", "Lock screen"),
-                           S("После сна показывает часы, пока не нажата кнопка. В играх возврат занимает "
-                             "несколько секунд.",
-                             "Shows the clock after sleep until a button is pressed. In games the way back "
-                             "takes a few seconds."),
+                           S("После сна показывает часы, пока не нажата кнопка. В играх консоль засыпает на пару "
+                             "секунд позже.",
+                             "Shows the clock after sleep until a button is pressed. In games the console falls "
+                             "asleep a couple of seconds later."),
                            sys("xmb/info"), &Settings::lock_screen,
                            {{0, S("Выкл.", "Off")}, {1, S("В меню", "In the menu")}, {2, S("В меню и играх", "In the menu and games")}}));
     }
@@ -2574,9 +2574,14 @@ struct Launcher::Impl {
     add_system(out, "bluetooth", "Bluetooth",
                S("Нужен беспроводным контроллерам и наушникам.", "Wireless controllers and headphones need it."),
                SystemOption::bluetooth, on_off());
+    out.push_back(action("bt-setup", S("Настроить подключение", "Set up the connection"),
+                         S("Системное окно: сопряжение контроллеров. Для наушников отдельного окна у системы нет, они в "
+                           "«Поиске устройств».",
+                           "The console's window: pairing of controllers. It has no separate one for headphones, they are "
+                           "in \"Search for devices\"."),
+                         sys("xmb/controller"), [this] { run_action(SystemAction::controllers); }));
     out.push_back(folder("bt-search", S("Поиск устройств", "Search for devices"),
-                         S("Наушники и колонки рядом, подключение контроллеров.",
-                           "Headphones and speakers nearby, pairing of controllers."),
+                         S("Наушники и колонки рядом.", "Headphones and speakers nearby."),
                          sys("player/search"), &Impl::bluetooth_search_items));
     for (const SystemEntry& one : entries(SystemList::headphones)) {
       if (one.known) out.push_back(headphones_item(one));
@@ -2626,10 +2631,6 @@ struct Launcher::Impl {
                                                            : S("Ничего не найдено", "Nothing found"),
                            {}, sys("xmb/info"), {}));
     }
-    out.push_back(action("bt-pads", S("Подключить контроллер", "Pair a controller"),
-                         S("Откроется системное окно. Держите кнопку сопряжения на контроллере.",
-                           "The console's window opens. Hold the pairing button of the controller."),
-                         sys("xmb/controller"), [this] { run_action(SystemAction::controllers); }));
     return out;
   }
 
@@ -4483,7 +4484,7 @@ struct Launcher::Impl {
     }
     approach(dark_t, 0.0f, dt, 5.0f);
     if (locked) {
-      lock_in = std::min(1.0f, lock_in + dt / 0.9f);
+      lock_in = std::min(1.0f, lock_in + dt / 0.6f);
     } else {
       approach(lock_t, 0.0f, dt, 7.0f);
     }

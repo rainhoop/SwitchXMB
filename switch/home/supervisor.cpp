@@ -17,7 +17,7 @@ constexpr std::uint64_t kMenuHealthy = 60'000;
 constexpr std::uint64_t kTitleSettles = 1'500;  // suspending a game that is still starting breaks am
 constexpr std::uint64_t kSwitchWait = 1'500;
 constexpr std::uint32_t kScreenSettles = 300;
-constexpr std::uint64_t kSleepFails = 5'000;
+constexpr std::uint64_t kBedWait = 5'000;  // for the lock screen, then the console sleeps anyway
 
 }  // namespace
 
@@ -27,7 +27,8 @@ Status Supervisor::status() const {
   out.title = title_;
   out.first = first_ ? 1 : 0;
   out.locked = locked_ ? 1 : 0;
-  out.music = music_;
+  out.sleeping = bed_ != Bed::none ? 1 : 0;
+  out.music = bed_ != Bed::none ? Music::none : music_;  // nothing to take over before the sleep
   app_.copy(out.app, sizeof(out.app) - 1);
   std::strncpy(out.version, XMB_VERSION, sizeof(out.version) - 1);
   return out;
@@ -78,7 +79,6 @@ void Supervisor::start_menu() {
     if (host_.music_start()) music_ = Music::playing;
   }
   switching_ = false;
-  covered_since_ = 0;
   ready_ = false;
   pending_ = {};
   menu_since_ = host_.now_ms();
@@ -113,14 +113,6 @@ void Supervisor::step() {
     start_menu();
   }
 
-  // The console refused to sleep: the game must not stay behind the black picture.
-  if (covered_since_ != 0 && host_.now_ms() - covered_since_ >= kSleepFails) {
-    host_.log("sleep: no word about waking up, going on");
-    host_.music_pause(false);
-    locked_ = true;
-    start_menu();
-  }
-
   if (music_at_ != 0 && host_.now_ms() >= music_at_) {
     music_at_ = 0;
     if (host_.music_start()) music_ = Music::playing;
@@ -145,6 +137,7 @@ void Supervisor::step() {
   }
 
   if (screen_ == Screen::menu) read_requests();
+  if (bed_ != Bed::none) go_to_bed();
   if (screen_ == Screen::menu || screen_ == Screen::window) {
     if (!host_.applet_running()) {
       applet_finished();
@@ -279,8 +272,26 @@ void Supervisor::carry_out(const Request& request) {
   }
 }
 
+void Supervisor::go_to_bed() {
+  if (bed_ == Bed::waiting) {
+    if (screen_ == Screen::title) {
+      if (host_.now_ms() - title_since_ < kTitleSettles) return;
+      host_.home_front();
+      host_.pause(kScreenSettles);
+      locked_ = true;
+      bed_ = Bed::opening;
+      return start_menu();
+    }
+    bed_ = Bed::opening;  // the game ended meanwhile, the menu opens by itself
+  }
+  if (!ready_ && host_.now_ms() - bed_since_ < kBedWait) return;
+  note("sleep: the lock screen was ready after %llu ms", host_.now_ms() - bed_since_);
+  bed_ = Bed::none;
+  host_.sleep();
+}
+
 void Supervisor::on_home() {
-  if (switching_) return;
+  if (switching_ || bed_ != Bed::none) return;
   switch (screen_) {
     case Screen::title:
       if (host_.now_ms() - title_since_ < kTitleSettles) return note("home: too early, %llu ms after the start", host_.now_ms() - title_since_);
@@ -322,6 +333,7 @@ void Supervisor::on_event(Event event) {
       host_.pause(kScreenSettles);
       return start_menu();
     case Event::sleep:
+      if (bed_ != Bed::none) return;  // on the way already
       host_.music_pause(true);
       if (screen_ == Screen::menu && pending_.command == Command::none) {
         Status going = status();
@@ -329,24 +341,20 @@ void Supervisor::on_event(Event event) {
         host_.applet_tell(going);
         host_.pause(100);  // a few frames to notice
       }
-      // The game leaves the screen before the sleep, else its last frame is the
-      // first thing to be seen after it, until the lock screen has been opened.
-      if (screen_ == Screen::title && lock_in_games_ && !switching_ && covered_since_ == 0 &&
-          host_.now_ms() - title_since_ >= kTitleSettles) {
-        host_.home_front();
-        host_.pause(kScreenSettles);
-        covered_since_ = host_.now_ms();
+      if (screen_ == Screen::title && lock_in_games_ && !switching_) {
+        bed_ = Bed::waiting;
+        bed_since_ = host_.now_ms();
+        return go_to_bed();
       }
       host_.sleep();
       return;
     case Event::awake:
       host_.awake();
+      bed_ = Bed::none;
       host_.music_pause(false);
       if (screen_ == Screen::title && lock_in_games_ && !switching_) {
-        if (covered_since_ == 0) {
-          host_.home_front();
-          host_.pause(kScreenSettles);
-        }
+        host_.home_front();
+        host_.pause(kScreenSettles);
         locked_ = true;
         return start_menu();
       }

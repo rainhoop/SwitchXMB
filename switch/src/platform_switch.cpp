@@ -426,7 +426,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool handing_over() const override { return handing_over_; }
   // Should the service forget about us, the picture returns on its own.
   bool sleeping() const override {
-    return sleeping_since_ != 0 && armTicksToNs(armGetSystemTick() - sleeping_since_) < 3'000'000'000ULL;
+    return sleeping_since_ != 0 && armTicksToNs(armGetSystemTick() - sleeping_since_) < 6'000'000'000ULL;
   }
 
   std::string launch_title(std::uint64_t id, const std::string& user) override {

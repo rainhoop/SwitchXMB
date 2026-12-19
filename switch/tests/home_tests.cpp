@@ -257,32 +257,37 @@ void later_tests() {
     r.game();
     r.world.clock += 3000;
     r.world.events.push_back(Event::sleep);
-    r.world.events.push_back(Event::awake);
-    r.steps();
-    check(r.world.took() == "home;sleep;menu;" && r.world.seen.locked == 1 && r.world.seen.title == 5, "the lock screen comes before the game");
-    r.world.say(Command::ready, kLockInGames);
-    r.ask(Command::resume);
-    check(r.world.took() == "game;" && r.home.screen() == Run::Screen::title, "and then the game");
-    r.world.clock += 3000;
-    r.to_menu();
-    check(r.world.seen.locked == 0, "an ordinary visit to the menu is not locked");
-    r.world.say(Command::ready, kLockInGames);
-    r.ask(Command::resume);
-    (void)r.world.took();
-    r.world.events.push_back(Event::sleep);  // right after the start: am must not be disturbed
-    r.world.events.push_back(Event::awake);
-    r.steps();
-    check(r.world.took() == "sleep;home;menu;" && r.world.seen.locked == 1, "a game that has just started is covered later");
-    r.world.say(Command::ready, kLockInGames);
-    r.ask(Command::resume);
-    r.world.clock += 3000;
-    (void)r.world.took();
+    r.steps(3);
+    check(r.world.took() == "home;menu;" && r.world.seen.locked == 1 && r.world.seen.sleeping == 1 && r.world.seen.title == 5,
+          "power in a game opens the lock screen first, unseen");
+    r.world.events.push_back(Event::home);
     r.world.events.push_back(Event::sleep);
     r.steps();
-    check(r.world.took() == "home;sleep;", "the game leaves the screen before the sleep");
-    r.world.clock += 6000;
+    check(r.world.took().empty(), "buttons do not disturb it");
+    r.world.say(Command::ready, kLockInGames);
     r.steps();
-    check(r.world.took() == "menu;" && r.world.seen.locked == 1, "a sleep that never came does not leave a black screen");
+    check(r.world.took() == "sleep;", "then the console sleeps");
+    r.world.events.push_back(Event::awake);
+    r.steps();
+    check(r.world.took() == "home;tell;" && r.world.seen.sleeping == 0, "the lock screen is there at once");
+    r.ask(Command::resume);
+    check(r.world.took() == "game;" && r.home.screen() == Run::Screen::title, "and then the game");
+    r.world.events.push_back(Event::sleep);  // right after the start: am must not be disturbed
+    r.steps(3);
+    check(r.world.took().empty(), "a game that has just started gets its time");
+    r.world.clock += 1500;
+    r.steps();
+    check(r.world.took() == "home;menu;" && r.world.seen.locked == 1, "and is covered before the sleep");
+    r.world.clock += 5000;
+    r.steps();
+    check(r.world.took() == "sleep;", "a slow menu does not keep the console awake");
+    r.world.events.push_back(Event::awake);
+    r.world.say(Command::ready, kLockInGames);
+    r.steps();
+    r.ask(Command::resume);
+    r.world.clock += 3000;
+    r.to_menu();
+    check(r.world.seen.locked == 0 && r.world.seen.sleeping == 0, "an ordinary visit to the menu is not locked");
   }
 }
 

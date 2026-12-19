@@ -32,7 +32,7 @@ constexpr std::size_t kMaxPart = 16u << 20;
 constexpr std::size_t kMaxScene = 160u << 20;
 constexpr std::size_t kMaxMoving = 48u << 20;  // on the card
 // Raised when the importer learns something, so old folders are redone.
-constexpr const char* kImportMark = "import=2";
+constexpr const char* kImportMark = "import=3";
 
 // Read-only view; every access is checked because the file is not trusted.
 struct View {
@@ -414,6 +414,47 @@ void put_le(std::FILE* file, int value) {
   for (int i = 0; i < 4; ++i) std::fputc(value >> (8 * i) & 255, file);
 }
 
+// A 3D scene stands in front of a painted backdrop: the picture that covers the
+// most and hides what is behind it. Empty when there is none.
+Frame backdrop(const std::vector<Frame>& pictures) {
+  Frame best;
+  for (const Frame& one : pictures) {
+    const float aspect = static_cast<float>(one.width) / static_cast<float>(std::max(one.height, 1));
+    if (one.format < 0 || one.width < 1024 || one.height < 512 || aspect < 0.95f || aspect > 2.5f) continue;
+    if (one.width * one.height <= best.width * best.height) continue;
+    Bytes data(MovingPicture{.width = one.width, .height = one.height, .format = one.format}.frame_size());
+    copy_frame(one, data.data());
+    const std::size_t step = one.format == 0 ? 4 : static_cast<std::size_t>(block_size(one.format));
+    double solid = 0.0;
+    std::size_t count = 0;
+    for (std::size_t at = 0; at + step <= data.size(); at += step, ++count) {
+      if (one.format == 0) solid += data[at + 3] / 255.0;
+      if (one.format == 1) solid += 1.0;
+      if (one.format == 3) solid += (data[at] >> 4) / 15.0;
+      if (one.format == 5) solid += std::max(data[at], data[at + 1]) / 255.0;
+    }
+    if (solid < 0.6 * static_cast<double>(count)) continue;
+    best = one;
+  }
+  return best;
+}
+
+// Backdrops are often stored square and stretched over the screen.
+Picture to_screen(Picture in) {
+  if (in.width * 10 >= in.height * 15 && in.width * 10 <= in.height * 20) return in;
+  Picture out;
+  out.width = 1280;
+  out.height = 720;
+  out.rgba.resize(out.width * out.height * 4);
+  for (std::size_t y = 0; y < out.height; ++y) {
+    for (std::size_t x = 0; x < out.width; ++x) {
+      const std::size_t from = (y * in.height / out.height * in.width + x * in.width / out.width) * 4;
+      std::memcpy(out.rgba.data() + (y * out.width + x) * 4, in.rgba.data() + from, 4);
+    }
+  }
+  return out;
+}
+
 // Writes background.anim and the first picture as background.png. Returns ""
 // or why the scene cannot be shown.
 std::string import_scene(const Bytes& packed, const std::string& folder) {
@@ -481,7 +522,22 @@ std::string import_scene(const Bytes& packed, const std::string& folder) {
     }
     frames.push_back(frame);
   }
-  if (frames.empty() || frames.size() * 10 < actors.size() * 6) return "3D scene is not supported";
+  if (frames.empty() || frames.size() * 10 < actors.size() * 6) {
+    std::vector<Frame> all;
+    for (const auto& [id, file] : textures) all.push_back(read_gtf(content(file)));
+    const Frame still = backdrop(all);
+    if (still.format < 0) return "3D scene without a backdrop";
+    Bytes data(MovingPicture{.width = still.width, .height = still.height, .format = still.format}.frame_size());
+    copy_frame(still, data.data());
+    std::remove((folder + kMovingFile).c_str());  // of an earlier import
+    if (!write_file(folder + "/background.png",
+                    make_png(to_screen(decode(still.width, still.height, still.format, data.data()))))) {
+      return "cannot write";
+    }
+    log_line("[theme] 3D scene of %d parts: its backdrop %dx%d stands still", static_cast<int>(actors.size()),
+             still.width, still.height);
+    return {};
+  }
 
   MovingPicture moving;
   moving.width = frames[0].width;
