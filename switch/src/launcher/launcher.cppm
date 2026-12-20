@@ -52,7 +52,8 @@ class Launcher {
   [[nodiscard]] bool exit_requested() const;
   // Called once per second with the average frame time and the share of late
   // frames; in automatic mode the background resolution follows them.
-  void report_frame_time(double average_ms, double late);
+  // `gpu_ms`: the work of the graphics chip for a frame, below 0 = not measured.
+  void report_frame_time(double average_ms, double late, double gpu_ms);
 
   // Diagnostics for the log and the tests.
   [[nodiscard]] bool settled() const;        // loading and animations finished

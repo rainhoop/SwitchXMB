@@ -677,7 +677,7 @@ struct Launcher::Impl {
   std::array<std::optional<std::vector<SystemEntry>>, kSystemLists> lists_read;  // the thread's
   std::optional<home::InstallState> home_state;
   std::optional<home::InstallState> home_state_read;
-  bool home_state_wanted = true;
+  bool home_state_wanted = false;  // reads many megabytes: only when somebody looks
   bool was_at_home = false;
   std::thread asker;
   bool asking = false;
@@ -8110,12 +8110,13 @@ void Launcher::update(double dt) { impl_->update(dt); }
 void Launcher::render() { impl_->render(); }
 bool Launcher::exit_requested() const { return impl_->exit; }
 
-void Launcher::report_frame_time(double average_ms, double late) {
+void Launcher::report_frame_time(double average_ms, double late, double gpu_ms) {
   Impl& d = *impl_;
   if (d.settings.render_scale != 0 || d.booting) return;
   // One long frame is a file being read. A GPU a little too slow misses every
   // third frame or so, which is already 45 fps.
-  const bool slow = average_ms > 17.8 && late > 0.1;
+  // A smaller background helps the GPU only, not a processor that reads the card.
+  const bool slow = average_ms > 17.8 && late > 0.1 && (gpu_ms < 0.0 || gpu_ms > 8.0);
   d.slow_seconds = slow ? d.slow_seconds + 1 : 0;
   d.calm_seconds = late < 0.05 ? d.calm_seconds + 1 : 0;
   if (d.slow_seconds >= 3 && d.auto_scale > 0.5f) {

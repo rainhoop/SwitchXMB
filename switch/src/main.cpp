@@ -244,6 +244,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   bool resting = false;
   bool unseen = false;  // opened right before the sleep: black until the console wakes up
   double busy = 0.0;  // CPU time of the frames
+  std::array<u64, 4> longest{};  // ticks: whole frame, update, drawing, waiting for the screen
 
   while (appletMainLoop() && !launcher.exit_requested() && !home.leaving()) {
     home.poll();
@@ -295,6 +296,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     if (elapsed > 0.5) pad.forget();
     pad.poll(launcher, std::min(elapsed, 0.1));
     launcher.update(std::min(elapsed, 0.1));
+    const u64 updated = armGetSystemTick();
 
     gpu.begin_frame();
     gpu.begin_stage(gpu_stage::ui);
@@ -302,8 +304,13 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     launcher.render();
     gpu.end_stage(gpu_stage::ui);
     gpu.end_frame();
-    busy += static_cast<double>(armGetSystemTick() - now) * ticks_to_seconds;
+    const u64 rendered = armGetSystemTick();
+    busy += static_cast<double>(rendered - now) * ticks_to_seconds;
     SDL_GL_SwapWindow(window);
+    // Where the time of the longest frame went.
+    if (const u64 whole = armGetSystemTick() - now; whole > longest[0]) {
+      longest = {whole, updated - now, rendered - updated, armGetSystemTick() - rendered};
+    }
     if (++drawn == 1) stage("first picture of the menu");
     if (drawn == 20) {
       stage("20 pictures");
@@ -327,21 +334,23 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     }
     g_free_heap = heap.free;
     const double average = second * 1000.0 / frames;
-    launcher.report_frame_time(average, static_cast<double>(late) / frames);
+    const GpuTimer::Report report = gpu.take_report();
+    launcher.report_frame_time(average, static_cast<double>(late) / frames, report.have_samples ? report.total_ms : -1.0);
     // A line every ten seconds, and whenever frames were late.
     if (seconds % 60 == 2) {
       const Clocks now_at = clocks();
       log_line("[xmb] graphics at %u MHz, memory at %u MHz", now_at.graphics, now_at.memory);
     }
     if (seconds++ % 10 == 0 || average > 18.0) {
-      const GpuTimer::Report report = gpu.take_report();
-      log_line("[xmb] %.1f fps, worst frame %.1f ms, cpu %.2f ms, gpu %.2f ms, draw calls %d, "
+      const auto ms = [&](std::size_t i) { return static_cast<double>(longest[i]) * ticks_to_seconds * 1000.0; };
+      log_line("[xmb] %.1f fps, worst frame %.1f ms (update %.0f, draw %.0f, screen %.0f), cpu %.2f ms, gpu %.2f ms, draw calls %d, "
                "background %d%%, free memory %llu MB (one piece %zu), pictures %llu MB, at %s",
-               frames / second, worst * 1000.0, busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
+               frames / second, worst * 1000.0, ms(1), ms(2), ms(3), busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
                launcher.background_percent(), static_cast<unsigned long long>(g_free_heap.load() >> 20), heap.largest >> 20,
                static_cast<unsigned long long>(launcher.picture_bytes() >> 20), launcher.describe().c_str());
     }
     second = worst = busy = 0.0;
+    longest = {};
     frames = 0;
     late = 0;
   }
