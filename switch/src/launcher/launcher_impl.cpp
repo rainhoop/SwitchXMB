@@ -19,6 +19,7 @@ module;
 #include "image_texture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -1046,6 +1047,7 @@ struct Launcher::Impl {
       if (scan->language == language()) {
         changed = changed || !themes_known || scan->themes.size() != known_themes.size();
         known_themes = std::move(scan->themes);
+        files_seen.clear();
         themes_known = true;
       }
       if (scan->packed) {
@@ -2092,7 +2094,7 @@ struct Launcher::Impl {
       icon.white = look == nullptr || !look->color_icons;
       for (const char* name : {"game", "settings", "music", "photo", "users", "network"}) {
         const std::string path = root + "categories/icon_category_" + name + ".png";
-        if (icon.samples.size() < 3 && file_exists(path)) icon.samples.push_back(path);
+        if (icon.samples.size() < 3 && seen_file(path)) icon.samples.push_back(path);
       }
       Item item = action(set.empty() ? "of-theme" : set.c_str(), std::move(title), std::move(from),
                          std::move(icon), [this, set] {
@@ -2189,7 +2191,7 @@ struct Launcher::Impl {
     if (!unpacking || !unpacked) return;
     unpacker.join();
     unpacking = false;
-    themes_known = false;
+    themes_changed();
     for (const std::string& folder : unpack_result.renewed) {
       if (folder != settings.theme) continue;
       load_current_theme();
@@ -2244,7 +2246,7 @@ struct Launcher::Impl {
       show_notice(S("Не удалось записать на SD-карту", "Could not write to the SD card"));
       return;
     }
-    themes_known = false;
+    themes_changed();
     settings.icons.clear();  // the theme remembers them
     settings = with_theme(settings, load_theme(folder, language_code(language())));
     settings_changed();
@@ -3567,10 +3569,24 @@ struct Launcher::Impl {
   }
 
   // ----------------------------------------------- catalogue of themes
+  // The lists are built again with every picture that arrives, and the card
+  // takes half a millisecond to answer: it is asked once for each file.
+  bool seen_file(const std::string& path) {
+    const auto [at, fresh] = files_seen.try_emplace(path, false);
+    if (fresh) at->second = file_exists(path);
+    return at->second;
+  }
+  void themes_changed() {
+    themes_known = false;
+    files_seen.clear();
+  }
+  std::unordered_map<std::string, bool> files_seen;
+
   static std::string theme_folder(const std::string& id) { return std::string(kThemeDir) + "/themezer-" + id; }
 
   Level catalogue_level() {
     catalogue.emplace();
+    files_seen.clear();  // themes may have been copied meanwhile
     Level level;
     level.id = "catalogue";
     level.mode = Mode::grid;
@@ -3618,7 +3634,7 @@ struct Launcher::Impl {
     out.push_back(std::move(search));
     for (const ArtItem& found : catalogue->found) {
       const auto [author, count, dynamic] = theme_facts(found.source);
-      const bool here = file_exists(theme_folder(found.id) + "/theme.txt");
+      const bool here = seen_file(theme_folder(found.id) + "/theme.txt");
       std::string about = author + S("  ·  загрузок: ", "  ·  downloads: ") + count;
       if (dynamic == "1") about += S("  ·  динамическая", "  ·  dynamic");
       if (here) about += S("  ·  на карте", "  ·  on the card");
@@ -3664,7 +3680,7 @@ struct Launcher::Impl {
     if (id == "catalogue" && catalogue) {
       for (const ArtItem& found : catalogue->found) {
         if (found.thumb.empty()) continue;
-        const bool here = file_exists(theme_folder(found.id) + "/theme.txt");
+        const bool here = seen_file(theme_folder(found.id) + "/theme.txt");
         Photo& one = add("tz:" + found.id, found.thumb, found.label + "  ·  " + theme_facts(found.source)[0],
                          here ? apply : S("Скачать и включить", "Download and apply"));
         one.large = found.thumb.substr(0, found.thumb.rfind('/')) + "/large-" + found.id;
@@ -3864,7 +3880,7 @@ struct Launcher::Impl {
         if (!author.empty()) std::fprintf(file, "author=%s\n", author.c_str());
         std::fclose(file);
       }
-      themes_known = false;
+      themes_changed();
       if (in_level("catalogue")) return apply_theme_folder(folder);
       refresh();
       show_notice(S("Тема скачана: ", "Theme downloaded: ") + done.name);
@@ -3895,7 +3911,7 @@ struct Launcher::Impl {
         }
       }
       remove_tree(folder);
-      themes_known = false;
+      themes_changed();
       refresh();
       show_notice(S("Тема удалена", "The theme is deleted"));
     });
@@ -6193,11 +6209,24 @@ struct Launcher::Impl {
     take_music(now);
   }
 
+  // Which part of update() took the longest since the log last asked.
+  struct Slow {
+    const char* name = "";
+    double ms = 0.0;
+  } slow;
+  template <typename Act>
+  void timed(const char* name, Act act) {
+    const auto from = std::chrono::steady_clock::now();
+    act();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    if (ms > slow.ms) slow = {name, ms};
+  }
+
   void update(double dt64) {
     const float dt = static_cast<float>(std::clamp(dt64, 0.0, 0.1));
     time += dt;
-    collect();
-    textures.pump(dt);
+    timed("lists", [&] { collect(); });
+    timed("pictures", [&] { textures.pump(dt); });
 
     status_timer -= dt;
     if (status_timer <= 0.0f) {
@@ -6213,7 +6242,7 @@ struct Launcher::Impl {
     update_lock(dt);
     update_idle(dt);
     update_lists(dt);
-    update_theme(dt);
+    timed("theme", [&] { update_theme(dt); });
     wave_clock += static_cast<double>(dt) * settings.wave_speed / 100.0;
 
     if (booting) {
@@ -6283,11 +6312,11 @@ struct Launcher::Impl {
       unpack_checked = true;
       scan_themes();
     }
-    update_unpacking();
-    update_artwork();
-    update_catalogue();
+    timed("unpacking", [&] { update_unpacking(); });
+    timed("artwork", [&] { update_artwork(); });
+    timed("catalogue", [&] { update_catalogue(); });
     update_player(dt);
-    update_focus(dt);
+    timed("game", [&] { update_focus(dt); });
     const Item* item = focused();
     const bool spot = settings.focus_blur != 0 && interactive() && item != nullptr && item->title_id != 0 &&
                       active().mode == Mode::list && panels.empty() && !dialog_open && focus_time > 0.5f;
@@ -8131,6 +8160,11 @@ void Launcher::report_frame_time(double average_ms, double late, double gpu_ms) 
   d.slow_seconds = d.calm_seconds = 0;
   log_line("[xmb] auto quality: %.1f ms per frame, background at %d%%", average_ms,
            background_percent());
+}
+
+std::string Launcher::slowest_step() {
+  const auto slow = std::exchange(impl_->slow, {});
+  return slow.ms < 5.0 ? std::string{} : ", " + std::string(slow.name) + " " + std::to_string(static_cast<int>(slow.ms));
 }
 
 void Launcher::low_memory() { impl_->textures.let_go(); }

@@ -29,6 +29,7 @@
 #include <utility>
 #include <new>
 #include <optional>
+#include <string>
 
 extern "C" u32 __nx_applet_exit_mode;
 
@@ -337,15 +338,16 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     const GpuTimer::Report report = gpu.take_report();
     launcher.report_frame_time(average, static_cast<double>(late) / frames, report.have_samples ? report.total_ms : -1.0);
     // A line every ten seconds, and whenever frames were late.
+    const std::string step = launcher.slowest_step();
     if (seconds % 60 == 2) {
       const Clocks now_at = clocks();
       log_line("[xmb] graphics at %u MHz, memory at %u MHz", now_at.graphics, now_at.memory);
     }
     if (seconds++ % 10 == 0 || average > 18.0) {
       const auto ms = [&](std::size_t i) { return static_cast<double>(longest[i]) * ticks_to_seconds * 1000.0; };
-      log_line("[xmb] %.1f fps, worst frame %.1f ms (update %.0f, draw %.0f, screen %.0f), cpu %.2f ms, gpu %.2f ms, draw calls %d, "
+      log_line("[xmb] %.1f fps, worst frame %.1f ms (update %.0f%s, draw %.0f, screen %.0f), cpu %.2f ms, gpu %.2f ms, draw calls %d, "
                "background %d%%, free memory %llu MB (one piece %zu), pictures %llu MB, at %s",
-               frames / second, worst * 1000.0, ms(1), ms(2), ms(3), busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
+               frames / second, worst * 1000.0, ms(1), step.c_str(), ms(2), ms(3), busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
                launcher.background_percent(), static_cast<unsigned long long>(g_free_heap.load() >> 20), heap.largest >> 20,
                static_cast<unsigned long long>(launcher.picture_bytes() >> 20), launcher.describe().c_str());
     }
