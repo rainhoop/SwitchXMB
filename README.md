@@ -132,7 +132,7 @@ Everything is in `/switch/SwitchXMB/` on the SD card.
 
 | Path | What for |
 |---|---|
-| `wallpapers/` | Pictures for the background of the menu |
+| `wallpapers/` | Pictures and videos (up to 2560×1440) for the background of the menu, and wallpaper folders with a `project.json` |
 | `themes/<Name>.p3t` | A PS3 theme, see below |
 | `themes/<Theme>/theme.txt` | Your own theme, see below |
 | `titles/<game ID>/icon.png` or `.jpg` | Cover of a game |

@@ -12,6 +12,7 @@ module;
 #include "launcher/p3t.hpp"
 #include "launcher/theme.hpp"
 #include "launcher/video.hpp"
+#include "launcher/wallpaper_engine.hpp"
 #include "log.hpp"
 #include "maxmb/content.hpp"
 #include "paths.hpp"
@@ -88,6 +89,8 @@ constexpr int kGridColumns = 5;
 constexpr float kMiddleY = 540.0f;     // middle of the screen: the cover and the film
 constexpr float kCoverLeft = 1390.0f;  // large cover of the focused game
 constexpr const char* kWallpaperDir = XMB_DATA_DIR "/wallpapers";
+constexpr const char* kSceneDir = XMB_DATA_DIR "/cache/scenes";
+constexpr const char* kVideoTrial = XMB_DATA_DIR "/cache/video_chip.txt";
 
 // Shapes for shaders/silk.vert, in the order of Settings::waves.
 //   sheets, centre, spread, amplitude, width, twist, curl, frequency, folds,
@@ -599,6 +602,21 @@ struct Launcher::Impl {
   std::string video_path;     // wanted film, "" = none
   bool video_ready = false;   // a picture of it has been uploaded
   float video_t = 0.0f;
+  // A film as the background of the menu, over its own first picture.
+  VideoPlayer wall;
+  VideoPlayer::Frame wall_frame;
+  std::string wall_path;      // what the textures hold
+  double wall_at = 0.0;       // goes on from there
+  float wall_t = 0.0f;
+  float wall_idle = 0.0f;     // since it was last needed
+  bool wall_bad = false;
+  // A wallpaper is looked at, and a scene put together, on a thread of its own.
+  struct Fitting {
+    std::string key, path, problem;
+  } fitting;
+  std::thread fitter;
+  std::atomic<bool> fitted_up{false};
+  bool fitting_now = false;
   bool cinema = false;        // the film fills the screen
   float cinema_t = 0.0f;
   rect film_box{};            // where the film was drawn last, 1920x1080 units
@@ -2256,7 +2274,8 @@ struct Launcher::Impl {
     made.icon_set = icon_root.empty() ? std::string(kStandardIcons)
                                       : icon_root.substr(0, icon_root.size() - std::strlen("/icons/"));
     const std::string folder = save_theme(made);
-    const std::string picture = wallpaper();
+    const std::string chosen = wallpaper();
+    const std::string picture = is_film(chosen) ? std::string{} : chosen;  // a theme has a still one
     if (folder.empty() ||
         (!picture.empty() && !copy_file(picture, folder + "/background" + lower_extension(picture)))) {
       show_notice(S("Не удалось записать на SD-карту", "Could not write to the SD card"));
@@ -2343,6 +2362,18 @@ struct Launcher::Impl {
     };
     picture.value = wallpaper().empty() ? S("Нет", "None") : S("Есть", "Set");
     out.push_back(std::move(picture));
+    Item engine = folder("engine", S("Обои", "Wallpapers"),
+                         S("Видео и сцены из /switch/SwitchXMB/wallpapers.",
+                           "Videos and scenes from /switch/SwitchXMB/wallpapers."),
+                         dot, &Impl::engine_items);
+    engine.open = [this, open = engine.open] {
+      Level level = open();
+      level.mode = Mode::grid;
+      level.empty = S("Обоев пока нет. Положите видео или папку с обоями в /switch/SwitchXMB/wallpapers.",
+                      "No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.");
+      return level;
+    };
+    out.push_back(std::move(engine));
     out.push_back(choice("daynight", S("Время суток", "Time of day"),
                          S("Вечером и ночью фон темнеет.",
                            "The background gets darker in the evening and at night."),
@@ -2370,6 +2401,153 @@ struct Launcher::Impl {
     settings.picture = 1;
     settings_changed();
     show_notice(S("Картинка стоит на фоне меню", "The picture is now the menu background"));
+  }
+
+  static bool is_film(const std::string& path) {
+    const std::string ext = lower_extension(path);
+    return ext == ".mp4" || ext == ".webm" || ext == ".mkv";
+  }
+
+  // Wallpapers as Wallpaper Engine keeps them, and films that lie there alone.
+  std::vector<Item> engine_items() {
+    std::vector<Item> out;
+    for (const EngineWallpaper& one : list_engine_wallpapers(kWallpaperDir)) {
+      const bool film = one.kind == EngineWallpaper::Kind::film;
+      const std::string picture = !one.preview.empty() ? one.preview : film ? one.file : std::string{};
+      const std::string made = film ? one.file : scene_picture(one.folder);
+      Item item = action(one.folder.c_str(), one.title,
+                         film ? S("Видео", "Video")
+                         : one.kind == EngineWallpaper::Kind::scene ? S("Сцена, без движения", "Scene, without motion")
+                         : one.kind == EngineWallpaper::Kind::missing ? S("Скопировано не целиком", "Not copied completely")
+                                                                      : S("Не для консоли", "Not for the console"),
+                         Icon{picture, false, true}, [this, one] { use_engine(one); });
+      item.star = settings.picture != 0 && settings.wallpaper == made;
+      out.push_back(std::move(item));
+    }
+    for (const DirEntry& entry : list_directory(kWallpaperDir)) {
+      if (entry.directory || !is_film(entry.name)) continue;
+      const std::string path = std::string(kWallpaperDir) + "/" + entry.name;
+      Item item = action(path.c_str(), entry.name.substr(0, entry.name.rfind('.')), S("Видео", "Video"), Icon{path, false, true},
+                         [this, path] { use_engine({EngineWallpaper::Kind::film, path, {}, path, {}}); });
+      item.star = settings.picture != 0 && settings.wallpaper == path;
+      out.push_back(std::move(item));
+    }
+    if (!out.empty()) {
+      out.insert(out.begin(), action("none", S("Без обоев", "No wallpaper"), {}, sys("xmb/restart"), [this] {
+        settings.picture = 0;
+        settings.wallpaper.clear();
+        settings_changed();
+        show_notice(S("Обои убраны", "The wallpaper is removed"));
+      }));
+    }
+    return out;
+  }
+  static std::string scene_picture(const std::string& folder) {
+    return std::string(kSceneDir) + "/" + folder.substr(folder.rfind('/') + 1) + ".png";
+  }
+
+  void use_engine(const EngineWallpaper& one) {
+    if (fitting_now) return;
+    if (one.kind == EngineWallpaper::Kind::missing) {
+      return message(one.title, S("Не получилось прочитать файлы обоев. Скопируйте папку заново, целиком.",
+                                  "The files of the wallpaper could not be read. Copy the whole folder again."));
+    }
+    if (one.kind == EngineWallpaper::Kind::other) {
+      return message(one.title, S("Это веб-страница или программа для Windows. На консоли работают видео и сцены.",
+                                  "This is a web page or a Windows program. Videos and scenes work on the console."));
+    }
+    const bool film = one.kind == EngineWallpaper::Kind::film;
+    if (fitter.joinable()) fitter.join();
+    fitting = {one.folder, film ? one.file : scene_picture(one.folder), {}};
+    fitting_now = true;
+    fitted_up = false;
+    if (!film) show_notice(S("Собираю картинку сцены…", "Putting the scene together…"));
+    fitter = std::thread([this, film, package = one.file] {
+      platform.prepare_worker();
+      try {
+        if (film) {
+          fitting.problem = film_problem(package);
+        } else {
+          mkdir(XMB_DATA_DIR "/cache", 0777);
+          mkdir(kSceneDir, 0777);
+          fitting.problem = compose_engine_scene(package, fitting.path, 1280, 720, std::string(kSceneDir) + "/part.tmp");
+        }
+      } catch (const std::bad_alloc&) {
+        fitting.problem = "not enough memory";
+      }
+      fitted_up = true;
+    });
+  }
+  void update_fitting() {
+    if (!fitting_now || !fitted_up) return;
+    fitter.join();
+    fitting_now = false;
+    if (fitting.problem.empty()) {
+      wallpaper_choice = -1;  // a scene may have been put together anew
+      textures.forget(fitting.path);
+      settings.wallpaper = fitting.path;
+      settings.picture = 1;
+      settings_changed();
+      show_notice(S("Обои стоят на фоне меню", "The wallpaper is now the menu background"));
+      return;
+    }
+    log_line("[wallpaper] %s: %s", fitting.key.c_str(), fitting.problem.c_str());
+    message(S("Обои не подошли", "The wallpaper does not fit"),
+            fitting.problem == "too large"  // the words of the two checks, see film_problem()
+                ? S("Видео больше 2560×1440, консоли не хватит памяти. Уменьшите его на компьютере до 1920×1080.",
+                    "The video is larger than 2560×1440, more than the memory of the console can take. Make it 1920×1080 on a computer.")
+            : fitting.problem == "not enough memory" ? S("Консоли не хватило памяти.", "The console ran out of memory.")
+            : fitting.problem == "a scene in 3D"
+                ? S("Это трёхмерная сцена, собрать из неё картинку не получится.", "This is a 3D scene, no picture can be made of it.")
+                : S("Не получилось прочитать файлы обоев. Скопируйте папку заново, целиком.",
+                    "The files of the wallpaper could not be read. Copy the whole folder again."));
+  }
+
+  // The film behind the menu runs only where it can be seen: not under the lock
+  // screen, a game's own picture or film, or while something starts.
+  void update_wall(float dt) {
+    const bool film = !wallpaper_now.empty() && is_film(wallpaper_now);
+    if (wall_path != wallpaper_now && !wall_path.empty()) {
+      wall.stop();
+      wall_path.clear();
+      wall_at = 0.0;
+      wall_t = 0.0f;
+      wall_bad = false;
+      wall_frame = {};
+      gfx->forget_video();
+    }
+    if (!film) return;
+    const bool covered = art_t * ui_t > 0.995f || cinema || viewer_open || player_open;
+    const bool free = !locked && !dark && !booting && !pending_launch && !launched && !exit;
+    const bool wanted = free && !covered && video_path.empty() && video.path().empty() && !wall_bad;
+    if (wanted) {
+      wall_idle = 0.0f;
+      if (wall.path().empty()) {
+        wall_path = wallpaper_now;
+        wall.play_behind(wall_path, [this] { platform.prepare_worker(); }, kVideoTrial, wall_at);
+      }
+      wall.pause(false);
+    } else if (!wall.path().empty()) {
+      wall_idle += dt;
+      wall.pause(true);
+      // Its memory goes to the film of a game at once, else after a while.
+      if (!free || !video_path.empty() || wall_idle > 3.0f) {
+        wall_at = wall.position();
+        wall.stop();
+      }
+    }
+    if (wall.failed()) {
+      wall_bad = true;
+      wall.stop();
+      show_notice(S("Видео на фоне не открылось", "The background video did not open"));
+    }
+    if (wall.take(wall_frame)) {
+      const xmb::render::video_frame planes{
+          wall_frame.width, wall_frame.height,
+          {wall_frame.planes[0].data(), wall_frame.planes[1].data(), wall_frame.planes[2].data()}};
+      if (gfx->upload_video(planes, true) && wall_t <= 0.0f) wall_t = 0.01f;
+    }
+    if (wall_t > 0.0f) approach(wall_t, 1.0f, dt, 3.0f);
   }
 
   std::vector<Item> picture_items() {
@@ -6328,10 +6506,12 @@ struct Launcher::Impl {
       scan_themes();
     }
     timed("unpacking", [&] { update_unpacking(); });
+    update_fitting();
     timed("artwork", [&] { update_artwork(); });
     timed("catalogue", [&] { update_catalogue(); });
     update_player(dt);
     timed("game", [&] { update_focus(dt); });
+    timed("background film", [&] { update_wall(dt); });
     const Item* item = focused();
     const bool spot = settings.focus_blur != 0 && interactive() && item != nullptr && item->title_id != 0 &&
                       active().mode == Mode::list && panels.empty() && !dialog_open && focus_time > 0.5f;
@@ -7029,7 +7209,7 @@ struct Launcher::Impl {
     const bool bare = wallpaper_now.empty() && art_shown.empty() && !film;
     const float art = art_t * ui_t;
     const float shown = bare ? 0.0f
-                             : std::max({textures.get(wallpaper_key.of(wallpaper_now), 1920) != nullptr ? 1.0f : 0.0f,
+                             : std::max({wall_t, textures.get(wallpaper_key.of(wallpaper_now), 1920) != nullptr ? 1.0f : 0.0f,
                                          art, film ? video_t * ui_t : 0.0f});
     // Behind a picture that hides the waves there is nothing to smooth.
     const bool waves = waves_move() && (bare || settings.waves_over != 0 || shown < 0.996f);
@@ -7072,7 +7252,12 @@ struct Launcher::Impl {
         if (blend > 0.004f) gfx->draw_image(moving_next, at, color{1.0f, 1.0f, 1.0f, blend});
         veil(1.0f, 0.18f);
       } else {
-        if (staged < 0.996f) cover(wallpaper_key, wallpaper_now, 1.0f, theme.ps3 && own ? 0.10f : 0.36f);
+        if (staged < 0.996f && wall_t < 0.996f) cover(wallpaper_key, wallpaper_now, 1.0f, theme.ps3 && own ? 0.10f : 0.36f);
+        if (wall_t > 0.004f && wall_frame.width > 0) {
+          gfx->draw_video(fill_screen(static_cast<float>(wall_frame.width), static_cast<float>(wall_frame.height)),
+                          color{1.0f, 1.0f, 1.0f, wall_t}, 0.0f, true);
+          veil(wall_t);
+        }
         if (staged > 0.004f) {
           gfx->draw_target(stage.picture(), whole, blend_mode::alpha, staged);
           veil(staged, 0.10f);
@@ -8133,6 +8318,8 @@ void Launcher::shutdown() {
   if (d.loader.joinable()) d.loader.join();
   if (d.music_loader.joinable()) d.music_loader.join();
   if (d.unpacker.joinable()) d.unpacker.join();
+  if (d.fitter.joinable()) d.fitter.join();
+  d.wall.stop();
   if (d.scanner.joinable()) d.scanner.join();
   if (d.asker.joinable()) d.asker.join();
   d.platform.set_mixer({});
@@ -8200,7 +8387,7 @@ int Launcher::background_percent() const {
 
 bool Launcher::settled() const {
   Impl& d = *impl_;
-  if (d.loading() || d.booting || d.unpacking || d.scanning || d.asking || d.home_state_wanted || !d.unpack_checked || d.textures.busy()) return false;
+  if (d.loading() || d.booting || d.unpacking || d.scanning || d.asking || d.home_state_wanted || d.fitting_now || !d.unpack_checked || d.textures.busy()) return false;
   if (d.moving.busy() || d.stage.busy()) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);
@@ -8224,6 +8411,7 @@ std::string Launcher::describe() const {
   if (d.locked) out += " locked";
   if (d.dark) out += " dark";
   if (d.textures.without_first()) out += " no-background";
+  if (!d.wall.path().empty()) out += d.wall.paused() ? " wall-waits" : d.wall_t > 0.9f ? " wall-plays" : " wall-opens";
   if (d.dialog_open) out += " dialog";
   if (d.cinema) out += " film";
   if (d.viewer_open) {

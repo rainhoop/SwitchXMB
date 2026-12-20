@@ -30,6 +30,11 @@ class VideoPlayer {
 
   // `prepare` runs first on every decoder thread.
   void play(const std::string& path, std::function<void()> prepare, bool loop = true);
+  // A film behind the menu: silent, again and again, at most 30 pictures a
+  // second, decoded by the video chip. `trial` is a file that exists while the
+  // chip is being tried: found at the next start, it says that the program did
+  // not survive that, and the processor decodes from then on.
+  void play_behind(const std::string& path, std::function<void()> prepare, const std::string& trial, double from = 0.0);
   void stop();
   [[nodiscard]] const std::string& path() const;
   void pause(bool on);
@@ -54,6 +59,9 @@ class VideoPlayer {
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
+
+// Why a film cannot play behind the menu, "" = it can.
+std::string film_problem(const std::string& path);
 
 // The first picture of a film, for its tile. Safe on any thread.
 bool video_still(const std::string& path, ImagePixels& out);

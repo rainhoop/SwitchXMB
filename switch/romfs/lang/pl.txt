@@ -756,3 +756,20 @@ Startup films of the Steam Deck, from SteamDeckRepo.	Filmy startowe Steam Decka 
 The most popular ones are shown	Pokazano najpopularniejsze
  s	 s
 Show more	Pokaż więcej
+Wallpapers	Tapety
+Videos and scenes from /switch/SwitchXMB/wallpapers.	Filmy i sceny z /switch/SwitchXMB/wallpapers.
+No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.	Nie ma jeszcze tapet. Umieść film lub folder tapety w /switch/SwitchXMB/wallpapers.
+Scene, without motion	Scena, bez ruchu
+Not for the console	Nie na konsolę
+No wallpaper	Bez tapety
+The wallpaper is removed	Tapeta usunięta
+This is a web page or a Windows program. Videos and scenes work on the console.	To strona internetowa lub program dla Windows. Na konsoli działają filmy i sceny.
+Putting the scene together…	Składanie sceny…
+The wallpaper is now the menu background	Tapeta jest teraz tłem menu
+The wallpaper does not fit	Tapeta nie pasuje
+The video is larger than 2560×1440, more than the memory of the console can take. Make it 1920×1080 on a computer.	Film jest większy niż 2560×1440, za dużo na pamięć konsoli. Zmniejsz go na komputerze do 1920×1080.
+The console ran out of memory.	Konsoli zabrakło pamięci.
+This is a 3D scene, no picture can be made of it.	To scena 3D, nie da się z niej zrobić obrazu.
+The files of the wallpaper could not be read. Copy the whole folder again.	Nie udało się odczytać plików tapety. Skopiuj cały folder jeszcze raz.
+The background video did not open	Film w tle nie otworzył się
+Not copied completely	Skopiowano niecałkowicie

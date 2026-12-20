@@ -339,9 +339,12 @@ struct renderer::impl {
   GLsizei silk_index_count = 0;
   GLuint glass_texture = 0;  // blurred
   GLuint glass_sharp = 0;  // blurred scene shown through the panes
-  std::array<GLuint, 3> video_planes{};
-  int video_width = 0;
-  int video_height = 0;
+  struct video_textures {
+    std::array<GLuint, 3> planes{};
+    int width = 0;
+    int height = 0;
+  };
+  std::array<video_textures, 2> videos;  // the film of a game, the one behind the menu
 
   GLuint white_texture = 0;
   GLuint fullscreen_vao = 0;
@@ -756,9 +759,10 @@ struct renderer::impl {
     if (silk_vao != 0) glDeleteVertexArrays(1, &silk_vao);
     if (silk_indices != 0) glDeleteBuffers(1, &silk_indices);
     silk_vao = silk_indices = 0;
-    if (video_planes[0] != 0) glDeleteTextures(3, video_planes.data());
-    video_planes = {};
-    video_width = video_height = 0;
+    for (video_textures& one : videos) {
+      if (one.planes[0] != 0) glDeleteTextures(3, one.planes.data());
+      one = {};
+    }
     for (OverlayProgram* program :
          {&quad_program, &text_program, &rounded_program}) {
       if (program->program != 0) {
@@ -1471,18 +1475,18 @@ void renderer::end_scene() {
   impl_->current_shape_texture = 0;
 }
 
-bool renderer::upload_video(const video_frame& frame) {
+bool renderer::upload_video(const video_frame& frame, bool behind) {
   if (!impl_ || !impl_->ready || frame.width <= 0 || frame.height <= 0) return false;
   impl_->flush_shapes();
   impl_->flush_batch();
-  const bool fresh = impl_->video_planes[0] == 0 || impl_->video_width != frame.width ||
-                     impl_->video_height != frame.height;
-  if (impl_->video_planes[0] == 0) glGenTextures(3, impl_->video_planes.data());
+  impl::video_textures& film = impl_->videos[behind ? 1 : 0];
+  const bool fresh = film.planes[0] == 0 || film.width != frame.width || film.height != frame.height;
+  if (film.planes[0] == 0) glGenTextures(3, film.planes.data());
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   for (std::size_t i = 0; i < 3; ++i) {
     const int w = i == 0 ? frame.width : (frame.width + 1) / 2;
     const int h = i == 0 ? frame.height : (frame.height + 1) / 2;
-    glBindTexture(GL_TEXTURE_2D, impl_->video_planes[i]);
+    glBindTexture(GL_TEXTURE_2D, film.planes[i]);
     if (fresh) {
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -1496,13 +1500,22 @@ bool renderer::upload_video(const video_frame& frame) {
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   glBindTexture(GL_TEXTURE_2D, 0);
   impl_->current_texture = 0;
-  impl_->video_width = frame.width;
-  impl_->video_height = frame.height;
+  film.width = frame.width;
+  film.height = frame.height;
   return true;
 }
 
-void renderer::draw_video(const rect& destination, color tint, float corner_radius) {
-  if (!impl_ || !impl_->ready || impl_->video_width == 0 || destination.empty()) return;
+void renderer::forget_video() {
+  if (!impl_) return;
+  impl::video_textures& film = impl_->videos[1];
+  if (film.planes[0] != 0) glDeleteTextures(3, film.planes.data());
+  film = {};
+}
+
+void renderer::draw_video(const rect& destination, color tint, float corner_radius, bool behind) {
+  if (!impl_ || !impl_->ready || destination.empty()) return;
+  const impl::video_textures& planes = impl_->videos[behind ? 1 : 0];
+  if (planes.width == 0) return;
   impl_->flush_shapes();
   impl_->flush_batch();
   const GLuint p = impl_->video_program;
@@ -1510,14 +1523,14 @@ void renderer::draw_video(const rect& destination, color tint, float corner_radi
   glUniform2f(impl::at(p, "u_viewport"), static_cast<float>(impl_->frame_width),
               static_cast<float>(impl_->frame_height));
   const float shape = destination.width / destination.height;
-  const float film = static_cast<float>(impl_->video_width) / static_cast<float>(impl_->video_height);
+  const float film = static_cast<float>(planes.width) / static_cast<float>(planes.height);
   glUniform2f(impl::at(p, "u_part"), std::min(1.0f, shape / film), std::min(1.0f, film / shape));
   glUniform3f(impl::at(p, "u_box"), destination.width, destination.height, corner_radius);
   static constexpr std::array<const char*, 3> kNames{"u_y", "u_u", "u_v"};
   for (int i = 2; i >= 0; --i) {
     const auto n = static_cast<std::size_t>(i);
     glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
-    glBindTexture(GL_TEXTURE_2D, impl_->video_planes[n]);
+    glBindTexture(GL_TEXTURE_2D, planes.planes[n]);
     glUniform1i(impl::at(p, kNames[n]), i);
   }
   impl_->draw_custom_quad(destination, tint);

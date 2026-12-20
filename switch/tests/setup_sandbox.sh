@@ -22,6 +22,7 @@ for c in '#123a5c #e8a24a' '#2b1140 #d4577a' '#0c3b2c #c9d86a' '#101820 #5c8fb8'
   convert -size 1280x720 "plasma:$1-$2" -blur 0x6 "$DIR/sdmc:/art/$i.jpg"
   i=$((i + 1))
 done
+python3 "$ROOT/switch/tests/make_wallpapers.py" "$DIR/sdmc:/switch/SwitchXMB/wallpapers"
 ffmpeg -v error -f lavfi -i "testsrc2=size=854x480:rate=30:duration=3" -f lavfi -i sine=duration=3 \
   -pix_fmt yuv420p -c:v libx264 -c:a aac "$DIR/sdmc:/art/film.mp4"
 if [ "${XMB_WITH_MEDIA:-0}" = 1 ]; then

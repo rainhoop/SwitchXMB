@@ -1,0 +1,96 @@
+# Wallpapers of Wallpaper Engine from the card: a film, a scene, and what does not work.
+press a
+settle
+press left
+settle
+press a
+settle
+expect settings/theme:themes
+press down 10
+settle
+expect settings/theme:engine
+press a
+settle
+expect engine:none
+wait 1
+shot engine_grid
+# 4K does not fit, a web page cannot run, a path out of the folder is not taken
+press right
+settle
+press a
+settle
+expect dialog
+shot engine_too_large
+press b
+wait 0.6
+press right
+settle
+expect wallpapers/103
+press a
+wait 0.6
+expect dialog
+press b
+wait 0.6
+press right
+settle
+expect wallpapers/102
+press a
+wait 0.6
+expect dialog
+shot engine_web
+press b
+wait 0.6
+refute wall-
+# a scene becomes a picture
+press right
+settle
+expect wallpapers/200
+press a
+settle
+wait 1.5
+shot engine_scene
+refute dialog
+refute wall-
+# a film
+press left 3
+settle
+press left
+settle
+press down
+settle
+expect wallpapers/100
+press a
+settle
+wait 2
+expect wall-plays
+shot engine_film
+press b
+settle
+press b
+settle
+wait 3
+expect wall-plays
+shot engine_film_menu
+# not under the lock screen, and back after it
+sleep
+wait 2
+expect locked
+refute wall-plays
+shot engine_locked
+press a
+wait 3
+refute locked
+expect wall-plays
+# off again
+press a
+settle
+press down 10
+settle
+press a
+settle
+expect engine:none
+press a
+settle
+wait 1
+refute wall-
+shot engine_off

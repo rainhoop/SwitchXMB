@@ -144,7 +144,7 @@ qlaunch) и `atmosphere/contents/0100000000001013/exefs.nsp` (загрузчик
 
 | Путь | Зачем |
 |---|---|
-| `wallpapers/` | Картинки для фона меню |
+| `wallpapers/` | Картинки и видео (до 2560×1440) для фона меню и папки обоев с `project.json` |
 | `themes/<Имя>.p3t` | Тема PS3, см. ниже |
 | `themes/<Тема>/theme.txt` | Своя тема, см. ниже |
 | `titles/<ID игры>/icon.png` или `.jpg` | Обложка игры |

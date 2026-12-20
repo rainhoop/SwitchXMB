@@ -756,3 +756,20 @@ Startup films of the Steam Deck, from SteamDeckRepo.	SteamDeckRepoにあるSteam
 The most popular ones are shown	人気の高いものを表示しています
  s	 秒
 Show more	もっと見る
+Wallpapers	壁紙
+Videos and scenes from /switch/SwitchXMB/wallpapers.	/switch/SwitchXMB/wallpapers の動画とシーンです。
+No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.	壁紙はまだありません。動画または壁紙のフォルダーを /switch/SwitchXMB/wallpapers に入れてください。
+Scene, without motion	シーン（静止画）
+Not for the console	本体では使えません
+No wallpaper	壁紙なし
+The wallpaper is removed	壁紙を外しました
+This is a web page or a Windows program. Videos and scenes work on the console.	これはウェブページまたはWindows用プログラムです。本体で使えるのは動画とシーンです。
+Putting the scene together…	シーンを合成しています…
+The wallpaper is now the menu background	メニューの背景に設定しました
+The wallpaper does not fit	この壁紙は使えません
+The video is larger than 2560×1440, more than the memory of the console can take. Make it 1920×1080 on a computer.	動画が2560×1440を超えており、本体のメモリに収まりません。パソコンで1920×1080に縮小してください。
+The console ran out of memory.	本体のメモリが足りません。
+This is a 3D scene, no picture can be made of it.	3Dシーンのため、画像にできません。
+The files of the wallpaper could not be read. Copy the whole folder again.	壁紙のファイルを読み込めませんでした。フォルダーごともう一度コピーしてください。
+The background video did not open	背景の動画を開けませんでした
+Not copied completely	コピーが不完全です

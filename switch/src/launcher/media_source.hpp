@@ -5,6 +5,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/hwcontext.h>
 #include <libswresample/swresample.h>
 }
 
@@ -40,6 +41,7 @@ struct MediaSource {
   AVIOContext* io = nullptr;
   AVFormatContext* format = nullptr;
   AVCodecContext* codec = nullptr;
+  AVBufferRef* chip = nullptr;  // the video decoder of the console
   AVPacket* packet = av_packet_alloc();
   AVFrame* frame = av_frame_alloc();
   int stream = -1;
@@ -51,6 +53,7 @@ struct MediaSource {
     av_frame_free(&frame);
     av_packet_free(&packet);
     avcodec_free_context(&codec);
+    av_buffer_unref(&chip);
     avformat_close_input(&format);
     if (io != nullptr) av_freep(&io->buffer);
     avio_context_free(&io);
@@ -74,7 +77,8 @@ struct MediaSource {
     return nullptr;
   }
 
-  const char* open(const char* path, AVMediaType type) {
+  // `with_chip` asks the video decoder of the console first; `chip` says whether it took the film.
+  const char* open(const char* path, AVMediaType type, bool with_chip = false, bool one_picture = false) {
     if (const char* problem = open_file(path)) return problem;
     const AVCodec* decoder = nullptr;
     stream = av_find_best_stream(format, type, -1, -1, &decoder, 0);
@@ -85,7 +89,22 @@ struct MediaSource {
       return "bad stream";
     }
     codec->pkt_timebase = format->streams[stream]->time_base;
-    if (type == AVMEDIA_TYPE_VIDEO && (codec->width > 1920 || codec->height > 1088)) return "larger than 1920x1080";
+#ifdef __SWITCH__
+    if (with_chip && av_hwdevice_ctx_create(&chip, AV_HWDEVICE_TYPE_NVTEGRA, nullptr, nullptr, 0) >= 0) {
+      codec->hw_device_ctx = av_buffer_ref(chip);
+      codec->get_format = [](AVCodecContext* self, const AVPixelFormat* offered) {
+        for (const AVPixelFormat* one = offered; *one != AV_PIX_FMT_NONE; ++one) {
+          if (*one == AV_PIX_FMT_NVTEGRA) return *one;
+        }
+        return avcodec_default_get_format(self, offered);
+      };
+    }
+#else
+    (void)with_chip;
+#endif
+    const int pixels = codec->width * codec->height;
+    if (type == AVMEDIA_TYPE_VIDEO && pixels > 1920 * 1088 && chip == nullptr && !one_picture) return "larger than 1920x1080";
+    if (pixels > 2560 * 1440) return "larger than 2560x1440";
     codec->thread_count = 1;  // one core for the film, the others for the menu
     codec->skip_loop_filter = codec->height > 540 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
     if (avcodec_open2(codec, decoder, nullptr) < 0) return "decoder refused the file";

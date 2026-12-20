@@ -756,3 +756,20 @@ Startup films of the Steam Deck, from SteamDeckRepo.	Vidéos de démarrage du St
 The most popular ones are shown	Les plus populaires sont affichées
  s	 s
 Show more	Afficher plus
+Wallpapers	Fonds d’écran
+Videos and scenes from /switch/SwitchXMB/wallpapers.	Vidéos et scènes de /switch/SwitchXMB/wallpapers.
+No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.	Aucun fond pour le moment. Placez une vidéo ou un dossier de fond dans /switch/SwitchXMB/wallpapers.
+Scene, without motion	Scène, sans mouvement
+Not for the console	Pas pour la console
+No wallpaper	Aucun fond
+The wallpaper is removed	Fond retiré
+This is a web page or a Windows program. Videos and scenes work on the console.	C’est une page web ou un programme Windows. Les vidéos et les scènes fonctionnent sur la console.
+Putting the scene together…	Assemblage de la scène…
+The wallpaper is now the menu background	Le fond est maintenant derrière le menu
+The wallpaper does not fit	Ce fond ne convient pas
+The video is larger than 2560×1440, more than the memory of the console can take. Make it 1920×1080 on a computer.	La vidéo dépasse 2560×1440, trop pour la mémoire de la console. Réduisez-la à 1920×1080 sur un ordinateur.
+The console ran out of memory.	La console n’a plus assez de mémoire.
+This is a 3D scene, no picture can be made of it.	C’est une scène 3D, impossible d’en faire une image.
+The files of the wallpaper could not be read. Copy the whole folder again.	Impossible de lire les fichiers du fond. Copiez à nouveau le dossier entier.
+The background video did not open	La vidéo de fond ne s’est pas ouverte
+Not copied completely	Copie incomplète

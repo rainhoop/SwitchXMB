@@ -5,6 +5,7 @@
 
 extern "C" {
 #include <libavutil/imgutils.h>
+#include <libavutil/pixdesc.h>
 }
 
 #include <algorithm>
@@ -19,6 +20,62 @@ extern "C" {
 #include <utility>
 
 namespace xmb {
+namespace {
+constexpr int kTrialFrames = 30;  // shown before the chip counts as good
+
+bool trial_open(const std::string& path) {
+  std::FILE* file = std::fopen(path.c_str(), "rb");
+  if (file == nullptr) return false;
+  std::array<char, 24> version{};
+  (void)std::fread(version.data(), 1, version.size() - 1, file);
+  std::fclose(file);
+  return std::strcmp(version.data(), XMB_VERSION) == 0;  // a new version tries again
+}
+bool begin_trial(const std::string& path) {
+  std::FILE* file = std::fopen(path.c_str(), "wb");
+  if (file == nullptr) return false;
+  const bool good = std::fputs(XMB_VERSION, file) >= 0;
+  return std::fclose(file) == 0 && good;
+}
+
+// 4:2:0 in two or three planes -> three. `half` makes both sides half as long.
+bool to_planes(const AVFrame& from, bool half, VideoPlayer::Frame& out) {
+  const bool mixed = from.format == AV_PIX_FMT_NV12;
+  if (!mixed && from.format != AV_PIX_FMT_YUV420P && from.format != AV_PIX_FMT_YUVJ420P) return false;
+  const int step = half ? 2 : 1;
+  out.width = from.width / step;
+  out.height = from.height / step;
+  for (std::size_t i = 0; i < 3; ++i) {
+    const int w = i == 0 ? out.width : (out.width + 1) / 2;
+    const int h = i == 0 ? out.height : (out.height + 1) / 2;
+    out.planes[i].resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    const bool pairs = mixed && i != 0;
+    const std::size_t plane = pairs ? 1 : i;
+    const int full_w = i == 0 ? from.width : (from.width + 1) / 2;
+    const int full_h = i == 0 ? from.height : (from.height + 1) / 2;
+    if (!pairs && !half) {
+      av_image_copy_plane(out.planes[i].data(), w, from.data[plane], from.linesize[plane], w, h);
+      continue;
+    }
+    const int apart = pairs ? 2 : 1;
+    for (int y = 0; y < h; ++y) {
+      std::uint8_t* to = out.planes[i].data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
+      const std::uint8_t* row = from.data[plane] + y * step * from.linesize[plane] + (pairs && i == 2 ? 1 : 0);
+      if (!half) {
+        for (int x = 0; x < w; ++x) to[x] = row[x * 2];
+        continue;
+      }
+      const std::uint8_t* under = y * 2 + 1 < full_h ? row + from.linesize[plane] : row;
+      for (int x = 0; x < w; ++x) {
+        const int a = x * 2 * apart, b = x * 2 + 1 < full_w ? a + apart : a;
+        to[x] = static_cast<std::uint8_t>((row[a] + row[b] + under[a] + under[b] + 2) >> 2);
+      }
+    }
+  }
+  return true;
+}
+}  // namespace
+
 struct VideoPlayer::Impl {
   std::string path;
   std::thread thread;
@@ -29,6 +86,8 @@ struct VideoPlayer::Impl {
   std::atomic<double> position{0.0};
   std::atomic<double> duration{0.0};
   bool loop = true;
+  bool behind = false;  // the menu, see play_behind()
+  std::string trial;
   double seek_to = -1.0;  // under `mutex`; < 0 = nowhere
   std::mutex mutex;
   std::condition_variable wake;
@@ -168,15 +227,36 @@ struct VideoPlayer::Impl {
   }
 
   void run(const std::string& file) {
+    bool with_chip = behind;
+    if (with_chip && trial_open(trial)) {
+      log_line("[video] the video chip failed before, the processor decodes");
+      with_chip = false;
+    }
+    if (with_chip) with_chip = begin_trial(trial);
+    const bool again = !decode(file, with_chip);
+    if (with_chip) std::remove(trial.c_str());
+    if (again && !stop) {
+      log_line("[video] %s: the video chip gave up, the processor decodes", file.c_str());
+      (void)decode(file, false);
+    }
+  }
+
+  // False when the chip cannot go on and the processor should.
+  bool decode(const std::string& file, bool with_chip) {
     using clock = std::chrono::steady_clock;
     MediaSource source;
-    if (const char* problem = source.open(file.c_str(), AVMEDIA_TYPE_VIDEO)) {
+    if (const char* problem = source.open(file.c_str(), AVMEDIA_TYPE_VIDEO, with_chip)) {
       log_line("[video] %s: %s", file.c_str(), problem);
       failed = true;
-      return;
+      return true;
     }
+    if (behind && source.chip == nullptr) source.codec->skip_frame = AVDISCARD_NONREF;
     log_line("[video] %s: %dx%d %s", file.c_str(), source.codec->width, source.codec->height,
              avcodec_get_name(source.codec->codec_id));
+    const std::unique_ptr<AVFrame, void (*)(AVFrame*)> plain(av_frame_alloc(), [](AVFrame* one) { av_frame_free(&one); });
+    if (plain == nullptr) throw std::bad_alloc();
+    double last = -1.0;  // time of the last picture shown
+    const bool half = source.codec->width * source.codec->height > 1920 * 1088;
     const double unit = source.unit();
     const double start = source.start();
     duration = source.duration();
@@ -213,18 +293,28 @@ struct VideoPlayer::Impl {
       if (sent < 0 && sent != AVERROR_EOF && sent != AVERROR_INVALIDDATA) break;
       while (!stop && avcodec_receive_frame(source.codec, source.frame) >= 0) {
         const AVFrame& picture = *source.frame;
-        if (picture.format != AV_PIX_FMT_YUV420P && picture.format != AV_PIX_FMT_YUVJ420P) {
+        const bool on_chip = picture.hw_frames_ctx != nullptr;
+        if (shown == 0 && behind) {
+          log_line("[video] %s: %s", file.c_str(), on_chip ? "decoded by the video chip" : "decoded by the processor");
+          if (with_chip && !on_chip && half) {  // too much for the processor
+            failed = true;
+            return true;
+          }
+        }
+        if (!on_chip && picture.format != AV_PIX_FMT_YUV420P && picture.format != AV_PIX_FMT_YUVJ420P) {
           log_line("[video] %s: only 8-bit 4:2:0 video is supported", file.c_str());
           failed = true;
-          return;
+          return true;
         }
         const double at = static_cast<double>(picture.best_effort_timestamp) * unit;
         if (skip_to > 0.0 && at - start < skip_to - 0.02 && !end) continue;
         if (first < 0.0) {
           skip_to = 0.0;
           first = at;
+          last = -1.0;
           origin = clock::now();
         }
+        if (behind && last >= 0.0 && at - last < 1.0 / 32.0) continue;  // 60 a second: every other one
         const auto due = origin + std::chrono::duration_cast<clock::duration>(
                                       std::chrono::duration<double>(at - first));
         const auto now = clock::now();
@@ -233,29 +323,29 @@ struct VideoPlayer::Impl {
         } else if (now > due + std::chrono::milliseconds(70)) {
           continue;             // a little late: skip this picture
         }
-        work.width = picture.width;
-        work.height = picture.height;
-        for (std::size_t i = 0; i < 3; ++i) {
-          const int w = i == 0 ? picture.width : (picture.width + 1) / 2;
-          const int h = i == 0 ? picture.height : (picture.height + 1) / 2;
-          work.planes[i].resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
-          av_image_copy_plane(work.planes[i].data(), w, picture.data[i], picture.linesize[i], w, h);
+        if (on_chip && av_hwframe_transfer_data(plain.get(), &picture, 0) < 0) return false;
+        if (on_chip) {
+          plain->width = picture.width;
+          plain->height = picture.height;
         }
+        if (!to_planes(on_chip ? *plain : picture, half, work)) return !on_chip;
+        last = at;
         std::unique_lock lock(mutex);
         if (wake.wait_until(lock, due, [this] { return stop || seek_to >= 0.0; })) break;
         std::swap(ready, work);
         fresh = true;
         position = at - start;
         lock.unlock();
-        ++shown;
+        if (++shown == kTrialFrames && with_chip) std::remove(trial.c_str());
         if (!rolled && !paused) roll(true);
         rolled = true;
         if (!hold(origin)) break;
       }
       if (end) {
         if (shown == 0) {
+          if (source.chip != nullptr && !half) return false;
           failed = true;
-          return;
+          return true;
         }
         {
           const std::lock_guard lock(mutex);
@@ -271,6 +361,7 @@ struct VideoPlayer::Impl {
         next_round(0.0);
       }
     }
+    return true;
   }
 };
 
@@ -286,6 +377,7 @@ void VideoPlayer::play(const std::string& path, std::function<void()> prepare,
   impl_->stop = false;
   impl_->failed = false;
   impl_->loop = loop;
+  impl_->behind = false;
   impl_->sound_thread = std::thread([this, path, prepare] {
     if (prepare) prepare();
     try {
@@ -301,6 +393,38 @@ void VideoPlayer::play(const std::string& path, std::function<void()> prepare,
       impl_->failed = true;
     }
   });
+}
+
+void VideoPlayer::play_behind(const std::string& path, std::function<void()> prepare, const std::string& trial, double from) {
+  if (path == impl_->path) return;
+  stop();
+  if (path.empty()) return;
+  impl_->path = path;
+  impl_->stop = false;
+  impl_->failed = false;
+  impl_->loop = true;
+  impl_->behind = true;
+  impl_->trial = trial;
+  if (from > 0.0) impl_->seek_to = from;
+  impl_->thread = std::thread([this, path, prepare = std::move(prepare)] {
+    if (prepare) prepare();
+    try {
+      impl_->run(path);
+    } catch (const std::bad_alloc&) {
+      log_line("[video] %s: no memory", path.c_str());
+      impl_->failed = true;
+    }
+  });
+}
+
+std::string film_problem(const std::string& path) {
+  MediaSource source;
+  if (const char* problem = source.open_file(path.c_str())) return problem;
+  const int stream = av_find_best_stream(source.format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+  if (stream < 0) return "no picture in the film";
+  const AVCodecParameters& film = *source.format->streams[stream]->codecpar;
+  if (static_cast<std::int64_t>(film.width) * film.height > 2560 * 1440) return "too large";
+  return avcodec_find_decoder(film.codec_id) == nullptr ? "no decoder" : "";
 }
 
 void VideoPlayer::stop() {
@@ -390,7 +514,7 @@ bool VideoPlayer::take(Frame& out) {
 
 bool video_still(const std::string& path, ImagePixels& out) {
   MediaSource source;
-  if (source.open(path.c_str(), AVMEDIA_TYPE_VIDEO) != nullptr) return false;
+  if (source.open(path.c_str(), AVMEDIA_TYPE_VIDEO, false, true) != nullptr) return false;
   while (av_read_frame(source.format, source.packet) >= 0) {
     if (source.packet->stream_index == source.stream) avcodec_send_packet(source.codec, source.packet);
     av_packet_unref(source.packet);

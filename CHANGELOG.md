@@ -3,6 +3,12 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.14.0
+
+- Theme Settings → Wallpapers: videos and scenes from the folder `wallpapers/`
+- Video wallpapers move behind the menu, up to 2560×1440; they rest on the lock screen and while a game is started
+- Scenes become a still picture put together from their layers; web pages and programs do not work on the console
+
 ## 1.13.0
 
 - 3D scenes of PS3 themes move: models, lights, rain, water (a few scenes still show a still picture)

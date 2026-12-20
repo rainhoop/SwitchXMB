@@ -1,7 +1,7 @@
 # Sources shared by the .nro and the Linux test harness.
 set(XMB_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 set(XMB_SRC "${XMB_ROOT}/src")
-set(XMB_VERSION 1.13.0)
+set(XMB_VERSION 1.14.0)
 set(XMB_REPOSITORY "rainhoop/SwitchXMB")  # where updates come from, on GitHub
 
 # Every shader is compiled into the binary as a string constant.
@@ -32,6 +32,7 @@ set(XMB_SOURCES
   "${XMB_SRC}/launcher/audio.cpp"
   "${XMB_SRC}/launcher/music.cpp"
   "${XMB_SRC}/launcher/video.cpp"
+  "${XMB_SRC}/launcher/wallpaper_engine.cpp"
   "${XMB_SRC}/maxmb/content.cpp"
   "${XMB_SRC}/log.cpp"
   "${XMB_ROOT}/home/install.cpp"

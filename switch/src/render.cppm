@@ -382,9 +382,11 @@ class renderer {
   void draw_scene_mesh(const scene_mesh& mesh, const texture* image, const scene_draw& how);
   void end_scene();
 
-  // The background video: upload a decoded frame, then draw it.
-  bool upload_video(const video_frame& frame);
-  void draw_video(const rect& destination, color tint = {}, float corner_radius = 0.0f);
+  // A film: upload a decoded frame, then draw it. `behind` is a second one, the
+  // background of the menu; forget_video() frees its textures.
+  bool upload_video(const video_frame& frame, bool behind = false);
+  void draw_video(const rect& destination, color tint = {}, float corner_radius = 0.0f, bool behind = false);
+  void forget_video();
 
   // Text styles are created once (normally during init). prepare_text()
   // shapes and rasterizes a UTF-8 string into the step 4 glyph atlas and

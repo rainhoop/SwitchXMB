@@ -40,7 +40,7 @@ target_compile_definitions(launcher_headless PRIVATE XMB_HEADLESS=1)
 xmb_target_options(launcher_headless)
 target_link_libraries(launcher_headless PRIVATE
   PkgConfig::SDL2 PkgConfig::SDL2IMAGE PkgConfig::PNG PkgConfig::JPEG PkgConfig::GLES2
-  PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG PkgConfig::ZLIB Threads::Threads)
+  PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG PkgConfig::ZLIB PkgConfig::JANSSON Threads::Threads)
 
 # Asks the real sites; run by hand, not part of run_tests.sh.
 add_executable(artwork_probe artwork_probe.cpp "${XMB_SRC}/artwork.cpp" "${XMB_SRC}/log.cpp")
@@ -52,13 +52,14 @@ target_link_libraries(artwork_probe PRIVATE PkgConfig::CURL PkgConfig::JANSSON T
 add_executable(launcher_tests launcher_tests.cpp
   "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp"
   "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/launcher/text.cpp" "${XMB_SRC}/launcher/p3t.cpp" "${XMB_SRC}/log.cpp"
+  "${XMB_SRC}/launcher/wallpaper_engine.cpp"
   "${XMB_SRC}/launcher/scene.cpp" "${XMB_SRC}/launcher/scene_script.cpp"
   "${XMB_SRC}/image_file.cpp" "${XMB_SRC}/image_texture.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff/puff.c")
 target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Wpedantic
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-mismatched-new-delete>)  # it counts memory with its own operator new
 target_compile_definitions(launcher_tests PRIVATE XMB_HEADLESS=1)
-target_link_libraries(launcher_tests PRIVATE PkgConfig::ZLIB PkgConfig::PNG PkgConfig::JPEG PkgConfig::SDL2 PkgConfig::SDL2IMAGE)
+target_link_libraries(launcher_tests PRIVATE PkgConfig::JANSSON PkgConfig::ZLIB PkgConfig::PNG PkgConfig::JPEG PkgConfig::SDL2 PkgConfig::SDL2IMAGE)
 target_include_directories(launcher_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home"
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/puff")
 
@@ -79,7 +80,7 @@ target_include_directories(maxmb_content_tests PRIVATE "${XMB_SRC}")
 
 add_executable(video_tests video_tests.cpp "${XMB_SRC}/launcher/video.cpp" "${XMB_SRC}/log.cpp")
 target_compile_options(video_tests PRIVATE -Wall -Wextra -Wpedantic)
-target_compile_definitions(video_tests PRIVATE XMB_HEADLESS=1)
+target_compile_definitions(video_tests PRIVATE XMB_HEADLESS=1 XMB_VERSION="${XMB_VERSION}")
 target_include_directories(video_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")
 target_link_libraries(video_tests PRIVATE PkgConfig::FFMPEG Threads::Threads)
 

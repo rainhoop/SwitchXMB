@@ -9,6 +9,7 @@
 #include "launcher/settings.hpp"
 #include "launcher/text.hpp"
 #include "launcher/theme.hpp"
+#include "launcher/wallpaper_engine.hpp"
 #include "page_heap.hpp"
 #include "sample_p3t.hpp"
 
@@ -221,6 +222,63 @@ void test_scene(const std::string& path) {
   check(view[11] < 0.0f && view[0] > 0.0f, "the camera looks ahead");
 }
 
+void test_wallpapers() {
+  using Bytes = std::vector<std::uint8_t>;
+  // "abc", then eleven more copied from three back.
+  const Bytes packed{0x37, 'a', 'b', 'c', 3, 0, 0x00};
+  Bytes out(14);
+  check(xmb::unpack_lz4(packed.data(), packed.size(), out) && std::string(out.begin(), out.end()) == "abcabcabcabcab",
+        "LZ4 repeats what it has");
+  const Bytes far{0x37, 'a', 'b', 'c', 9, 0};
+  check(!xmb::unpack_lz4(far.data(), far.size(), out), "LZ4 does not read before the start");
+  out.resize(5);
+  check(!xmb::unpack_lz4(packed.data(), packed.size(), out), "LZ4 does not write past the end");
+  // Red and blue; the first row walks through all four colours.
+  const Bytes dxt1{0x00, 0xF8, 0x1F, 0x00, 0xE4, 0, 0, 0};
+  check(xmb::unpack_dxt(dxt1.data(), dxt1.size(), 4, 4, 1, out) && out.size() == 64 && out[0] == 255 && out[2] == 0 &&
+            out[4] == 0 && out[6] == 255 && out[8] == 170 && out[10] == 85 && out[12] == 85 && out[14] == 170,
+        "DXT1 colours");
+  Bytes dxt5{255, 0, 0x81, 0, 0, 0, 0, 0};  // steps 1 (0), 0 (255), 2 (218)
+  dxt5.insert(dxt5.end(), dxt1.begin(), dxt1.end());
+  check(xmb::unpack_dxt(dxt5.data(), dxt5.size(), 3, 3, 5, out) && out.size() == 36 && out[3] == 0 &&
+            out[7] == 255 && out[11] == 218,
+        "DXT5 alpha");
+  check(!xmb::unpack_dxt(dxt5.data(), dxt5.size(), 8, 8, 5, out), "DXT that is cut short");
+
+  const std::string dir = std::string(xmb::kDataDir) + "/wallpapers";
+  const auto list = xmb::list_engine_wallpapers(dir);
+  const auto find = [&](const std::string& id) {
+    const auto found = std::ranges::find(list, dir + "/" + id, &xmb::EngineWallpaper::folder);
+    return found != list.end() ? *found : xmb::EngineWallpaper{};
+  };
+  using Kind = xmb::EngineWallpaper::Kind;
+  check(list.size() == 5 && find("100").kind == Kind::film && find("100").title == "Облака" && !find("100").preview.empty(),
+        "wallpapers are found");
+  check(find("200").kind == Kind::scene && find("102").kind == Kind::other, "kinds of wallpapers");
+  check(find("103").kind == Kind::missing, "a wallpaper does not lead out of its folder");
+
+  const std::string made = dir + "/made.png", scratch = dir + "/part.tmp";
+  check(xmb::compose_engine_scene(find("200").file, made, 320, 180, scratch).empty(), "a scene is put together");
+  ImagePixels picture;
+  check(load_image_pixels(made.c_str(), picture, 1024) && picture.width == 320 && picture.height == 180, "its size");
+  if (picture.rgba.size() == 320u * 180u * 4u) {
+    const auto at = [&](int x, int y) { return picture.rgba.data() + (y * 320 + x) * 4; };
+    check(at(80, 45)[1] > 240 && at(80, 45)[0] < 10, "a layer lies where it should, up is up");
+    check(at(80, 111)[1] < 10 && at(80, 111)[0] < 10, "a layer follows its parent and has its colour");
+    check(at(160, 90)[1] < 200, "hidden and scripted layers stay away");
+  }
+  check(std::ifstream(scratch).fail(), "nothing is left behind");
+  // Cut short at every length: an answer, never a crash.
+  const std::string whole = contents(find("200").file), broken = dir + "/broken.pkg";
+  int bad = 0;
+  for (std::size_t size = 0; size < whole.size(); size += size < 1600 ? 37 : 2111) {
+    write(broken, whole.substr(0, size));
+    if (!xmb::compose_engine_scene(broken, made, 64, 36, scratch).empty()) ++bad;
+  }
+  check(bad > 0, "broken packages are refused");
+  for (const std::string& file : {made, broken}) std::remove(file.c_str());
+}
+
 int main() {
   using namespace xmb;
   mkdir("sdmc:/switch", 0777);
@@ -388,6 +446,7 @@ int main() {
 
   test_page_heap();
   test_pictures();
+  test_wallpapers();
 
   Library library;
   library.load();

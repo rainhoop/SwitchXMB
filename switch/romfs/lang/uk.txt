@@ -756,3 +756,20 @@ Startup films of the Steam Deck, from SteamDeckRepo.	Заставки запус
 The most popular ones are shown	Показано найпопулярніші
  s	 с
 Show more	Показати ще
+Wallpapers	Шпалери
+Videos and scenes from /switch/SwitchXMB/wallpapers.	Відео та сцени з /switch/SwitchXMB/wallpapers.
+No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.	Шпалер поки немає. Покладіть відео або папку зі шпалерами в /switch/SwitchXMB/wallpapers.
+Scene, without motion	Сцена, без руху
+Not for the console	Не для консолі
+No wallpaper	Без шпалер
+The wallpaper is removed	Шпалери прибрано
+This is a web page or a Windows program. Videos and scenes work on the console.	Це вебсторінка або програма для Windows. На консолі працюють відео та сцени.
+Putting the scene together…	Збираю картинку сцени…
+The wallpaper is now the menu background	Шпалери стоять на фоні меню
+The wallpaper does not fit	Шпалери не підійшли
+The video is larger than 2560×1440, more than the memory of the console can take. Make it 1920×1080 on a computer.	Відео більше за 2560×1440, консолі не вистачить пам’яті. Зменште його на комп’ютері до 1920×1080.
+The console ran out of memory.	Консолі не вистачило пам’яті.
+This is a 3D scene, no picture can be made of it.	Це тривимірна сцена, зібрати з неї картинку не вийде.
+The files of the wallpaper could not be read. Copy the whole folder again.	Не вдалося прочитати файли шпалер. Скопіюйте папку ще раз, цілком.
+The background video did not open	Відео на фоні не відкрилося
+Not copied completely	Скопійовано не повністю
