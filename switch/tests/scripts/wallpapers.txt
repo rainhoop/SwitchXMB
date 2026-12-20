@@ -1,17 +1,20 @@
 # Wallpapers of Wallpaper Engine from the card: a film, a scene, and what does not work.
 press a
 settle
-press left
+hold left 12
 settle
+press right
+settle
+expect settings:
 press a
 settle
 expect settings/theme:themes
-press down 10
+press down 9
 settle
-expect settings/theme:engine
+expect settings/theme:picture
 press a
 settle
-expect engine:none
+expect picture:none
 wait 1
 shot engine_grid
 # 4K does not fit, a web page cannot run, a path out of the folder is not taken
@@ -84,13 +87,28 @@ expect wall-plays
 # off again
 press a
 settle
-press down 10
+press down 9
 settle
 press a
 settle
-expect engine:none
+expect picture:none
 press a
 settle
 wait 1
 refute wall-
 shot engine_off
+# pictures and album screenshots are in the same list
+press down
+settle
+press right
+settle
+expect wallpapers/meadow.jpg
+press a
+settle
+wait 1
+refute wall-
+refute dialog
+press right
+settle
+expect Nintendo/Album
+shot engine_pictures

@@ -84,3 +84,4 @@ leaves = leaf * 64
     "materials/sky.tex": tex(0, 13, 960, 540, sky),
     "materials/leaf.tex": tex(4, -1, 32, 32, lz4(leaves), packed=True, full=len(leaves)),
 }))
+subprocess.run(["convert", "-size", "1280x720", "gradient:#204030-#a0d0ff", str(out / "meadow.jpg")], check=True)

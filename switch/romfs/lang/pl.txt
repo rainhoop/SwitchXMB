@@ -190,8 +190,6 @@ Sparkles	Iskry
 Glittering dust along the waves.	Błyszczący pył wzdłuż fal.
 Waves over pictures	Fale na obrazach
 Waves stay visible over game backgrounds and your picture.	Fale są widoczne na tłach gier i na twoim obrazie.
-Background picture	Obraz tła
-A screenshot or a file from /switch/SwitchXMB/wallpapers.	Zrzut ekranu lub plik z /switch/SwitchXMB/wallpapers.
 Set	Ustawiony
 Time of day	Pora dnia
 The background gets darker in the evening and at night.	Tło ciemnieje wieczorem i w nocy.
@@ -206,8 +204,6 @@ Clear	Przezroczyste
 Save as a theme…	Zapisz jako motyw…
 Writes the current look to a new theme folder.	Zapisuje obecny wygląd w nowym folderze motywu.
 The picture is now the menu background	Obraz jest teraz tłem menu
-No picture	Brak obrazu
-The picture is removed	Usunięto obraz
 Album	Album
  min	 min
  h	 godz.
@@ -757,8 +753,6 @@ The most popular ones are shown	Pokazano najpopularniejsze
  s	 s
 Show more	Pokaż więcej
 Wallpapers	Tapety
-Videos and scenes from /switch/SwitchXMB/wallpapers.	Filmy i sceny z /switch/SwitchXMB/wallpapers.
-No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.	Nie ma jeszcze tapet. Umieść film lub folder tapety w /switch/SwitchXMB/wallpapers.
 Scene, without motion	Scena, bez ruchu
 Not for the console	Nie na konsolę
 No wallpaper	Bez tapety
@@ -773,3 +767,4 @@ This is a 3D scene, no picture can be made of it.	To scena 3D, nie da się z nie
 The files of the wallpaper could not be read. Copy the whole folder again.	Nie udało się odczytać plików tapety. Skopiuj cały folder jeszcze raz.
 The background video did not open	Film w tle nie otworzył się
 Not copied completely	Skopiowano niecałkowicie
+Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots.	Filmy, sceny i obrazy z /switch/SwitchXMB/wallpapers oraz zrzuty z albumu.

@@ -5,7 +5,7 @@ The section of a version becomes the description of its release on GitHub. The m
 
 ## 1.14.0
 
-- Theme Settings → Wallpapers: videos and scenes from the folder `wallpapers/`
+- Theme Settings → Wallpapers replaces "Background picture": videos, scenes and pictures from the folder `wallpapers/`, and album screenshots
 - Video wallpapers move behind the menu, up to 2560×1440; they rest on the lock screen and while a game is started
 - Scenes become a still picture put together from their layers; web pages and programs do not work on the console
 

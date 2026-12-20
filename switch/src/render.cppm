@@ -349,8 +349,9 @@ class renderer {
 
   // Textured quad clipped to a rounded rectangle. The centred variant keeps
   // the source aspect ratio inside the destination, like draw_image_centered().
+  // `fill` cuts off what a picture of another shape has too much.
   void draw_rounded_image(const texture& image, const rect& destination,
-                          color tint, float corner_radius);
+                          color tint, float corner_radius, bool fill = false);
   void draw_rounded_image_centered(const texture& image,
                                    const rect& destination, color tint,
                                    float corner_radius);

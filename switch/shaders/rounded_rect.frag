@@ -40,7 +40,9 @@ void main() {
         ? clamp((outer - inner) / max(outer, 0.0001), 0.0, 1.0)
         : 0.0;
 
-    vec4 surface = texture(u_texture, vUV) * vColor;
+    // Without a border its colour says how much of the picture is cut off.
+    vec2 cut = border_width > 0.0 ? vec2(0.0) : vBorderColor.rg;
+    vec4 surface = texture(u_texture, mix(cut, 1.0 - cut, vUV)) * vColor;
     vec3 rgb = mix(surface.rgb, vBorderColor.rgb, border_mix);
     float alpha = mix(surface.a, vBorderColor.a, border_mix) * outer;
     if (alpha <= 0.0001) {

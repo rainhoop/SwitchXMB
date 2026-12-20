@@ -1642,15 +1642,22 @@ void renderer::draw_rounded_rect(const rect& destination, color fill,
 
 void renderer::draw_rounded_image(const texture& image,
                                   const rect& destination, color tint,
-                                  float corner_radius) {
+                                  float corner_radius, bool fill) {
   if (!impl_ || !impl_->ready || !image.valid() || destination.empty()) {
     return;
+  }
+  float u = 0.0f, v = 0.0f;  // cut off at each side
+  if (fill) {
+    const float shape = destination.width / destination.height *
+                        static_cast<float>(image.height_) / static_cast<float>(image.width_);
+    if (shape > 1.0f) v = 0.5f - 0.5f / shape;
+    if (shape < 1.0f) u = 0.5f - 0.5f * shape;
   }
   impl_->flush_batch();
   impl_->bind_shape_texture(image.id_);
   impl_->shapes.add_quad(destination.x, destination.y, destination.width,
                          destination.height, 0.0f, 0.0f, 1.0f, 1.0f, tint,
-                         color{0.0f, 0.0f, 0.0f, 0.0f}, corner_radius,
+                         color{u, v, 0.0f, 0.0f}, corner_radius,  // no border: its colour is the cut
                          0.0f);
 }
 

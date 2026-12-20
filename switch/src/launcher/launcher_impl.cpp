@@ -125,6 +125,7 @@ struct Icon {
   bool white = false;                     // the samples are plain glyphs to be shaded
   const char* blank = "categories/icon_category_game";  // stands in for a missing picture
   bool film = false;                      // a video: marked with a triangle
+  bool fill = false;                      // cut to the shape of the tile
 };
 
 struct Option {
@@ -2350,9 +2351,9 @@ struct Launcher::Impl {
                              "Waves stay visible over game backgrounds and your picture."),
                            dot, &Settings::waves_over));
     }
-    Item picture = folder("picture", S("Картинка на фоне", "Background picture"),
-                          S("Снимок из альбома или файл из /switch/SwitchXMB/wallpapers.",
-                            "A screenshot or a file from /switch/SwitchXMB/wallpapers."),
+    Item picture = folder("picture", S("Обои", "Wallpapers"),
+                          S("Видео, сцены и картинки из /switch/SwitchXMB/wallpapers и снимки из альбома.",
+                            "Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots."),
                           dot, &Impl::picture_items);
     picture.open = [this, open = picture.open] {
       Level level = open();
@@ -2362,18 +2363,6 @@ struct Launcher::Impl {
     };
     picture.value = wallpaper().empty() ? S("Нет", "None") : S("Есть", "Set");
     out.push_back(std::move(picture));
-    Item engine = folder("engine", S("Обои", "Wallpapers"),
-                         S("Видео и сцены из /switch/SwitchXMB/wallpapers.",
-                           "Videos and scenes from /switch/SwitchXMB/wallpapers."),
-                         dot, &Impl::engine_items);
-    engine.open = [this, open = engine.open] {
-      Level level = open();
-      level.mode = Mode::grid;
-      level.empty = S("Обоев пока нет. Положите видео или папку с обоями в /switch/SwitchXMB/wallpapers.",
-                      "No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.");
-      return level;
-    };
-    out.push_back(std::move(engine));
     out.push_back(choice("daynight", S("Время суток", "Time of day"),
                          S("Вечером и ночью фон темнеет.",
                            "The background gets darker in the evening and at night."),
@@ -2408,9 +2397,8 @@ struct Launcher::Impl {
     return ext == ".mp4" || ext == ".webm" || ext == ".mkv";
   }
 
-  // Wallpapers as Wallpaper Engine keeps them, and films that lie there alone.
-  std::vector<Item> engine_items() {
-    std::vector<Item> out;
+  // Films and scenes in their folders, and films that lie there alone.
+  void add_moving(std::vector<Item>& out) {
     for (const EngineWallpaper& one : list_engine_wallpapers(kWallpaperDir)) {
       const bool film = one.kind == EngineWallpaper::Kind::film;
       const std::string picture = !one.preview.empty() ? one.preview : film ? one.file : std::string{};
@@ -2420,27 +2408,20 @@ struct Launcher::Impl {
                          : one.kind == EngineWallpaper::Kind::scene ? S("Сцена, без движения", "Scene, without motion")
                          : one.kind == EngineWallpaper::Kind::missing ? S("Скопировано не целиком", "Not copied completely")
                                                                       : S("Не для консоли", "Not for the console"),
-                         Icon{picture, false, true}, [this, one] { use_engine(one); });
+                         Icon{picture, false, true, 16.0f / 9.0f}, [this, one] { use_engine(one); });
+      item.icon.fill = true;  // previews are square
       item.star = settings.picture != 0 && settings.wallpaper == made;
       out.push_back(std::move(item));
     }
     for (const DirEntry& entry : list_directory(kWallpaperDir)) {
       if (entry.directory || !is_film(entry.name)) continue;
       const std::string path = std::string(kWallpaperDir) + "/" + entry.name;
-      Item item = action(path.c_str(), entry.name.substr(0, entry.name.rfind('.')), S("Видео", "Video"), Icon{path, false, true},
+      Item item = action(path.c_str(), entry.name.substr(0, entry.name.rfind('.')), S("Видео", "Video"),
+                         Icon{path, false, true, 16.0f / 9.0f},
                          [this, path] { use_engine({EngineWallpaper::Kind::film, path, {}, path, {}}); });
       item.star = settings.picture != 0 && settings.wallpaper == path;
       out.push_back(std::move(item));
     }
-    if (!out.empty()) {
-      out.insert(out.begin(), action("none", S("Без обоев", "No wallpaper"), {}, sys("xmb/restart"), [this] {
-        settings.picture = 0;
-        settings.wallpaper.clear();
-        settings_changed();
-        show_notice(S("Обои убраны", "The wallpaper is removed"));
-      }));
-    }
-    return out;
   }
   static std::string scene_picture(const std::string& folder) {
     return std::string(kSceneDir) + "/" + folder.substr(folder.rfind('/') + 1) + ".png";
@@ -2550,14 +2531,16 @@ struct Launcher::Impl {
     if (wall_t > 0.0f) approach(wall_t, 1.0f, dt, 3.0f);
   }
 
+  // Everything that can lie behind the menu.
   std::vector<Item> picture_items() {
     std::vector<Item> out;
-    out.push_back(action("none", S("Без картинки", "No picture"), {}, sys("xmb/restart"), [this] {
+    out.push_back(action("none", S("Без обоев", "No wallpaper"), {}, sys("xmb/restart"), [this] {
       settings.picture = 0;
       settings.wallpaper.clear();
       settings_changed();
-      show_notice(S("Картинка убрана", "The picture is removed"));
+      show_notice(S("Обои убраны", "The wallpaper is removed"));
     }));
+    add_moving(out);
     const auto add = [&](const std::string& path, std::string title, std::string from) {
       Item item = action(path.c_str(), std::move(title), std::move(from),
                          Icon{path, false, true, 16.0f / 9.0f},
@@ -7007,11 +6990,11 @@ struct Launcher::Impl {
         const float iw = static_cast<float>(entry->texture.width());
         const float ih = static_cast<float>(entry->texture.height());
         const float k = std::min(w / iw, h / ih);
-        const bool fits = std::abs(iw / ih * h / w - 1.0f) < 0.04f;
+        const bool fits = icon.fill || std::abs(iw / ih * h / w - 1.0f) < 0.04f;
         const float tw = fits ? w : iw * k;
         const float th = fits ? h : ih * k;
         gfx->draw_rounded_image(entry->texture, box(cx - tw * 0.5f, cy - th * 0.5f, tw, th),
-                                color{light, light, light, alpha * shown}, 7.0f * s);
+                                color{light, light, light, alpha * shown}, 7.0f * s, icon.fill);
         if (icon.film) draw_glyph(icon_path("player/play"), cx, cy, h * 0.46f, alpha * shown * 0.95f);
       }
       samples();

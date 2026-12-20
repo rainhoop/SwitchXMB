@@ -190,8 +190,6 @@ Sparkles	Funken
 Glittering dust along the waves.	Glitzernder Staub entlang der Wellen.
 Waves over pictures	Wellen über Bildern
 Waves stay visible over game backgrounds and your picture.	Die Wellen bleiben über Spielhintergründen und deinem Bild sichtbar.
-Background picture	Hintergrundbild
-A screenshot or a file from /switch/SwitchXMB/wallpapers.	Ein Screenshot oder eine Datei aus /switch/SwitchXMB/wallpapers.
 Set	Gewählt
 Time of day	Tageszeit
 The background gets darker in the evening and at night.	Der Hintergrund wird abends und nachts dunkler.
@@ -206,8 +204,6 @@ Clear	Klar
 Save as a theme…	Als Design speichern…
 Writes the current look to a new theme folder.	Schreibt das aktuelle Aussehen in einen neuen Design-Ordner.
 The picture is now the menu background	Das Bild ist jetzt der Menühintergrund
-No picture	Kein Bild
-The picture is removed	Das Bild ist entfernt
 Album	Album
  min	 Min.
  h	 Std.
@@ -757,8 +753,6 @@ The most popular ones are shown	Gezeigt werden die beliebtesten
  s	 s
 Show more	Mehr anzeigen
 Wallpapers	Hintergründe
-Videos and scenes from /switch/SwitchXMB/wallpapers.	Videos und Szenen aus /switch/SwitchXMB/wallpapers.
-No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.	Noch keine Hintergründe. Lege ein Video oder einen Hintergrund-Ordner in /switch/SwitchXMB/wallpapers.
 Scene, without motion	Szene, ohne Bewegung
 Not for the console	Nicht für die Konsole
 No wallpaper	Kein Hintergrund
@@ -773,3 +767,4 @@ This is a 3D scene, no picture can be made of it.	Das ist eine 3D-Szene, daraus 
 The files of the wallpaper could not be read. Copy the whole folder again.	Die Dateien des Hintergrunds konnten nicht gelesen werden. Kopiere den ganzen Ordner noch einmal.
 The background video did not open	Das Hintergrundvideo ließ sich nicht öffnen
 Not copied completely	Nicht vollständig kopiert
+Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots.	Videos, Szenen und Bilder aus /switch/SwitchXMB/wallpapers und Screenshots aus dem Album.

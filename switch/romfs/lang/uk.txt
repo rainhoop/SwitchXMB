@@ -190,8 +190,6 @@ Sparkles	Іскри
 Glittering dust along the waves.	Блискучий пил уздовж хвиль.
 Waves over pictures	Хвилі поверх картинок
 Waves stay visible over game backgrounds and your picture.	Хвилі видно поверх тла ігор і вашої картинки.
-Background picture	Картинка тла
-A screenshot or a file from /switch/SwitchXMB/wallpapers.	Знімок екрана або файл із /switch/SwitchXMB/wallpapers.
 Set	Вибрано
 Time of day	Час доби
 The background gets darker in the evening and at night.	Тло темнішає ввечері та вночі.
@@ -206,8 +204,6 @@ Clear	Прозорі
 Save as a theme…	Зберегти як тему…
 Writes the current look to a new theme folder.	Записує поточний вигляд у нову теку теми.
 The picture is now the menu background	Картинка тепер тло меню
-No picture	Без картинки
-The picture is removed	Картинку прибрано
 Album	Альбом
  min	 хв
  h	 год
@@ -757,8 +753,6 @@ The most popular ones are shown	Показано найпопулярніші
  s	 с
 Show more	Показати ще
 Wallpapers	Шпалери
-Videos and scenes from /switch/SwitchXMB/wallpapers.	Відео та сцени з /switch/SwitchXMB/wallpapers.
-No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.	Шпалер поки немає. Покладіть відео або папку зі шпалерами в /switch/SwitchXMB/wallpapers.
 Scene, without motion	Сцена, без руху
 Not for the console	Не для консолі
 No wallpaper	Без шпалер
@@ -773,3 +767,4 @@ This is a 3D scene, no picture can be made of it.	Це тривимірна сц
 The files of the wallpaper could not be read. Copy the whole folder again.	Не вдалося прочитати файли шпалер. Скопіюйте папку ще раз, цілком.
 The background video did not open	Відео на фоні не відкрилося
 Not copied completely	Скопійовано не повністю
+Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots.	Відео, сцени й картинки з /switch/SwitchXMB/wallpapers та знімки з альбому.

@@ -190,8 +190,6 @@ Sparkles	きらめき
 Glittering dust along the waves.	波に沿って輝く粒子。
 Waves over pictures	画像の上の波
 Waves stay visible over game backgrounds and your picture.	ゲームの背景や自分の画像の上にも波を表示します。
-Background picture	背景画像
-A screenshot or a file from /switch/SwitchXMB/wallpapers.	画面写真、または/switch/SwitchXMB/wallpapersのファイル。
 Set	設定済み
 Time of day	時間帯
 The background gets darker in the evening and at night.	夕方と夜に背景が暗くなります。
@@ -206,8 +204,6 @@ Clear	透明
 Save as a theme…	テーマとして保存…
 Writes the current look to a new theme folder.	今の見た目を新しいテーマフォルダーに書き込みます。
 The picture is now the menu background	画像をメニューの背景にしました
-No picture	画像なし
-The picture is removed	画像を外しました
 Album	アルバム
  min	分
  h	時間
@@ -757,8 +753,6 @@ The most popular ones are shown	人気の高いものを表示しています
  s	 秒
 Show more	もっと見る
 Wallpapers	壁紙
-Videos and scenes from /switch/SwitchXMB/wallpapers.	/switch/SwitchXMB/wallpapers の動画とシーンです。
-No wallpapers yet. Put a video or a wallpaper folder into /switch/SwitchXMB/wallpapers.	壁紙はまだありません。動画または壁紙のフォルダーを /switch/SwitchXMB/wallpapers に入れてください。
 Scene, without motion	シーン（静止画）
 Not for the console	本体では使えません
 No wallpaper	壁紙なし
@@ -773,3 +767,4 @@ This is a 3D scene, no picture can be made of it.	3Dシーンのため、画像�
 The files of the wallpaper could not be read. Copy the whole folder again.	壁紙のファイルを読み込めませんでした。フォルダーごともう一度コピーしてください。
 The background video did not open	背景の動画を開けませんでした
 Not copied completely	コピーが不完全です
+Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots.	/switch/SwitchXMB/wallpapers の動画・シーン・画像と、アルバムのスクリーンショットです。
