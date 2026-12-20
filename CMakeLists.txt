@@ -7,7 +7,7 @@ project(SwitchXMB LANGUAGES C CXX)
 
 if(NOT CMAKE_TOOLCHAIN_FILE MATCHES "Switch[.]cmake$")
   message(FATAL_ERROR
-    "Configure with -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake (see AGENTS.md).")
+    "Configure with -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake (see README.md).")
 endif()
 
 add_subdirectory(switch)

@@ -217,9 +217,8 @@ docker exec switchxmb-dev bash -lc 'source /opt/devkitpro/devkita64.sh && cd /wo
 docker exec switchxmb-test bash -lc 'cd /work && switch/tools/run_tests.sh'
 ```
 
-The result is `build-switch/SwitchXMB.nro`. `switch/tools/release.sh` prepares the files for the Releases page, and
-`docs/RELEASE.md` describes the steps. The tests draw in software, without a console; the checks on a real one are in
-`docs/CONSOLE_TEST.md`. These two documents are in Russian.
+The result is `build-switch/SwitchXMB.nro`. `switch/tools/release.sh` prepares the files for the Releases page. The
+tests draw in software, without a console.
 
 ## Licences
 

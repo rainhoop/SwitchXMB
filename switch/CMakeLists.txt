@@ -1,4 +1,4 @@
-# SwitchXMB.nro (devkitA64 / libnx). See AGENTS.md for the build command.
+# SwitchXMB.nro (devkitA64 / libnx). See README.md for the build command.
 cmake_minimum_required(VERSION 3.28)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
