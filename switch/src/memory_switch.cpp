@@ -5,6 +5,7 @@
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1  // sbrk()
 #endif
+#include "lasting.hpp"
 #include "log.hpp"
 #include "memory_stats.hpp"
 #include "page_heap.hpp"
@@ -36,6 +37,9 @@ xmb::PageHeap g_pages;
 bool g_opened = false;
 bool g_plain = false;  // newlib looks at what it got: only its own memory will do
 thread_local int g_must = 0;
+std::size_t g_lasting = 0;  // bytes, for the log
+
+bool lasts(std::size_t size) { return size >= kLarge && LastingMemory::depth > 0; }
 
 class Lock {
  public:
@@ -73,8 +77,10 @@ extern "C" {
 
 void* __wrap__malloc_r(_reent* r, std::size_t size) {
   const Lock lock(r);
-  if (size < kLarge || g_plain) {
+  const bool lasting = lasts(size);
+  if (size < kLarge || g_plain || lasting) {
     void* const small = __real__malloc_r(r, size);
+    if (small != nullptr && lasting) g_lasting += size;
     if (small != nullptr || g_plain || size == 0) return small;
   }
   void* const out = large(size, 0, size < kLarge ? 0 : kApart);
@@ -105,10 +111,12 @@ void* __wrap__calloc_r(_reent* r, std::size_t count, std::size_t size) {
 
 void* __wrap__memalign_r(_reent* r, std::size_t alignment, std::size_t size) {
   const Lock lock(r);
-  if (size + alignment + 64 < kLarge) {
+  const bool lasting = lasts(size);
+  if (size + alignment + 64 < kLarge || lasting) {
     g_plain = true;
     void* const small = __real__memalign_r(r, alignment, size);
     g_plain = false;
+    if (small != nullptr && lasting) g_lasting += size;
     if (small != nullptr || size == 0) return small;
   }
   void* const out = large(size, alignment, size < kLarge ? 0 : kApart);
@@ -205,5 +213,5 @@ void log_large_blocks() {
     at += static_cast<std::size_t>(
         std::snprintf(line + at, sizeof(line) - at, " %.1f", static_cast<double>(sizes[i]) / (1024.0 * 1024.0)));
   }
-  log_line("[mem] blocks of a megabyte and more:%s, smaller ones together %zu MB", line, rest >> 20);
+  log_line("[mem] blocks of a megabyte and more:%s, smaller ones together %zu MB, for drawing %zu MB", line, rest >> 20, g_lasting >> 20);
 }

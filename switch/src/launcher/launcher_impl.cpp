@@ -6946,6 +6946,14 @@ struct Launcher::Impl {
     horizontal_gradient(mid, x1, y, y + 2.0f, on, off);
   }
 
+  void take_film() {
+    if (!video.take(video_frame) || video.path() != (film_boot ? startup_film : video_path)) return;
+    const xmb::render::video_frame planes{
+        video_frame.width, video_frame.height,
+        {video_frame.planes[0].data(), video_frame.planes[1].data(), video_frame.planes[2].data()}};
+    video_ready = gfx->upload_video(planes);
+  }
+
   void draw_scene() {
     background_params params;
     params.time_seconds = static_cast<float>(wave_clock);
@@ -7001,12 +7009,6 @@ struct Launcher::Impl {
                       color{1.0f, 1.0f, 1.0f, alpha});
       veil(alpha, dark);
     };
-    if (video.take(video_frame) && video.path() == (film_boot ? startup_film : video_path)) {
-      const xmb::render::video_frame planes{
-          video_frame.width, video_frame.height,
-          {video_frame.planes[0].data(), video_frame.planes[1].data(), video_frame.planes[2].data()}};
-      video_ready = gfx->upload_video(planes);
-    }
     if (bare) {
       gfx->draw_background(params);
     } else {
@@ -7955,14 +7957,17 @@ struct Launcher::Impl {
       wrapped.clear();
     }
     const bool targets = sync_targets();
-    if (targets) draw_scene();
+    take_film();
+    // Behind the startup film there is nothing to see: the chip has the film only.
+    const bool only_film = film_boot && booting && settings.startup != 0 && lock_t <= 0.0f;
+    if (targets && !only_film) draw_scene();
 
     const rect screen{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
     const float bar = ui_t * (1.0f - smooth(dialog_t));
     const float under = bar * (1.0f - smooth(player_t));
     gfx->set_default_target();
     gfx->begin_frame(width, height, true, color{0.0f, 0.0f, 0.0f, 1.0f});
-    if (targets) {
+    if (targets && !only_film) {
       gfx->set_glass_source(scene, blur_a);
       gfx->draw_target(scene, screen);
       // Art and films chosen for the game are there to be seen: they only darken.

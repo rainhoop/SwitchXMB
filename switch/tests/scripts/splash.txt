@@ -42,10 +42,10 @@ settle
 press a
 wait 1.2
 called fetch https://example.test/100.mp4
-wait 1
+watch 1
 shot splash_shown
 has sdmc:/switch/SwitchXMB/startup/picked_video.mp4
-wait 4
+watch 4
 settle
 expect settings/columns:startup-film
 # any button ends it

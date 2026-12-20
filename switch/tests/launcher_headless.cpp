@@ -640,6 +640,12 @@ int main(int argc, char** argv) {
         step(0.05);
       } else if (command == "wait") {
         step(std::atof(rest.c_str()));
+      } else if (command == "watch") {  // by the clock on the wall: films keep to it
+        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(std::atof(rest.c_str()));
+        while (std::chrono::steady_clock::now() < end) {
+          step(0.02);
+          std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
       } else if (command == "settle") {
         check(settle(), where + "settled at " + launcher.describe());
       } else if (command == "shot") {

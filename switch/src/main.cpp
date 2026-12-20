@@ -6,6 +6,7 @@
 
 #include "crash.hpp"
 #include "gpu_timer.hpp"
+#include "lasting.hpp"
 #include "launcher/settings.hpp"
 #include "log.hpp"
 #include "memory_stats.hpp"
@@ -27,6 +28,7 @@
 #include <memory>
 #include <utility>
 #include <new>
+#include <optional>
 
 extern "C" u32 __nx_applet_exit_mode;
 
@@ -70,6 +72,28 @@ bool keep_reserve() {
   if (g_reserve.load() != nullptr) return false;
   g_reserve = std::malloc(kReserve);
   return true;
+}
+
+// MHz of the graphics chip and of the memory, 0 = the system does not say.
+struct Clocks {
+  unsigned graphics = 0;
+  unsigned memory = 0;
+};
+Clocks clocks() {
+  Clocks out;
+  if (R_FAILED(clkrstInitialize())) return out;
+  const auto read = [](PcvModuleId id) {
+    ClkrstSession session{};
+    u32 hz = 0;
+    if (R_FAILED(clkrstOpenSession(&session, id, 3))) return 0u;
+    if (R_FAILED(clkrstGetClockRate(&session, &hz))) hz = 0;
+    clkrstCloseSession(&session);
+    return static_cast<unsigned>(hz / 1'000'000);
+  };
+  out.graphics = read(PcvModuleId_GPU);
+  out.memory = read(PcvModuleId_EMC);
+  clkrstExit();
+  return out;
 }
 
 Size output_size() {
@@ -305,6 +329,10 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     const double average = second * 1000.0 / frames;
     launcher.report_frame_time(average, static_cast<double>(late) / frames);
     // A line every ten seconds, and whenever frames were late.
+    if (seconds % 60 == 2) {
+      const Clocks now_at = clocks();
+      log_line("[xmb] graphics at %u MHz, memory at %u MHz", now_at.graphics, now_at.memory);
+    }
     if (seconds++ % 10 == 0 || average > 18.0) {
       const GpuTimer::Report report = gpu.take_report();
       log_line("[xmb] %.1f fps, worst frame %.1f ms, cpu %.2f ms, gpu %.2f ms, draw calls %d, "
@@ -404,6 +432,7 @@ class FastStart {
 };
 
 int start(const char* self, bool home) {
+  std::optional<LastingMemory> lasting(std::in_place);  // the graphics driver and the buffers of the window
   FastStart boost;
   if (R_FAILED(romfsInit())) {
     log_line("[xmb] romfs unavailable");
@@ -455,6 +484,7 @@ int start(const char* self, bool home) {
       xmb::Launcher launcher(*platform);
       if (launcher.initialize(renderer, size.width, size.height)) {
         stage("launcher");
+        lasting.reset();
         boost.end();
         run(window, context, size, renderer, launcher, xmb::home_shell(*platform));
         result = 0;

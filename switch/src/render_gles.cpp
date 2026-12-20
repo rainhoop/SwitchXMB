@@ -10,6 +10,7 @@ module;
 #include <GLES2/gl2ext.h>
 
 #include "image_texture.hpp"
+#include "lasting.hpp"
 #include "log.hpp"
 #include "xmb_shaders.hpp"
 #include "quad_batch.hpp"
@@ -987,6 +988,7 @@ void renderer::destroy_texture(texture& value) {
 
 bool renderer::create_render_target(int width, int height,
                                     render_target& out) {
+  const LastingMemory lasting;
   destroy_render_target(out);
   if (width <= 0 || height <= 0) {
     return false;
@@ -1050,6 +1052,7 @@ bool renderer::create_multisample_target(int width, int height, int samples,
   if (samples <= 1) {
     return create_render_target(width, height, out);
   }
+  const LastingMemory lasting;
   destroy_render_target(out);
   if (width <= 0 || height <= 0) {
     return false;
