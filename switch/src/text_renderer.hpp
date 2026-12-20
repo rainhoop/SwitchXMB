@@ -43,6 +43,12 @@ class TextRenderer {
   // The view does not need to be null-terminated; there is no 1 KiB limit.
   int shape_line(int style, std::string_view utf8);
 
+  // Once before the texts of a frame: new letters reach the atlas together.
+  // The driver makes a block of memory for every upload, however small.
+  void new_frame();
+  // False while its letters wait for the next frame: too many new ones at once.
+  bool line_ready(int line);
+
   void begin(int drawable_width, int drawable_height);
   void draw_line(int line, float x, float baseline, float scale, float r,
                  float g, float b, float a);
@@ -110,6 +116,7 @@ class TextRenderer {
   struct Line {
     int style = -1;
     float width = 0.0f;
+    unsigned int letters = 0;  // in the atlas once sent_ has come this far
     std::vector<LineGlyph> glyphs;
   };
 
@@ -127,6 +134,7 @@ class TextRenderer {
   bool rasterize_glyph(int font_index, int pixel_size, uint32_t glyph_id,
                        CachedGlyph& out);
   bool allocate_region(int width, int height, int& x, int& y);
+  void send_letters();
   bool upload_bitmap(const FT_Bitmap& bitmap, int atlas_x, int atlas_y);
 
   QuadBatch* batch_ = nullptr;
@@ -149,7 +157,15 @@ class TextRenderer {
   int line_count_ = 0;
 
   std::unordered_map<uint64_t, CachedGlyph> glyph_cache_;
+  // New letters of one shelf side by side, as wide as the atlas.
+  static constexpr int kMaxUploads = 4;  // in one frame, more wait for the next
   std::vector<unsigned char> upload_buffer_;
+  int wait_x0_ = 0;  // what of the shelf has not been sent, empty when x0 == x1
+  int wait_x1_ = 0;
+  int wait_y_ = 0;
+  int wait_height_ = 0;
+  unsigned int sent_ = 0;
+  int uploads_ = 0;
   int shelf_x_ = 0;
   int shelf_y_ = 0;
   int shelf_height_ = 0;

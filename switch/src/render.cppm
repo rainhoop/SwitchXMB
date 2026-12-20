@@ -396,6 +396,8 @@ class renderer {
   // ids forgets them and calls reset_text_cache() between frames.
   [[nodiscard]] bool text_cache_full() const noexcept;
   void reset_text_cache();
+  // Once a frame, before its texts.
+  void begin_text();
   // Another font for every style, see TextRenderer. True when it changed: then
   // the line ids are to be forgotten as above.
   bool use_font(int choice);

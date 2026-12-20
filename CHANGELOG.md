@@ -5,8 +5,8 @@ The section of a version becomes the description of its release on GitHub. The m
 
 ## 1.13.0
 
-- PS3 themes with a real 3D scene move: models, lights, rain, water
-- "Not enough memory" when a theme is loaded and backgrounds that did not appear: memory is now used in large blocks
+- 3D scenes of PS3 themes move: models, lights, rain, water (a few scenes still show a still picture)
+- Fixed "Not enough memory" when a theme is loaded, and backgrounds that did not appear
 - Liquid glass icons in the colour of the theme, and glass panels with straight corners that bend the picture behind them
 - Music with the screen off, and a small player on the lock screen (Sound Settings, can be turned off)
 - Startup films of the Steam Deck from SteamDeckRepo (Menu Settings → Startup film)

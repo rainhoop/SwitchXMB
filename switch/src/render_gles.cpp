@@ -1758,6 +1758,10 @@ bool renderer::use_font(int choice) {
   return impl_ && impl_->text.use_font(choice);
 }
 
+void renderer::begin_text() {
+  if (impl_) impl_->text.new_frame();
+}
+
 void renderer::reset_text_cache() {
   if (impl_) impl_->text.reset();
 }
@@ -1774,6 +1778,7 @@ void renderer::draw_text(int text_id, float x, float baseline, color tint,
   if (!impl_ || !impl_->ready || text_id < 0 || scale <= 0.0f) {
     return;
   }
+  if (!impl_->text.line_ready(text_id)) return;
   impl_->flush_shapes();
   impl_->flush_batch();
 

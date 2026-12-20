@@ -1383,7 +1383,7 @@ struct Launcher::Impl {
     const int before = language();
     apply_language();
     const bool other = before != language();
-    if (theme.path != settings.theme || other) load_current_theme();
+    if (theme.path != settings.theme || other) timed("a new theme", [&] { load_current_theme(); });
     if (other) themes_known = false;
     if (other && !columns.empty()) refresh();
     load_icons();
@@ -8006,6 +8006,7 @@ struct Launcher::Impl {
       fitted.clear();
       wrapped.clear();
     }
+    gfx->begin_text();
     const bool targets = sync_targets();
     timed(slow_draw, "film", [&] { take_film(); });
     // Behind the startup film there is nothing to see: the chip has the film only.

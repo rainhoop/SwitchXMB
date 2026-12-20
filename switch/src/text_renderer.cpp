@@ -152,6 +152,7 @@ bool TextRenderer::use_font(int choice) {
 }
 
 void TextRenderer::reset() {
+  if (wait_x1_ > wait_x0_) send_letters();  // leaves the buffer clean
   for (int index = 0; index < line_count_; ++index) {
     lines_[index].glyphs.clear();
     lines_[index].width = 0.0f;
@@ -190,8 +191,9 @@ bool TextRenderer::init(QuadBatch& batch, GLuint program,
   }
 
   glyph_cache_.reserve(512);
-  upload_buffer_.resize(static_cast<std::size_t>(kMaxGlyphSize + 2) *
-                        static_cast<std::size_t>(kMaxGlyphSize + 2));
+  upload_buffer_.assign(static_cast<std::size_t>(kMaxGlyphSize + 2) *
+                        static_cast<std::size_t>(kAtlasSize), 0);
+  wait_x0_ = wait_x1_ = wait_height_ = 0;
 
   log_line("[gfx] text renderer ready: atlas %dx%d R8, %d font(s)",
            kAtlasSize, kAtlasSize, font_count_);
@@ -586,6 +588,7 @@ int TextRenderer::shape_line(int style_index, std::string_view utf8) {
 
   hb_buffer_destroy(buffer);
   line.width = pen_x;
+  line.letters = wait_x1_ > wait_x0_ ? sent_ + 1 : sent_;
 
   return line_count_++;
 }
@@ -691,16 +694,17 @@ bool TextRenderer::upload_bitmap(const FT_Bitmap& bitmap, int atlas_x,
     return false;
   }
 
-  const int row_stride = width + 2;
-  const std::size_t staging_size =
-      static_cast<std::size_t>(row_stride) *
-      static_cast<std::size_t>(height + 2);
-  if (staging_size > upload_buffer_.size()) {
-    return false;
+  if (wait_x1_ > wait_x0_ && wait_y_ != atlas_y) send_letters();  // a new shelf
+  if (wait_x1_ == wait_x0_) {
+    wait_x0_ = atlas_x;
+    wait_y_ = atlas_y;
+    wait_height_ = 0;
   }
+  wait_x1_ = atlas_x + width + 2;
+  wait_height_ = std::max(wait_height_, height + 2);
 
-  unsigned char* staging = upload_buffer_.data();
-  std::memset(staging, 0, staging_size);
+  constexpr std::size_t row_stride = kAtlasSize;
+  unsigned char* staging = upload_buffer_.data() + atlas_x;
 
   for (int row = 0; row < height; ++row) {
     const unsigned char* source =
@@ -728,10 +732,36 @@ bool TextRenderer::upload_bitmap(const FT_Bitmap& bitmap, int atlas_x,
     }
   }
 
+  return true;
+}
+
+void TextRenderer::send_letters() {
+  glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, atlas_);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, atlas_x, atlas_y, width + 2, height + 2,
-                  GL_RED, GL_UNSIGNED_BYTE, staging);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, kAtlasSize);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, wait_x0_, wait_y_, wait_x1_ - wait_x0_,
+                  wait_height_, GL_RED, GL_UNSIGNED_BYTE,
+                  upload_buffer_.data() + wait_x0_);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  std::memset(upload_buffer_.data(), 0,
+              static_cast<std::size_t>(wait_height_) * kAtlasSize);
+  wait_x0_ = wait_x1_ = wait_height_ = 0;
+  ++sent_;
+  ++uploads_;
+}
+
+void TextRenderer::new_frame() {
+  if (ready() && wait_x1_ > wait_x0_) send_letters();
+  uploads_ = 0;
+}
+
+bool TextRenderer::line_ready(int line) {
+  if (line < 0 || line >= line_count_) return false;
+  // Signed, as the count may start again from zero.
+  if (static_cast<int>(lines_[line].letters - sent_) <= 0) return true;
+  if (uploads_ >= kMaxUploads) return false;
+  send_letters();
   return true;
 }
 
