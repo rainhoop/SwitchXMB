@@ -589,7 +589,8 @@ struct Launcher::Impl {
     }
   };
   ScreenKey wallpaper_key, art_key, art_next_key;
-  double wallpaper_check = 0.0;
+  std::string wallpaper_asked;  // the settings wallpaper_now was found for
+  int wallpaper_choice = -1;
   std::string big_path;       // large cover on the right
   float big_t = 0.0f;
 
@@ -1129,7 +1130,14 @@ struct Launcher::Impl {
   // ============================================================= actions
   // ------------------------------------------------------- suspended game
   bool serves() const { return platform.home().active && !platform.home().old_service; }
-  std::uint64_t running_game() const { return platform.home().app.empty() ? platform.home().running : 0; }
+  // A game that was told to close is gone for the menu at once, though it may
+  // still be saving for a second or two.
+  std::uint64_t running() const { return closing ? 0 : platform.home().running; }
+  const std::string& running_app() const {
+    static const std::string none;
+    return closing ? none : platform.home().app;
+  }
+  std::uint64_t running_game() const { return running_app().empty() ? running() : 0; }
   std::string running_name() const {
     const HomeMenu& now = platform.home();
     if (!now.app.empty()) return app_name(now.app);
@@ -1161,7 +1169,7 @@ struct Launcher::Impl {
       closing = false;
       after_close = {};
       show_notice(S("Не удалось закрыть: ", "Could not close: ") + running_name());
-    } else if (notice_time < 1.0f) {
+    } else if (after_close && notice_time < 1.0f) {  // something waits for it
       show_notice(S("Закрывается: ", "Closing: ") + running_name());
     }
   }
@@ -1223,15 +1231,22 @@ struct Launcher::Impl {
   }
 
   void launch_title(std::uint64_t id) {
-    if (closing) return;
+    if (closing) return start_after_close([this, id] { launch_title(id); });
     if (running_game() == id && id != 0) return resume_title();
-    if (platform.home().running != 0) {
+    if (running() != 0) {
       return ask_close(S("Закрыть и запустить", "Close and start"), [this, id] { start_title(id); });
     }
     start_title(id);
   }
 
+  // Chosen while the last game is still closing: starts when that is done.
+  void start_after_close(std::function<void()> act) {
+    after_close = std::move(act);
+    notice_time = 0.0f;
+  }
+
   void resume_title() {
+    if (closing) return;
     begin_launch([this] {
       platform.resume_title();
       launched = true;
@@ -1281,11 +1296,11 @@ struct Launcher::Impl {
   }
 
   void launch_homebrew(const std::string& path) {
-    if (closing) return;
+    if (closing) return start_after_close([this, path] { launch_homebrew(path); });
     const std::uint64_t host = homebrew_host();
     if (host == 0) return launch_small(path);
-    if (platform.home().app == path) return resume_title();
-    if (platform.home().running == 0) return launch_big(path, host);
+    if (running_app() == path) return resume_title();
+    if (running() == 0) return launch_big(path, host);
     Dialog box;
     box.text = S("Чтобы дать приложению всю память, нужно закрыть «", "To give the app all the memory, \"") +
                running_name() +
@@ -1388,7 +1403,8 @@ struct Launcher::Impl {
     }
     load_icons();
     load_moving_background();
-    wallpaper_check = 0.0;  // at once, not a second later
+    wallpaper_choice = -1;  // the same path can be another picture now
+    find_wallpaper();
     platform.load_sounds(theme.sounds ? theme.path + "/sounds" : std::string{});
   }
 
@@ -3324,9 +3340,7 @@ struct Launcher::Impl {
     Options out;
     if (running_game() == id) {
       out.push_back({S("Продолжить", "Resume"), [this] { resume_title(); }});
-      out.push_back({S("Закрыть игру", "Close the game"), [this] {
-        ask_close(S("Закрыть", "Close"), {});
-      }});
+      out.push_back({S("Закрыть игру", "Close the game"), [this] { close_running(); }});
     } else {
       out.push_back({S("Запустить", "Start"), [this, id] { launch_title(id); }});
     }
@@ -4218,18 +4232,18 @@ struct Launcher::Impl {
       item.title = app.name;
       item.sub = app.author;
       if (!app.version.empty()) item.sub += (item.sub.empty() ? "" : "  ·  ") + app.version;
-      const bool here = platform.home().app == app.path;
+      const bool here = running_app() == app.path;
       if (here) item.sub = S("Приостановлено", "Suspended") + (item.sub.empty() ? "" : "  ·  " + item.sub);
       item.icon = app.icon.empty() ? sys("xmb/apps") : Icon{app.icon, false, true};
       item.act = [this, path = app.path] { launch_homebrew(path); };
       item.options = [this, app] {
         Options options;
-        const bool here = platform.home().app == app.path;
+        const bool here = running_app() == app.path;
         options.push_back({here ? S("Продолжить", "Resume") : S("Запустить", "Start"), [this, path = app.path] {
           launch_homebrew(path);
         }});
         if (here) {
-          options.push_back({S("Закрыть", "Close"), [this] { ask_close(S("Закрыть", "Close"), {}); }});
+          options.push_back({S("Закрыть", "Close"), [this] { close_running(); }});
         } else if (homebrew_host() != 0) {
           options.push_back({S("Запустить с малой памятью", "Start with little memory"), [this, path = app.path] {
             launch_small(path);
@@ -4780,14 +4794,13 @@ struct Launcher::Impl {
 
     // What waits behind: the suspended game, else the song that plays.
     const LockPart side = lock_part(1);
-    const HomeMenu& now = platform.home();
-    const bool game = now.running != 0;
+    const bool game = running() != 0;
     if (!playing.empty()) {
       draw_lock_music(side.alpha, side.shift);
     } else if (game) {
       Icon icon;
-      if (now.app.empty()) {
-        icon = title_icon(now.running);
+      if (running_app().empty()) {
+        icon = title_icon(running());
       } else {
         icon = sys("xmb/apps");
       }
@@ -6183,9 +6196,9 @@ struct Launcher::Impl {
   void update_home() {
     const HomeMenu& now = platform.home();
     if (!now.active) return;
-    if (now.running != running_shown || now.app != app_shown) {
-      running_shown = now.running;
-      app_shown = now.app;
+    if (running() != running_shown || running_app() != app_shown) {
+      running_shown = running();
+      app_shown = running_app();
       refresh();
     }
     if (!home_checked && interactive()) {
@@ -6209,17 +6222,19 @@ struct Launcher::Impl {
     take_music(now);
   }
 
-  // Which part of update() took the longest since the log last asked.
+  // Which part of update() and of render() took the longest since the log last asked.
   struct Slow {
     const char* name = "";
     double ms = 0.0;
-  } slow;
+  } slow, slow_draw;
   template <typename Act>
-  void timed(const char* name, Act act) {
+  void timed(const char* name, Act act) { timed(slow, name, act); }
+  template <typename Act>
+  static void timed(Slow& longest, const char* name, Act act) {
     const auto from = std::chrono::steady_clock::now();
     act();
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
-    if (ms > slow.ms) slow = {name, ms};
+    if (ms > longest.ms) longest = {name, ms};
   }
 
   void update(double dt64) {
@@ -6901,6 +6916,16 @@ struct Launcher::Impl {
     release_front();
   }
 
+  // The card is asked only after a change: while it is busy with other files
+  // an answer can take a third of a second, and the picture would stand still.
+  void find_wallpaper() {
+    if (wallpaper_choice == settings.picture && wallpaper_asked == settings.wallpaper) return;
+    wallpaper_choice = settings.picture;
+    wallpaper_asked = settings.wallpaper;
+    wallpaper_now = wallpaper();
+    textures.first(wallpaper_key.of(wallpaper_now));
+  }
+
   // The picture of the menu background, "" = none.
   std::string wallpaper() const {
     if (settings.picture == 0) return {};
@@ -6993,11 +7018,7 @@ struct Launcher::Impl {
                         smooth(static_cast<float>(time) / 1.2f);
     params.look = kWaveLooks[static_cast<std::size_t>(settings.waves)];
     params.sparks = settings.particles != 0 ? 1.0f : 0.0f;
-    if (time >= wallpaper_check) {  // a look at the card now and then, not every frame
-      wallpaper_check = time + 1.0;
-      wallpaper_now = wallpaper();
-      textures.first(wallpaper_key.of(wallpaper_now));
-    }
+    find_wallpaper();
     const bool own = !wallpaper_now.empty() && wallpaper_now == theme.picture;
     const bool hidden = art_t * ui_t > 0.995f || cinema_t > 0.995f;
     const float blend = own && !hidden ? update_moving() : -1.0f;
@@ -7986,10 +8007,10 @@ struct Launcher::Impl {
       wrapped.clear();
     }
     const bool targets = sync_targets();
-    take_film();
+    timed(slow_draw, "film", [&] { take_film(); });
     // Behind the startup film there is nothing to see: the chip has the film only.
     const bool only_film = film_boot && booting && settings.startup != 0 && lock_t <= 0.0f;
-    if (targets && !only_film) draw_scene();
+    if (targets && !only_film) timed(slow_draw, "background", [&] { draw_scene(); });
 
     const rect screen{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
     const float bar = ui_t * (1.0f - smooth(dialog_t));
@@ -8008,12 +8029,12 @@ struct Launcher::Impl {
       gfx->draw_rect(screen, color{0.0f, 0.0f, 0.0f, std::max(0.14f * blur_t, 0.26f * strong)});
     }
     const bool covered = lock_t > 0.999f;  // by the lock screen: nothing of the menu is drawn
-    if (!covered) draw_menu(bar, under);
-    draw_lock();
+    if (!covered) timed(slow_draw, "menu", [&] { draw_menu(bar, under); });
+    timed(slow_draw, "lock screen", [&] { draw_lock(); });
     if (const float black = std::max(launch_t, dark_t); black > 0.004f) {
       fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, black});
     }
-    gfx->end_frame();
+    timed(slow_draw, "end", [&] { gfx->end_frame(); });
   }
 
   void draw_menu(float bar, float under) {
@@ -8162,8 +8183,8 @@ void Launcher::report_frame_time(double average_ms, double late, double gpu_ms) 
            background_percent());
 }
 
-std::string Launcher::slowest_step() {
-  const auto slow = std::exchange(impl_->slow, {});
+std::string Launcher::slowest_step(bool drawing) {
+  const auto slow = std::exchange(drawing ? impl_->slow_draw : impl_->slow, {});
   return slow.ms < 5.0 ? std::string{} : ", " + std::string(slow.name) + " " + std::to_string(static_cast<int>(slow.ms));
 }
 

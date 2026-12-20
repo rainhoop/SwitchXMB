@@ -56,7 +56,7 @@ class Launcher {
   void report_frame_time(double average_ms, double late, double gpu_ms);
 
   // Diagnostics for the log and the tests.
-  std::string slowest_step();  // of update(), since the last call; "" = nothing took long
+  std::string slowest_step(bool drawing);  // of update() or render(), since the last call; "" = nothing took long
   [[nodiscard]] bool settled() const;        // loading and animations finished
   [[nodiscard]] std::string describe() const;  // "game/0100...: Title"
   [[nodiscard]] int background_percent() const;

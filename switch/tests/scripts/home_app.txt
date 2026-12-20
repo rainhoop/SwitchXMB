@@ -12,6 +12,22 @@ settle
 press down
 settle
 expect apps:app:sdmc:/hbmenu.nro
+# «Close» in the options closes without another question, and the app leaves
+# the menu at once though it still saves
+slow-close
+running 0100000000012000 sdmc:/hbmenu.nro
+settle
+shot home_app_running
+press x
+settle
+press down
+press a
+wait 0.5
+called close
+refute dialog
+shot home_app_closed
+running 0
+settle
 # with a game suspended: ask first, the safe answer is the focused one
 running 0100000000012000
 settle
@@ -27,4 +43,11 @@ wait 0.5
 press left 2
 press a
 wait 1
-called close;app sdmc:/hbmenu.nro in 01
+called close
+refute dialog
+# chosen again while the game still saves: it starts when that is done
+press a
+wait 1
+running 0
+wait 1
+called app sdmc:/hbmenu.nro in 01

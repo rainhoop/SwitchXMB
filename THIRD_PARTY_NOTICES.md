@@ -37,6 +37,8 @@ are derived from the sources below; each keeps its own license.
   https://github.com/Atmosphere-NX/Atmosphere/issues/2528.
 - The theme catalogue uses the public API of themezer.net. Themes belong to their
   authors; none is part of this repository.
+- Startup films of the Steam Deck come from the list of steamdeckrepo.com. The films belong to their
+  authors; none is part of this repository.
 
 ## Linked libraries
 

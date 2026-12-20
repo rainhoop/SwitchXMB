@@ -11,6 +11,8 @@ The section of a version becomes the description of its release on GitHub. The m
 - Music with the screen off, and a small player on the lock screen (Sound Settings, can be turned off)
 - Startup films of the Steam Deck from SteamDeckRepo (Menu Settings → Startup film)
 - Album pictures are no longer offered as the background of a game
+- "Close the game" closes it at once, without another question
+- The theme catalogue scrolls more smoothly
 - "Restart SwitchXMB" beside the restart of the console
 - Author and repository in the system information
 

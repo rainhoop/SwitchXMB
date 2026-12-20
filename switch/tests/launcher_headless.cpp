@@ -157,8 +157,9 @@ class FakeConsole final : public xmb::Platform {
   void resume_title() override { calls += "resume;"; }
   void close_title() override {
     calls += "close;";
-    menu.running = 0;
+    if (!slow_close) menu.running = 0;
   }
+  bool slow_close = false;  // the game still saves: it ends with "running 0"
   xmb::home::InstallState home_install_state() override { return installed; }
   std::string install_home_menu() override {
     calls += "install home;";
@@ -668,8 +669,11 @@ int main(int argc, char** argv) {
         console.loudest = 0;
       } else if (command == "running") {  // what the service says is suspended: ID [.nro]
         std::string id;
+        console.menu.app.clear();
         arguments >> id >> console.menu.app;
         console.menu.running = std::stoull(id, nullptr, 16);
+      } else if (command == "slow-close") {
+        console.slow_close = true;
       } else if (command == "sleep") {
         launcher.lock();
         step(0.1);
