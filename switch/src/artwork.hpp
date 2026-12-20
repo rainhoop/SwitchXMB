@@ -29,6 +29,8 @@ class ArtService {
   // Replaces any search in progress.
   void search(ArtKind kind, const std::string& name);
   void search_themes(const ThemeQuery& query);
+  // Startup films made for the Steam Deck, from steamdeckrepo.com.
+  void search_startups(const std::string& text, int page);
   void cancel();
   // Hands over what has been found since the last call. False when the search
   // is over and everything has been handed over.

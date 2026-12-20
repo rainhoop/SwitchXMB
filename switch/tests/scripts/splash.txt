@@ -1,5 +1,4 @@
-# A startup picture of one's own, found by the name of a game.
-wait 1
+# A startup film of the Steam Deck: popular ones, pages, a search, the film itself.
 press a
 settle
 press left
@@ -12,36 +11,60 @@ settle
 expect settings/columns:language
 press down 3
 settle
-expect settings/columns:startup-picture
+expect settings/columns:startup-film
 shot splash_row
 press a
 settle
-called search 1 
-expect art-background:search
-wait 1
+called startups  1;
+expect art-video:search
+wait 1.5
 shot splash_pick
-type Journey
+# the last tile brings the next page
+press down 4
+wait 0.5
+expect art-video:more
 press a
 settle
-called search 1 Journey;
+called startups  2;
+wait 1.5
+refute art-video:more
+press up 3
+press left 4
+settle
+expect art-video:search
+type Zelda
+press a
+settle
+called startups Zelda 1;
+wait 1.5
 press right 2
 settle
 press a
 wait 1.2
-called fetch
-wait 1.2
+called fetch https://example.test/100.mp4
+wait 1
 shot splash_shown
-has sdmc:/switch/SwitchXMB/startup/picked_background.jpg
-wait 3
+has sdmc:/switch/SwitchXMB/startup/picked_video.mp4
+wait 4
 settle
-expect settings/columns:startup-picture
+expect settings/columns:startup-film
+# any button ends it
+press a
+settle
+press right 2
+settle
+press a
+wait 2
+press b
+settle
+expect settings/columns:startup-film
 # and away again
 press a
 settle
 press right
 settle
-expect art-background:standard
+expect art-video:standard
 press a
 settle
-expect settings/columns:startup-picture
+expect settings/columns:startup-film
 shot splash_gone

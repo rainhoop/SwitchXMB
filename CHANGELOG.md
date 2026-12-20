@@ -9,7 +9,8 @@ The section of a version becomes the description of its release on GitHub. The m
 - "Not enough memory" when a theme is loaded and backgrounds that did not appear: memory is now used in large blocks
 - Liquid glass icons in the colour of the theme, and glass panels with straight corners that bend the picture behind them
 - Music with the screen off, and a small player on the lock screen (Sound Settings, can be turned off)
-- A startup picture from SteamGridDB or the album (Menu Settings)
+- Startup films of the Steam Deck from SteamDeckRepo (Menu Settings → Startup film)
+- Album pictures are no longer offered as the background of a game
 - "Restart SwitchXMB" beside the restart of the console
 - Author and repository in the system information
 

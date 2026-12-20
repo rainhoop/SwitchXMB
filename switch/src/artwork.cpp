@@ -477,18 +477,56 @@ struct ArtService::Impl {
     }
   }
 
-  bool save_theme_file(const std::string& url, const std::string& path) {
-    // Straight to the card: a theme may be larger than the memory that is left.
+  void do_startups(const Job& job) {
+    std::string answer;
+    const std::string query = "https://steamdeckrepo.com/api/posts?type=boot_video&sort=downloads-desc&per_page=" +
+                              std::to_string(kStartupsPerPage) + "&page=" + std::to_string(job.themes.page) +
+                              (job.themes.text.empty() ? std::string{} : "&search=" + encode(job.themes.text));
+    if (!get(query, answer, kMaxText)) return;
+    const Json json(answer);
+    const json_t* posts = json_object_get(json.root, "posts");
+    if (posts == nullptr) log_line("[art] steamdeckrepo: an answer without films");
+    for (std::size_t i = 0; i < json_array_size(posts); ++i) {
+      serve_fetches();
+      if (abandoned()) return;
+      const json_t* post = json_array_get(posts, i);
+      ArtItem item;
+      item.kind = ArtKind::startup;
+      item.label = text_of(post, "title");
+      item.source = text_of(json_object_get(post, "user"), "steam_name");
+      item.total = static_cast<int>(json_integer_value(json_object_get(post, "video_duration")));
+      // The film itself is VP9; its copy in H.264 is easier on the processor.
+      item.url = text_of(post, "video_preview");
+      const auto known = [](const std::string& url) {
+        return url.starts_with("https://cdn.steamdeckrepo.com/") || url.starts_with("https://i.imgur.com/");
+      };
+      const std::string picture = text_of(post, "thumbnail");
+      if (!known(item.url) || !item.url.ends_with(".mp4") || !known(picture)) continue;
+      const std::string path = thumb_path(picture);
+      std::string bytes;
+      if (!exists(path) &&
+          (!get(picture, bytes, kMaxImage) || !looks_like_image(bytes) || !write_whole(path, bytes))) {
+        continue;
+      }
+      item.thumb = path;
+      const std::lock_guard lock(mutex);
+      if (job.turn == turn) found.push_back(std::move(item));
+    }
+  }
+
+  // Straight to the card: a theme may be larger than the memory that is left.
+  // `magic` stands at byte `where` of a proper file.
+  bool save_file(const std::string& url, const std::string& path, std::size_t limit, long where, const char* magic) {
     const std::string temp = path + ".part";
     std::FILE* file = std::fopen(temp.c_str(), "wb+");
     if (file == nullptr) return false;
     std::string none;
     whole = true;
-    bool good = get(url, none, kMaxTheme, {}, {}, file) && !halt;
+    bool good = get(url, none, limit, {}, {}, file) && !halt;
     whole = false;
     char head[4]{};
-    if (good && (std::fseek(file, 0, SEEK_SET) != 0 || std::fread(head, 1, 4, file) != 4 || std::memcmp(head, "P3TF", 4) != 0)) {
-      log_line("[art] themezer: not a theme");
+    if (good && (std::fseek(file, where, SEEK_SET) != 0 || std::fread(head, 1, 4, file) != 4 || std::memcmp(head, magic, 4) != 0)) {
+      log_line("[art] %s: not the file it should be", url.c_str());
       good = false;
     }
     good = std::fclose(file) == 0 && good;
@@ -505,7 +543,8 @@ struct ArtService::Impl {
     bool ok = false;
     switch (job.item.kind) {
       case ArtKind::video: ok = save_trailer(job.item.url, job.stem + ".mp4"); break;
-      case ArtKind::theme: ok = save_theme_file(job.item.url, job.stem + ".p3t"); break;
+      case ArtKind::theme: ok = save_file(job.item.url, job.stem + ".p3t", kMaxTheme, 0, "P3TF"); break;
+      case ArtKind::startup: ok = save_file(job.item.url, job.stem + ".mp4", kMaxVideo, 4, "ftyp"); break;
       default: ok = !save_picture(job.item.url, job.stem).empty(); break;
     }
     is_search = search;
@@ -529,6 +568,7 @@ struct ArtService::Impl {
 
   void do_search(const Job& job) {
     if (job.kind == ArtKind::theme) return do_themes(job);
+    if (job.kind == ArtKind::startup) return do_startups(job);
     std::set<std::string> seen;
     for (ArtItem& item : collect(job.kind, job.name)) {
       if (abandoned()) return;
@@ -755,6 +795,21 @@ void ArtService::search_themes(const ThemeQuery& query) {
   job.work = Impl::Work::search;
   job.kind = ArtKind::theme;
   job.themes = query;
+  {
+    const std::lock_guard lock(impl_->mutex);
+    job.turn = ++impl_->turn;
+    impl_->found.clear();
+    impl_->searching = true;
+  }
+  impl_->push(std::move(job));
+}
+
+void ArtService::search_startups(const std::string& text, int page) {
+  Impl::Job job;
+  job.work = Impl::Work::search;
+  job.kind = ArtKind::startup;
+  job.themes.text = text;
+  job.themes.page = page;
   {
     const std::lock_guard lock(impl_->mutex);
     job.turn = ++impl_->turn;

@@ -1160,6 +1160,10 @@ class SwitchPlatform final : public Platform, public HomeShell {
     start_art();
     art_.search(kind, name);
   }
+  void startup_search(const std::string& text, int page) override {
+    start_art();
+    art_.search_startups(text, page);
+  }
   void theme_search(const ThemeQuery& query) override {
     start_art();
     art_.search_themes(query);

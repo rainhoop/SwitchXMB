@@ -25,12 +25,14 @@ The pictures come from the test build on a PC; the games and songs in them are m
   setting away.
 - **Themes.** Nine built-in ones with their own waves and icons, PS3 themes from `.p3t` files, your own in a folder on
   the card, "Save as a theme". Icons can come from another theme: Settings → Theme Settings → Icons.
+- **Startup films.** Thousands of startup films made for the Steam Deck, from SteamDeckRepo: search, download and see
+  it at once. Settings → Menu Settings → Startup film. Your own one is `startup/video.mp4`.
 - **Themezer catalogue.** PS3 themes from themezer.net: browse, search, sort, download and apply in the menu.
   Settings → Theme Settings → Themezer theme catalogue.
 - **Focus on the game.** The neighbouring rows are dimmed a little. This can be turned off or made stronger, with a
   blurred and dark background, in Settings → Game Settings.
-- **Artwork.** A cover, background and film for every game from Steam, Nintendo, SteamGridDB, the console's icon or the
-  album, with a preview and undo. The film plays with sound on the right, in place of the cover; Y opens it full screen.
+- **Artwork.** A cover, background and film for every game from Steam, Nintendo, SteamGridDB or the console's
+  icon, with a preview and undo. The film plays with sound on the right, in place of the cover; Y opens it full screen.
 - **Console settings** in the menu: Wi-Fi search and saved networks, Bluetooth search, controllers and sensors, data
   management (archive, delete, saves), notifications, display and TV, sound, time zone, sleep, name, language and
   region. Installing firmware, setting up parental controls, calibration and resets stay in the standard menu.
@@ -186,6 +188,9 @@ Leave the explanations on the right out of the real file. Beside it you can put 
 
 Once a day and with "Check for updates" the menu asks api.github.com about the latest release. The request holds
 nothing but the name and version of SwitchXMB. The daily check can be turned off: Settings → SwitchXMB Update.
+
+The list of startup films contacts steamdeckrepo.com only when you have opened it, and sends the words of your search;
+some films come from i.imgur.com. The films belong to their authors.
 
 The theme catalogue contacts themezer.net only when you have opened it, and sends the words of your search. Themes
 belong to their authors; 18+ themes are not shown.

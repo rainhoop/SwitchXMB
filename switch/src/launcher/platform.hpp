@@ -142,7 +142,7 @@ enum class SystemCommand {
   clock,            // "18.12.2026 15:25"
 };
 
-enum class ArtKind { icon, background, video, theme };
+enum class ArtKind { icon, background, video, theme, startup };
 
 struct ArtItem {
   ArtKind kind = ArtKind::background;
@@ -152,7 +152,7 @@ struct ArtItem {
   std::string url;     // what to download
   std::string large;   // themes: the preview in full size, to download
   std::string id;      // themes: of the catalogue
-  int total = 0;       // themes: how many there are in all
+  int total = 0;       // themes: how many there are in all; startup films: seconds
 };
 
 // One page of the theme catalogue, see artwork.hpp.
@@ -164,6 +164,7 @@ struct ThemeQuery {
   int page = 1;
 };
 inline constexpr int kThemesPerPage = 20;
+inline constexpr int kStartupsPerPage = 18;
 
 struct ArtDownload {
   enum class State { idle, running, done, failed };
@@ -326,6 +327,7 @@ class Platform {
   virtual void art_key(const std::string& key) = 0;
   virtual void art_search(ArtKind kind, const std::string& name) = 0;
   virtual void theme_search(const ThemeQuery& query) = 0;  // art_results() has the answer
+  virtual void startup_search(const std::string& text, int page) = 0;  // the same; "" = the popular ones
   virtual void art_cancel() = 0;
   virtual bool art_results(std::vector<ArtItem>& out) = 0;
   virtual void art_fetch(const ArtItem& item, const std::string& stem) = 0;

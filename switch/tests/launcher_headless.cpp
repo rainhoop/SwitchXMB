@@ -385,6 +385,21 @@ class FakeConsole final : public xmb::Platform {
       pending_.push_back(std::move(item));
     }
   }
+  void startup_search(const std::string& text, int page) override {
+    calls += "startups " + text + " " + std::to_string(page) + ";";
+    pending_.clear();
+    if (text == "nothing") return;
+    for (int i = 0; i < (page > 1 ? 7 : xmb::kStartupsPerPage); ++i) {
+      xmb::ArtItem item;
+      item.kind = xmb::ArtKind::startup;
+      item.source = "someone";
+      item.label = "Boot film " + std::to_string(i);
+      item.thumb = "sdmc:/art/" + std::to_string(i % 4) + ".jpg";
+      item.url = "https://example.test/" + std::to_string(page * 100 + i) + ".mp4";
+      item.total = 8;
+      pending_.push_back(std::move(item));
+    }
+  }
   void theme_search(const xmb::ThemeQuery& query) override {
     calls += "themes " + query.text + " " + std::to_string(static_cast<int>(query.order)) + " " +
              std::to_string(query.dynamic) + " " + std::to_string(query.page) + ";";
@@ -426,7 +441,7 @@ class FakeConsole final : public xmb::Platform {
       std::ofstream(stem + ".p3t", std::ios::binary) << in.rdbuf();
       return;
     }
-    const std::string from = item.kind == xmb::ArtKind::video ? "sdmc:/art/film.mp4" : item.thumb;
+    const std::string from = item.kind == xmb::ArtKind::video || item.kind == xmb::ArtKind::startup ? "sdmc:/art/film.mp4" : item.thumb;
     std::ifstream in(from, std::ios::binary);
     std::ofstream(stem + from.substr(from.rfind('.')), std::ios::binary) << in.rdbuf();
   }

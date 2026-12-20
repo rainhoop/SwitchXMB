@@ -745,11 +745,14 @@ Up to 30 minutes	До 30 хвилин
 Up to an hour	До години
 Up to 3 hours	До 3 годин
 No limit	Без обмеження
-Startup picture	Картинка заставки
-From SteamGridDB by the name of a game, or from the album.	Зі SteamGridDB за назвою гри або з альбому.
 Your own	Своя
 Search by name	Пошук за назвою
 Paused	Пауза
 L / R  song    Y  pause	L / R  пісня    Y  пауза
 Turn the screen off	Погасити екран
 Repository	Репозиторій
+Startup film	Відеозаставка
+Startup films of the Steam Deck, from SteamDeckRepo.	Заставки запуску Steam Deck із сайту SteamDeckRepo.
+The most popular ones are shown	Показано найпопулярніші
+ s	 с
+Show more	Показати ще

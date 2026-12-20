@@ -745,11 +745,14 @@ Up to 30 minutes	30分まで
 Up to an hour	1時間まで
 Up to 3 hours	3時間まで
 No limit	制限なし
-Startup picture	起動画面の画像
-From SteamGridDB by the name of a game, or from the album.	ゲーム名でSteamGridDBから、またはアルバムから選びます。
 Your own	自分の画像
 Search by name	名前で検索
 Paused	一時停止中
 L / R  song    Y  pause	L / R  曲    Y  一時停止
 Turn the screen off	画面を消す
 Repository	リポジトリ
+Startup film	起動ムービー
+Startup films of the Steam Deck, from SteamDeckRepo.	SteamDeckRepoにあるSteam Deckの起動ムービーです。
+The most popular ones are shown	人気の高いものを表示しています
+ s	 秒
+Show more	もっと見る

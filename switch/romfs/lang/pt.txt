@@ -745,11 +745,14 @@ Up to 30 minutes	Até 30 minutos
 Up to an hour	Até uma hora
 Up to 3 hours	Até 3 horas
 No limit	Sem limite
-Startup picture	Imagem de início
-From SteamGridDB by the name of a game, or from the album.	Do SteamGridDB pelo nome de um jogo, ou do álbum.
 Your own	Própria
 Search by name	Buscar por nome
 Paused	Em pausa
 L / R  song    Y  pause	L / R  música    Y  pausa
 Turn the screen off	Apagar a tela
 Repository	Repositório
+Startup film	Vídeo de início
+Startup films of the Steam Deck, from SteamDeckRepo.	Vídeos de início do Steam Deck, do SteamDeckRepo.
+The most popular ones are shown	Os mais populares são mostrados
+ s	 s
+Show more	Mostrar mais

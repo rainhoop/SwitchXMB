@@ -1,5 +1,5 @@
 // Asks the real picture sites, to see that they still answer the way
-// artwork.cpp expects: artwork_probe "Hollow Knight" [icon|background|video|theme] [--get]
+// artwork.cpp expects: artwork_probe "Hollow Knight" [icon|background|video|theme|startup] [--get]
 // Run in a folder that contains sdmc:/switch/SwitchXMB/cache.
 #include "artwork.hpp"
 
@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
   const xmb::ArtKind kind = type == "icon"    ? xmb::ArtKind::icon
                             : type == "video" ? xmb::ArtKind::video
                             : type == "theme" ? xmb::ArtKind::theme
+                            : type == "startup" ? xmb::ArtKind::startup
                                               : xmb::ArtKind::background;
   xmb::ArtService service;
   if (const char* key = std::getenv("SGDB_KEY")) service.set_key(key);
@@ -23,6 +24,8 @@ int main(int argc, char** argv) {
     xmb::ThemeQuery query;
     query.text = argv[1];
     service.search_themes(query);
+  } else if (kind == xmb::ArtKind::startup) {
+    service.search_startups(argv[1], 1);
   } else {
     service.search(kind, argv[1]);
   }
