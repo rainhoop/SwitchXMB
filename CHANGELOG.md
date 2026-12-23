@@ -3,6 +3,11 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.14.1
+
+- A video wallpaper gives its memory back when the console runs short, instead of the menu closing; its last picture stays
+- The crash report holds the last lines of the log
+
 ## 1.14.0
 
 - Theme Settings → Wallpapers replaces "Background picture": videos, scenes and pictures from the folder `wallpapers/`, and album screenshots
