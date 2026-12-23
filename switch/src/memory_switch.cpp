@@ -6,6 +6,7 @@
 #define _DEFAULT_SOURCE 1  // sbrk()
 #endif
 #include "lasting.hpp"
+#include "launcher/video.hpp"
 #include "log.hpp"
 #include "memory_stats.hpp"
 #include "page_heap.hpp"
@@ -15,7 +16,10 @@
 #include <cstring>
 #include <malloc.h>
 #include <reent.h>
+#include <switch.h>
 #include <unistd.h>
+
+DriverRefusal g_refusal;
 
 extern "C" {
 extern char* fake_heap_end;
@@ -168,7 +172,22 @@ int __wrap_nouveau_bo_new(nouveau_device* device, std::uint32_t flags, std::uint
   constexpr std::uint64_t kAlign = 0x20000;
   constexpr std::uint64_t kEight = (kProcessor * 8 + kAlign - 1) & ~(kAlign - 1);
   if (align == kAlign && size == kEight) size = (kProcessor * 2 + kAlign - 1) & ~(kAlign - 1);
-  return __real_nouveau_bo_new(device, flags, align, size, config, bo);
+  int result = __real_nouveau_bo_new(device, flags, align, size, config, bo);
+  if (result == 0) return 0;
+  g_refusal.code = result;
+  g_refusal.size = static_cast<unsigned>(size);
+  g_refusal.tries = 0;
+  if (g_must == 0) return result;
+  // Mesa would take the next buffer out of an empty list. The film behind the
+  // menu gives its memory back within a picture or two.
+  xmb::VideoPlayer::give_way();
+  for (unsigned i = 1; i <= 100 && result != 0; ++i) {
+    svcSleepThread(5'000'000);
+    g_refusal.tries = i;
+    result = __real_nouveau_bo_new(device, flags, align, size, config, bo);
+  }
+  if (result != 0) ++g_refusal.lost;
+  return result;
 }
 
 }  // extern "C"

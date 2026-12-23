@@ -74,9 +74,29 @@ XMB_WITH_MEDIA=1 "$ROOT/switch/tests/setup_sandbox.sh" "$SANDBOX"
 count "$BUILD/logs/music.log" $? "music_tests"
 
 # run NAME SCRIPT WIDTH HEIGHT [harness arguments]
+# Four at a time, each in a sandbox of its own; collect() counts them in order.
+JOBS=${JOBS:-4}
+export LP_NUM_THREADS=${LP_NUM_THREADS:-4}
+names=()
 run() {
+  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n || true; done
+  names+=("$1")
+  run_one "$@" &
+}
+collect() {
+  wait
+  local name
+  for name in "${names[@]}"; do
+    count "$BUILD/logs/$name.log" "$(cat "$BUILD/logs/$name.code")" "$name"
+    rm -rf "$BUILD/sandboxes/$name" "$BUILD/logs/$name.code"
+  done
+  names=()
+}
+run_one() {
   local name=$1 script=$2 width=$3 height=$4
+  local SANDBOX="$BUILD/sandboxes/$1"
   shift 4
+  mkdir -p "$BUILD/sandboxes"
   "$ROOT/switch/tests/setup_sandbox.sh" "$SANDBOX"
   [ -n "${CONFIG:-}" ] && printf "$CONFIG" >"$SANDBOX/sdmc:/switch/SwitchXMB/config.txt"
   if [ -n "${PS3_THEME:-}" ]; then
@@ -88,7 +108,7 @@ run() {
   (cd "$SANDBOX" && xvfb-run -a -s "-screen 0 1920x1080x24" "$BUILD/launcher_headless" \
     --width "$width" --height "$height" --out "$SHOTS/$height" \
     --script "$ROOT/switch/tests/scripts/$script.txt" "$@") >"$BUILD/logs/$name.log" 2>&1
-  count "$BUILD/logs/$name.log" $? "$name"
+  echo $? >"$BUILD/logs/$name.code"
 }
 
 run tour-720 tour 1280 720
@@ -127,6 +147,7 @@ run github-720 github 1280 720
 run home-locked-720 home_locked 1280 720 --home locked
 run update-720 update 1280 720 --update 99.0.1
 run empty-720 empty 1280 720 --titles 0 --applet 1
+collect
 
 printf '\nRESULT: %s (%d checks, %d failed)\n' \
   "$([ "$failed" -eq 0 ] && echo PASS || echo FAIL)" "$checks" "$failed"

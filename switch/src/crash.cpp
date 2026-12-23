@@ -1,5 +1,7 @@
 #include "crash.hpp"
 
+#include "log.hpp"
+#include "memory_stats.hpp"
 #include "paths.hpp"
 
 #include <switch.h>
@@ -34,7 +36,7 @@ bool g_guarded = false;
 
 // Nothing here allocates or takes a lock of the C library: either may be what
 // the failed thread was in the middle of.
-char g_text[4096];
+char g_text[8192];
 std::size_t g_used = 0;
 
 [[gnu::format(printf, 1, 2)]] void add(const char* format, ...) {
@@ -92,6 +94,11 @@ void begin(const char* what) {
 }
 
 [[noreturn]] void finish() {
+  if (g_refusal.code != 0) {
+    add("the driver was refused %u KB: %d, tries %u, in vain %u\n", g_refusal.size.load() >> 10, g_refusal.code.load(),
+        g_refusal.tries.load(), g_refusal.lost.load());
+  }
+  add("--- log\n%s", log_tail());
   write_report();
   svcExitProcess();
   __builtin_unreachable();

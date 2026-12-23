@@ -21,6 +21,8 @@ extern "C" {
 
 namespace xmb {
 namespace {
+std::atomic<unsigned> g_give_way{0};  // counts the calls
+
 constexpr int kTrialFrames = 30;  // shown before the chip counts as good
 
 bool trial_open(const std::string& path) {
@@ -87,6 +89,8 @@ struct VideoPlayer::Impl {
   std::atomic<double> duration{0.0};
   bool loop = true;
   bool behind = false;  // the menu, see play_behind()
+  unsigned asked = 0;   // of g_give_way when it started
+  std::atomic<bool> gone{false};
   std::string trial;
   double seek_to = -1.0;  // under `mutex`; < 0 = nowhere
   std::mutex mutex;
@@ -263,10 +267,16 @@ struct VideoPlayer::Impl {
     clock::time_point origin = clock::now();
     double first = -1.0;
     int shown = 0;
+    bool told = false;
     bool rolled = false;  // this round
     double skip_to = 0.0;
     Frame work;
     while (!stop) {
+      if (behind && asked != g_give_way) {
+        log_line("[video] %s: ends, memory is short", file.c_str());
+        gone = true;
+        break;
+      }
       {
         std::unique_lock lock(mutex);
         if (ended) wake.wait(lock, [this] { return stop || seek_to >= 0.0; });
@@ -294,7 +304,7 @@ struct VideoPlayer::Impl {
       while (!stop && avcodec_receive_frame(source.codec, source.frame) >= 0) {
         const AVFrame& picture = *source.frame;
         const bool on_chip = picture.hw_frames_ctx != nullptr;
-        if (shown == 0 && behind) {
+        if (behind && !std::exchange(told, true)) {
           log_line("[video] %s: %s", file.c_str(), on_chip ? "decoded by the video chip" : "decoded by the processor");
           if (with_chip && !on_chip && half) {  // too much for the processor
             failed = true;
@@ -404,6 +414,8 @@ void VideoPlayer::play_behind(const std::string& path, std::function<void()> pre
   impl_->failed = false;
   impl_->loop = true;
   impl_->behind = true;
+  impl_->asked = g_give_way;
+  impl_->gone = false;
   impl_->trial = trial;
   if (from > 0.0) impl_->seek_to = from;
   impl_->thread = std::thread([this, path, prepare = std::move(prepare)] {
@@ -416,6 +428,9 @@ void VideoPlayer::play_behind(const std::string& path, std::function<void()> pre
     }
   });
 }
+
+void VideoPlayer::give_way() { ++g_give_way; }
+bool VideoPlayer::gave_way() const { return impl_->gone; }
 
 std::string film_problem(const std::string& path) {
   MediaSource source;

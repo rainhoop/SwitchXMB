@@ -35,6 +35,9 @@ class VideoPlayer {
   // chip is being tried: found at the next start, it says that the program did
   // not survive that, and the processor decodes from then on.
   void play_behind(const std::string& path, std::function<void()> prepare, const std::string& trial, double from = 0.0);
+  // Memory is short: the films behind the menu end by themselves. From any thread.
+  static void give_way();
+  [[nodiscard]] bool gave_way() const;
   void stop();
   [[nodiscard]] const std::string& path() const;
   void pause(bool on);

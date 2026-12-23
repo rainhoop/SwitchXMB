@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -12,6 +13,12 @@ struct HeapState {
   bool reserve_touched = false;
 };
 HeapState heap_state();
+// What the graphics driver was last refused. `tries` is what it took, 0 = never.
+struct DriverRefusal {
+  std::atomic<int> code{0};
+  std::atomic<unsigned> size{0}, tries{0}, lost{0};  // lost: in vain
+};
+extern DriverRefusal g_refusal;
 std::size_t heap_free();   // free for pictures and other large blocks
 void log_large_blocks();
 

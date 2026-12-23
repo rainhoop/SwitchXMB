@@ -611,6 +611,7 @@ struct Launcher::Impl {
   float wall_t = 0.0f;
   float wall_idle = 0.0f;     // since it was last needed
   bool wall_bad = false;
+  float wall_rest = 0.0f;     // seconds until it may try again
   // A wallpaper is looked at, and a scene put together, on a thread of its own.
   struct Fitting {
     std::string key, path, problem;
@@ -2494,13 +2495,15 @@ struct Launcher::Impl {
       wall_at = 0.0;
       wall_t = 0.0f;
       wall_bad = false;
+      wall_rest = 0.0f;
       wall_frame = {};
       gfx->forget_video();
     }
     if (!film) return;
     const bool covered = art_t * ui_t > 0.995f || cinema || viewer_open || player_open;
     const bool free = !locked && !dark && !booting && !pending_launch && !launched && !exit;
-    const bool wanted = free && !covered && video_path.empty() && video.path().empty() && !wall_bad;
+    const bool wanted = free && !covered && video_path.empty() && video.path().empty() && !wall_bad &&
+                        wall_rest <= 0.0f;
     if (wanted) {
       wall_idle = 0.0f;
       if (wall.path().empty()) {
@@ -2516,6 +2519,12 @@ struct Launcher::Impl {
         wall_at = wall.position();
         wall.stop();
       }
+    }
+    wall_rest = std::max(0.0f, wall_rest - dt);
+    if (wall.gave_way() && !wall.path().empty()) {  // its last picture stays
+      wall_rest = 60.0f;
+      wall_at = wall.position();
+      wall.stop();
     }
     if (wall.failed()) {
       wall_bad = true;
@@ -8359,7 +8368,13 @@ std::string Launcher::slowest_step(bool drawing) {
   return slow.ms < 5.0 ? std::string{} : ", " + std::string(slow.name) + " " + std::to_string(static_cast<int>(slow.ms));
 }
 
-void Launcher::low_memory() { impl_->textures.let_go(); }
+void Launcher::low_memory() {
+  impl_->textures.let_go();
+  rest_film();
+}
+void Launcher::rest_film() {
+  if (!impl_->wall.path().empty()) VideoPlayer::give_way();
+}
 std::size_t Launcher::picture_bytes() const { return impl_->textures.bytes(); }
 
 int Launcher::background_percent() const {

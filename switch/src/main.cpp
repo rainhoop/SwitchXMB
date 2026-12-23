@@ -333,6 +333,12 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
                driver ? " by the graphics driver" : "", heap.free >> 20, heap.largest >> 20);
       launcher.low_memory();
     }
+    // What the driver needs next has to fit while a film plays behind the menu.
+    if (heap.free < (24u << 20) || heap.largest < (8u << 20)) launcher.rest_film();
+    if (const unsigned tries = g_refusal.tries.exchange(0); tries != 0) {
+      log_line("[mem] the driver was refused %u KB: %d, tries %u, in vain %u, %zu MB free, the largest piece %zu MB",
+               g_refusal.size.load() >> 10, g_refusal.code.load(), tries, g_refusal.lost.load(), heap.free >> 20, heap.largest >> 20);
+    }
     g_free_heap = heap.free;
     const double average = second * 1000.0 / frames;
     const GpuTimer::Report report = gpu.take_report();

@@ -5,9 +5,11 @@
 
 #include "paths.hpp"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -22,6 +24,22 @@ constexpr const char* kLastPath = XMB_DATA_DIR "/log-before.txt";
 FILE* g_log = nullptr;
 std::mutex g_log_mutex;  // loader threads log too
 bool g_atexit_registered = false;
+char g_tail[3072] = "";
+std::size_t g_tail_used = 0;
+
+void keep(const char* line) {
+  const std::size_t size = std::min(std::strlen(line), sizeof(g_tail) / 2);
+  if (g_tail_used + size + 2 > sizeof(g_tail)) {  // the older half goes, up to the end of a line
+    const char* from = std::strchr(g_tail + sizeof(g_tail) / 2, '\n');
+    const std::size_t left = from != nullptr ? g_tail_used - static_cast<std::size_t>(from + 1 - g_tail) : 0;
+    if (left > 0) std::memmove(g_tail, from + 1, left);
+    g_tail_used = left;
+  }
+  std::memcpy(g_tail + g_tail_used, line, size);
+  g_tail_used += size;
+  g_tail[g_tail_used++] = '\n';
+  g_tail[g_tail_used] = '\0';
+}
 
 }  // namespace
 
@@ -58,6 +76,8 @@ void log_flush() {
   }
 }
 
+const char* log_tail() { return g_tail; }
+
 void log_line(const char* format, ...) {
   char buffer[1024];
 
@@ -67,6 +87,7 @@ void log_line(const char* format, ...) {
   va_end(args);
 
   const std::lock_guard lock(g_log_mutex);
+  keep(buffer);
   std::fputs(buffer, stdout);
   std::fputc('\n', stdout);
   std::fflush(stdout);
