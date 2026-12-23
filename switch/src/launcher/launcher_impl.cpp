@@ -2,6 +2,7 @@ module;
 
 #include "jukebox.hpp"
 #include "launcher/audio.hpp"
+#include "launcher/chores.hpp"
 #include "launcher/flight.hpp"
 #include "launcher/library.hpp"
 #include "launcher/moving.hpp"
@@ -479,7 +480,8 @@ struct Launcher::Impl {
   std::vector<Level> stack;
   std::optional<Level> leaving;  // the level just left, while it slides out
   float depth = 0.0f;
-  bool placed = false;  // the first game has been focused once
+  bool placed = false;  // the row the menu opens on has been chosen
+  bool steered = false;  // a button moved the cursor before that
 
   std::vector<Panel> panels;
   std::optional<Panel> closing_panel;
@@ -535,6 +537,16 @@ struct Launcher::Impl {
   float focus_time = 0.0f;  // seconds since the selection last moved
   std::uint64_t focus_id = 0;
   bool focus_done = false;  // artwork and music of the focused game are chosen
+  // What the card has for the focused game.
+  struct Found {
+    int ticket = 0;
+    bool art_known = false;
+    std::string art, film, music;
+  };
+  int focus_ticket = 0;  // of the last question to the card
+  std::mutex found_mutex;
+  std::optional<Found> found;
+  std::atomic<bool> save_failed{false};
   float blur_t = 0.0f;
   float cover_t = 0.0f;
   bool exit = false;
@@ -627,6 +639,7 @@ struct Launcher::Impl {
   struct Fitting {
     std::string key, path, problem;
   } fitting;
+  Chores chores;
   std::thread fitter;
   std::atomic<bool> fitted_up{false};
   bool fitting_now = false;
@@ -841,10 +854,48 @@ struct Launcher::Impl {
       }
     }
     if (!placed && titles_ready) {
-      placed = true;
-      for (std::size_t i = 0; i < columns.size(); ++i) {
-        if (columns[i].id == "game") focus_all_games(columns[i].level);
+      for (Column& column : columns) {
+        if (column.id == "game" && !steered) focus_all_games(column.level);
       }
+      // An app is in a list that comes later.
+      placed = steered || running_app().empty() || homebrew_ready;
+      if (placed && !steered) focus_running();
+    }
+  }
+
+  // Back from a game or an app the cursor stands on it, in its folder too.
+  void focus_running() {
+    if (!stack.empty() || running() == 0) return;
+    const std::string app = running_app().empty() ? std::string{} : "app:" + running_app();
+    const auto choose = [&](Level& level) {
+      for (std::size_t i = 0; i < level.items.size(); ++i) {
+        if (app.empty() ? level.items[i].title_id != running() : level.items[i].key != app) continue;
+        level.selected = static_cast<int>(i);
+        level.position = static_cast<float>(i);
+        level.row = static_cast<float>(level.selected / level.across);
+        return true;
+      }
+      return false;
+    };
+    for (std::size_t i = 0; i < columns.size(); ++i) {
+      if (columns[i].id != (app.empty() ? "game" : "apps")) continue;
+      Level& level = columns[i].level;
+      if (!choose(level)) {
+        const std::string folder = app.empty() ? library.folder_of(running()) : std::string{};
+        const auto row = std::find_if(level.items.begin(), level.items.end(),
+                                      [&](const Item& item) { return !folder.empty() && item.key == "folder:" + folder; });
+        if (row == level.items.end()) return;
+        Level inside = row->open();
+        if (!choose(inside)) return;
+        level.selected = static_cast<int>(row - level.items.begin());
+        level.position = static_cast<float>(level.selected);
+        open_level(std::move(inside));
+        depth = 1.0f;
+      }
+      category = static_cast<int>(i);
+      category_position = static_cast<float>(i);
+      moved();
+      return;
     }
   }
 
@@ -890,12 +941,14 @@ struct Launcher::Impl {
         post(inbox.users, std::move(users_found));
         post(inbox.icons, scan_icons());
         post(inbox.titles, platform.load_titles(user));
+        const bool app_first = !platform.home().app.empty();  // the cursor waits for it
+        if (app_first) post(inbox.homebrew, platform.load_homebrew());
         std::vector<Photo> shots = scan_album(platform.album_folders());
         const auto films = std::count_if(shots.begin(), shots.end(), [](const Photo& one) { return one.video; });
         log_line("[xmb] album: %d pictures, %d films", static_cast<int>(shots.size()) - static_cast<int>(films),
                  static_cast<int>(films));
         post(inbox.photos, std::move(shots));
-        post(inbox.homebrew, platform.load_homebrew());
+        if (!app_first) post(inbox.homebrew, platform.load_homebrew());
         post(inbox.sections, scan_sections());
       } catch (const std::bad_alloc&) {
         log_line("[xmb] no memory for the lists of the menu");
@@ -1310,7 +1363,11 @@ struct Launcher::Impl {
       }
     }
     show_centred = false;
-    if (show_id == 0) return;
+    if (show_id == 0) {
+      const Item* item = focused();
+      show_centred = item != nullptr && !running_app().empty() && item->key == "app:" + running_app();
+      return;
+    }
     show_icon = title_icon(show_id);
     for (const Item& item : active().items) show_centred = show_centred || item.title_id == show_id;
   }
@@ -1318,7 +1375,7 @@ struct Launcher::Impl {
     if (!show.on() || !show.home) return;
     if (show_waits) {
       show_waited += dt;
-      if (!titles_ready && show_waited < 0.6f) return;
+      if ((!titles_ready || (!running_app().empty() && !homebrew_ready)) && show_waited < 0.6f) return;
       if (show_name.empty()) find_left();
       // The game stands in the middle from the start: its picture comes first.
       if (show.kind == flight::kTrains && show_id != 0 && show_waited < 0.6f &&
@@ -1473,10 +1530,13 @@ struct Launcher::Impl {
     refresh();
   }
 
+  void keep_settings() {
+    chores.add([this, copy = settings] {
+      if (!save_settings(copy)) save_failed = true;
+    });
+  }
   void settings_changed() {
-    if (!save_settings(settings)) {
-      show_notice(S("Не удалось записать на SD-карту", "Could not write to the SD card"));
-    }
+    keep_settings();
     apply_settings();
     platform.art_key(settings.steamgriddb_key);
     refresh();
@@ -2589,7 +2649,8 @@ struct Launcher::Impl {
     if (!film) return;
     const bool covered = art_t * ui_t > 0.995f || cinema || viewer_open || player_open;
     const bool free = !locked && !dark && !booting && !pending_launch && !launched && !exit;
-    const bool wanted = free && !covered && video_path.empty() && video.path().empty() && !wall_bad &&
+    if (wall.leaving()) (void)wall.leave();
+    const bool wanted = free && !covered && video_path.empty() && video.path().empty() && !wall_bad && !wall.leaving() &&
                         wall_rest <= 0.0f;
     if (wanted) {
       wall_idle = 0.0f;
@@ -2598,20 +2659,20 @@ struct Launcher::Impl {
         wall.play_behind(wall_path, [this] { platform.prepare_worker(); }, kVideoTrial, wall_at);
       }
       wall.pause(false);
-    } else if (!wall.path().empty()) {
+    } else if (!wall.path().empty() && !wall.leaving()) {
       wall_idle += dt;
       wall.pause(true);
       // Its memory goes to the film of a game at once, else after a while.
       if (!free || !video_path.empty() || wall_idle > 3.0f) {
         wall_at = wall.position();
-        wall.stop();
+        (void)wall.leave();
       }
     }
     wall_rest = std::max(0.0f, wall_rest - dt);
-    if (wall.gave_way() && !wall.path().empty()) {  // its last picture stays
+    if (wall.gave_way() && !wall.path().empty() && !wall.leaving()) {  // its last picture stays
       wall_rest = 60.0f;
       wall_at = wall.position();
-      wall.stop();
+      (void)wall.leave();
     }
     if (wall.failed()) {
       wall_bad = true;
@@ -4735,7 +4796,7 @@ struct Launcher::Impl {
   void shuffle_songs(std::vector<Song> songs) {
     if (songs.empty()) return;
     settings.music_shuffle = 1;
-    (void)save_settings(settings);
+    keep_settings();
     const int first = static_cast<int>(dice() % songs.size());
     play_songs(std::move(songs), first);
     player_open = true;
@@ -4743,7 +4804,7 @@ struct Launcher::Impl {
 
   void set_shuffle(bool on) {
     settings.music_shuffle = on ? 1 : 0;
-    (void)save_settings(settings);
+    keep_settings();
     if (order.empty()) return;
     const int now = order[static_cast<std::size_t>(order_at)];
     std::iota(order.begin(), order.end(), 0);
@@ -4753,7 +4814,7 @@ struct Launcher::Impl {
   }
   void set_repeat(int mode) {
     settings.music_repeat = mode;
-    (void)save_settings(settings);
+    keep_settings();
     update_places();
   }
   // "3 / 12" and the next song, after the order changed.
@@ -5843,6 +5904,7 @@ struct Launcher::Impl {
     }
     if (!interactive()) return;
     show_hurries = true;
+    steered = true;
     if (cinema) {
       if (repeat == 0 && (button == Button::a || button == Button::b || button == Button::y)) close_cinema();
       return;
@@ -6160,6 +6222,7 @@ struct Launcher::Impl {
     }
     if (phase == Touch::down) {
       show_hurries = true;
+      steered = true;
       touching = true;
       touch_moved = false;
       touch_x = touch_start_x = x;
@@ -6464,6 +6527,9 @@ struct Launcher::Impl {
   }
 
   void update_home() {
+    if (save_failed.exchange(false)) {
+      show_notice(S("Не удалось записать на SD-карту", "Could not write to the SD card"));
+    }
     const HomeMenu& now = platform.home();
     if (!now.active) return;
     if (running() != running_shown || running_app() != app_shown) {
@@ -6696,6 +6762,7 @@ struct Launcher::Impl {
     if (id != focus_id) {
       focus_id = id;
       focus_done = false;
+      ++focus_ticket;  // what is asked for is not wanted any more
       art_path.clear();
       video_path.clear();
     }
@@ -6704,22 +6771,20 @@ struct Launcher::Impl {
     }
     if (interactive() && id != 0 && focus_time > 0.55f && !focus_done) {
       focus_done = true;
-      if (settings.game_art != 0) {
-        art_path = find_background(id);
-        if (art_path.empty()) art_path = cached_art(id);
-        const bool can_ask = settings.auto_art == 2 ||
-                             (settings.auto_art == 1 && !settings.steamgriddb_key.empty());
-        if (art_path.empty() && can_ask) {
-          platform.art_request(id, item->title, art_stem(id), settings.auto_art == 2);
-        }
-      }
-      if (settings.game_video != 0) video_path = find_video(id);
-      if (playing.empty() && !film_speaks() && settings.game_music != 0) {
-        const std::string music =
-            find_media(id, {"music.ogg", "music.mp3", "music.flac", "music.wav"});
-        music.empty() ? platform.music_stop() : platform.music_play(music, true);
-      }
+      chores.add([this, id, ticket = ++focus_ticket, art = settings.game_art != 0,
+                  film = settings.game_video != 0, tune = settings.game_music != 0] {
+        Found now;
+        now.ticket = ticket;
+        now.art_known = art;
+        if (art) now.art = find_background(id);
+        if (art && now.art.empty()) now.art = cached_art(id);
+        if (film) now.film = find_video(id);
+        if (tune) now.music = find_media(id, {"music.ogg", "music.mp3", "music.flac", "music.wav"});
+        const std::lock_guard lock(found_mutex);
+        found = std::move(now);
+      });
     }
+    take_found(id, item);
     if (calm && id == 0 && focus_time > 0.55f && !focus_done) {
       focus_done = true;
       if (playing.empty()) platform.music_stop();
@@ -6743,13 +6808,35 @@ struct Launcher::Impl {
 
   }
 
+  // The answer of the card, unless the cursor has moved on.
+  void take_found(std::uint64_t id, const Item* item) {
+    std::optional<Found> now;
+    {
+      const std::unique_lock lock(found_mutex, std::try_to_lock);
+      if (lock.owns_lock()) now = std::exchange(found, std::nullopt);
+    }
+    if (!now || now->ticket != focus_ticket || !focus_done || id == 0 || item == nullptr) return;
+    if (now->art_known && settings.game_art != 0) {
+      art_path = now->art;
+      const bool can_ask = settings.auto_art == 2 ||
+                           (settings.auto_art == 1 && !settings.steamgriddb_key.empty());
+      if (art_path.empty() && can_ask) {
+        platform.art_request(id, item->title, art_stem(id), settings.auto_art == 2);
+      }
+    }
+    if (settings.game_video != 0) video_path = now->film;
+    if (playing.empty() && !film_speaks() && settings.game_music != 0) {
+      now->music.empty() ? platform.music_stop() : platform.music_play(now->music, true);
+    }
+  }
+
   bool film_speaks() const {
     if (watching()) return true;
     return settings.video_sound != 0 && !video_path.empty() && (playing.empty() || cinema);
   }
 
   // False while the film of the previous game still fades out.
-  bool film_fits() const { return !video_path.empty() && video.path() == video_path; }
+  bool film_fits() const { return !video_path.empty() && video.path() == video_path && !video.leaving(); }
   // The film of the focused game: on the right of a list, in its tile in a grid.
   float film_of(const Item& item, bool list) {
     const bool shown = settings.game_video == 1 && list == (active().mode == Mode::list) &&
@@ -6770,7 +6857,7 @@ struct Launcher::Impl {
       video_ready = false;
       video.play(video_path, [this] { platform.prepare_worker(); }, !watching());
     }
-    const bool same = video.path() == video_path;
+    const bool same = video.path() == video_path && !video.leaving();
     approach(video_t, video_ready && same ? 1.0f : 0.0f, dt, same ? 3.5f : 9.0f);
     const bool speaks = same && film_speaks() && interactive();
     if (speaks && video.has_sound() && platform.music_playing()) platform.music_stop();
@@ -6778,9 +6865,9 @@ struct Launcher::Impl {
     const float loud = watching() ? 1.0f : kLoud[static_cast<std::size_t>(settings.video_sound)];
     video.set_volume(speaks ? loud * video_t : 0.0f);
     if (!same && video_t < 0.02f && !video.path().empty()) {
-      video.stop();
       video_ready = false;
       video_t = 0.0f;
+      (void)video.leave();  // in its own time, the menu goes on
     }
   }
 
@@ -7279,7 +7366,7 @@ struct Launcher::Impl {
   }
 
   void take_film() {
-    if (!video.take(video_frame) || video.path() != (film_boot ? startup_film : video_path)) return;
+    if (!video.take(video_frame) || video.leaving() || video.path() != (film_boot ? startup_film : video_path)) return;
     const xmb::render::video_frame planes{
         video_frame.width, video_frame.height,
         {video_frame.planes[0].data(), video_frame.planes[1].data(), video_frame.planes[2].data()}};
@@ -8496,6 +8583,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   }
   if (d.platform.home().active && !d.platform.home().first && !d.booting && !d.locked) d.come_back();
   d.updated = d.platform.just_updated();
+  d.chores.set_prepare([&d] { d.platform.prepare_worker(); });
   d.start_loader();
   d.start_music();
   return true;
@@ -8505,6 +8593,7 @@ void Launcher::shutdown() {
   if (!impl_ || impl_->gfx == nullptr) return;
   Impl& d = *impl_;
   d.leave_music();  // HOME returns to the game without asking us
+  d.chores.finish();
   d.music_halt = true;
   if (d.loader.joinable()) d.loader.join();
   if (d.music_loader.joinable()) d.music_loader.join();
@@ -8582,7 +8671,7 @@ int Launcher::background_percent() const {
 bool Launcher::settled() const {
   Impl& d = *impl_;
   if (d.loading() || d.booting || d.unpacking || d.scanning || d.asking || d.home_state_wanted || d.fitting_now || !d.unpack_checked || d.textures.busy()) return false;
-  if (d.moving.busy() || d.stage.busy() || d.show.on()) return false;
+  if (d.moving.busy() || d.stage.busy() || d.show.on() || d.chores.busy() || d.video.leaving()) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);
     if (d.inbox.titles || d.inbox.photos || d.inbox.homebrew) return false;

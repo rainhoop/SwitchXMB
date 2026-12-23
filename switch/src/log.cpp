@@ -10,7 +10,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <condition_variable>
 #include <mutex>
+#include <string>
+#include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -23,6 +26,24 @@ constexpr const char* kLastPath = XMB_DATA_DIR "/log-before.txt";
 
 FILE* g_log = nullptr;
 std::mutex g_log_mutex;  // loader threads log too
+// The card may take its time: a thread of its own writes what has come together.
+std::mutex g_file_mutex;
+std::condition_variable g_log_wake;
+std::string g_pending;
+bool g_log_over = false;
+std::thread g_writer;
+
+void write_pending() {
+  const std::lock_guard file(g_file_mutex);  // first, to keep the order
+  std::string lines;
+  {
+    const std::lock_guard lock(g_log_mutex);
+    lines.swap(g_pending);
+  }
+  if (g_log == nullptr || lines.empty()) return;
+  std::fwrite(lines.data(), 1, lines.size(), g_log);
+  std::fflush(g_log);
+}
 bool g_atexit_registered = false;
 char g_tail[3072] = "";
 std::size_t g_tail_used = 0;
@@ -49,6 +70,18 @@ void open_log() {
   std::remove(kLastPath);
   std::rename(kLogPath, kLastPath);
   g_log = std::fopen(kLogPath, "w");
+  if (g_log != nullptr && !g_writer.joinable()) {
+    g_log_over = false;
+    g_writer = std::thread([] {
+      std::unique_lock lock(g_log_mutex);
+      while (!g_log_over) {
+        g_log_wake.wait(lock, [] { return g_log_over || !g_pending.empty(); });
+        lock.unlock();
+        write_pending();
+        lock.lock();
+      }
+    });
+  }
   if (!g_atexit_registered) {
     // Registered once: a second open_log() would otherwise queue a second
     // close_log() for the same FILE*.
@@ -58,8 +91,15 @@ void open_log() {
 }
 
 void close_log() {
+  {
+    const std::lock_guard lock(g_log_mutex);
+    g_log_over = true;
+  }
+  g_log_wake.notify_all();
+  if (g_writer.joinable()) g_writer.join();
+  write_pending();
+  const std::lock_guard file(g_file_mutex);
   if (g_log != nullptr) {
-    std::fflush(g_log);
     std::fclose(g_log);
     g_log = nullptr;
   }
@@ -70,8 +110,9 @@ bool log_file_open() {
 }
 
 void log_flush() {
+  write_pending();
+  const std::lock_guard file(g_file_mutex);
   if (g_log != nullptr) {
-    std::fflush(g_log);
     fsync(fileno(g_log));  // survives being closed from the HOME menu
   }
 }
@@ -93,8 +134,8 @@ void log_line(const char* format, ...) {
   std::fflush(stdout);
 
   if (g_log != nullptr) {
-    std::fputs(buffer, g_log);
-    std::fputc('\n', g_log);
-    std::fflush(g_log);
+    g_pending += buffer;
+    g_pending += '\n';
+    g_log_wake.notify_one();
   }
 }

@@ -1,0 +1,4 @@
+# A button pressed before the lists are there: the cursor stays where it was sent.
+press right
+settle
+refute 0100000000012000

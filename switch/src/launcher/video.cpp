@@ -81,6 +81,7 @@ bool to_planes(const AVFrame& from, bool half, VideoPlayer::Frame& out) {
 struct VideoPlayer::Impl {
   std::string path;
   std::thread thread;
+  std::atomic<int> running{0};  // threads that are not done yet
   std::atomic<bool> stop{false};
   std::atomic<bool> failed{false};
   std::atomic<bool> paused{false};
@@ -150,11 +151,12 @@ struct VideoPlayer::Impl {
 
   void run_sound(const std::string& film) {
     MediaSource source;
+    source.file.halt = &stop;
     std::string file = film.substr(0, film.rfind('.')) + ".m4a";
     const char* problem = source.open(file.c_str(), AVMEDIA_TYPE_AUDIO);
     if (problem != nullptr) {
       MediaSource own;
-      std::swap(source.file, own.file);
+      std::swap(source.file.file, own.file.file);
       std::swap(source.io, own.io);
       std::swap(source.format, own.format);
       std::swap(source.codec, own.codec);
@@ -251,7 +253,9 @@ struct VideoPlayer::Impl {
     using clock = std::chrono::steady_clock;
     MediaSource source;
     source.quick = behind;
+    source.file.halt = &stop;
     if (const char* problem = source.open(file.c_str(), AVMEDIA_TYPE_VIDEO, with_chip)) {
+      if (stop) return true;
       log_line("[video] %s: %s", file.c_str(), problem);
       failed = true;
       return true;
@@ -398,12 +402,14 @@ void VideoPlayer::play(const std::string& path, std::function<void()> prepare,
   impl_->failed = false;
   impl_->loop = loop;
   impl_->behind = false;
+  impl_->running = 2;
   impl_->sound_thread = std::thread([this, path, prepare] {
     if (prepare) prepare();
     try {
       impl_->run_sound(path);
     } catch (const std::bad_alloc&) {  // a film without sound
     }
+    --impl_->running;
   });
   impl_->thread = std::thread([this, path, prepare = std::move(prepare)] {
     if (prepare) prepare();
@@ -412,6 +418,7 @@ void VideoPlayer::play(const std::string& path, std::function<void()> prepare,
     } catch (const std::bad_alloc&) {
       impl_->failed = true;
     }
+    --impl_->running;
   });
 }
 
@@ -428,6 +435,7 @@ void VideoPlayer::play_behind(const std::string& path, std::function<void()> pre
   impl_->gone = false;
   impl_->trial = trial;
   if (from > 0.0) impl_->seek_to = from;
+  impl_->running = 1;
   impl_->thread = std::thread([this, path, prepare = std::move(prepare)] {
     if (prepare) prepare();
     try {
@@ -436,6 +444,7 @@ void VideoPlayer::play_behind(const std::string& path, std::function<void()> pre
       log_line("[video] %s: no memory", path.c_str());
       impl_->failed = true;
     }
+    --impl_->running;
   });
 }
 
@@ -452,6 +461,21 @@ std::string film_problem(const std::string& path) {
   if (static_cast<std::int64_t>(film.width) * film.height > 2560 * 1440) return "too large";
   return avcodec_find_decoder(film.codec_id) == nullptr ? "no decoder" : "";
 }
+
+bool VideoPlayer::leave() {
+  if (impl_->path.empty()) return true;
+  if (!impl_->stop) {
+    const std::scoped_lock lock(impl_->mutex, impl_->sound_mutex);
+    impl_->stop = true;
+    impl_->rolling = false;
+  }
+  impl_->wake.notify_all();
+  impl_->sound_wake.notify_all();
+  if (impl_->running > 0) return false;
+  stop();
+  return true;
+}
+bool VideoPlayer::leaving() const { return impl_->stop && !impl_->path.empty(); }
 
 void VideoPlayer::stop() {
   {

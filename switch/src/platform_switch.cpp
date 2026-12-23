@@ -36,8 +36,10 @@ extern "C" void __libnx_init_time(void);
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -166,6 +168,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     if (ssl_) sslExit();
     if (socket_) socketExit();
     music_stop();
+    if (sound_thread_.joinable()) sound_thread_.join();
     for (Mix_Chunk* chunk : chunks_) {
       if (chunk != nullptr) Mix_FreeChunk(chunk);
     }
@@ -1067,14 +1070,21 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   // ---------------------------------------------------------------- audio
   void play(Sound sound) override {
+    if (!audio_ || ui_volume_ <= 0) return;
+    const std::lock_guard lock(sound_mutex_);
     Mix_Chunk* chunk = chunks_[static_cast<std::size_t>(sound)];
-    if (chunk != nullptr && ui_volume_ > 0) Mix_PlayChannel(-1, chunk, 0);
+    if (chunk != nullptr) {
+      Mix_PlayChannel(-1, chunk, 0);
+    } else if (sounds_busy_ && sound == Sound::arrive) {
+      arrives_ = true;  // as soon as it is read
+    }
   }
 
   void set_volumes(int ui, int music) override {
     static constexpr std::array<int, 4> kLevels{0, 34, 74, MIX_MAX_VOLUME};
     ui_volume_ = kLevels[static_cast<std::size_t>(std::clamp(ui, 0, 3))];
     music_volume_ = kLevels[static_cast<std::size_t>(std::clamp(music, 0, 3))];
+    const std::lock_guard lock(sound_mutex_);
     for (Mix_Chunk* chunk : chunks_) {
       if (chunk != nullptr) Mix_VolumeChunk(chunk, ui_volume_);
     }
@@ -1082,43 +1092,70 @@ class SwitchPlatform final : public Platform, public HomeShell {
   }
 
   void load_way(const std::string& name) override {
-    if (!audio_ || name == way_) return;
-    way_ = name;
-    static constexpr std::array<std::pair<Sound, const char*>, 2> kEnds{{{Sound::leave, "_go.ogg"}, {Sound::arrive, "_home.ogg"}}};
-    for (const auto& [sound, end] : kEnds) {
-      Mix_Chunk*& chunk = chunks_[static_cast<std::size_t>(sound)];
-      if (chunk != nullptr) Mix_FreeChunk(chunk);
-      chunk = name.empty() ? nullptr : Mix_LoadWAV(("romfs:/sounds/" + name + end).c_str());
-      if (chunk != nullptr) {
-        Mix_VolumeChunk(chunk, ui_volume_);
-      } else if (!name.empty()) {
-        log_line("[xmb] sound %s%s: %s", name.c_str(), end, Mix_GetError());
+    want_sounds(nullptr, &name);
+  }
+
+  void load_sounds(const std::string& folder) override { want_sounds(&folder, nullptr); }
+
+  // Unpacking them takes tens of milliseconds: a thread does it, the way back
+  // from a game first.
+  void want_sounds(const std::string* folder, const std::string* way) {
+    if (!audio_) return;
+    const std::lock_guard lock(sound_mutex_);
+    if (folder != nullptr) want_folder_ = *folder;
+    if (way != nullptr) want_way_ = *way;
+    if (sounds_busy_ || (want_folder_ == sound_folder_ && want_way_ == way_)) return;
+    if (sound_thread_.joinable()) sound_thread_.join();  // it is over
+    sounds_busy_ = true;
+    sound_thread_ = std::thread([this] {
+      prepare_worker();
+      read_sounds();
+    });
+  }
+  void read_sounds() {
+    std::unique_lock lock(sound_mutex_);
+    while (true) {
+      if (want_way_ != way_) {
+        way_ = want_way_;
+        const std::string name = *way_;
+        lock.unlock();
+        for (const auto& [sound, end] : {std::pair{Sound::arrive, "_home.ogg"}, std::pair{Sound::leave, "_go.ogg"}}) {
+          put_sound(sound, name.empty() ? nullptr : Mix_LoadWAV(("romfs:/sounds/" + name + end).c_str()));
+        }
+        lock.lock();
+      } else if (want_folder_ != sound_folder_) {
+        sound_folder_ = want_folder_;
+        const std::string folder = *sound_folder_;
+        lock.unlock();
+        static constexpr std::array<const char*, 6> kFiles{"down", "up", "ok", "cancel", "notice", "launch"};
+        for (std::size_t i = 0; i < kFiles.size(); ++i) {
+          Mix_Chunk* chunk = nullptr;
+          if (!folder.empty()) {
+            for (const char* ext : {".ogg", ".wav"}) {
+              const std::string own = folder + "/" + kFiles[i] + ext;
+              if (chunk == nullptr && file_exists(own)) chunk = Mix_LoadWAV(own.c_str());
+            }
+          }
+          if (chunk == nullptr) chunk = Mix_LoadWAV((std::string("romfs:/sounds/") + kFiles[i] + ".ogg").c_str());
+          if (chunk == nullptr) log_line("[xmb] sound %s: %s", kFiles[i], Mix_GetError());
+          put_sound(static_cast<Sound>(i), chunk);
+        }
+        lock.lock();
+      } else {
+        sounds_busy_ = arrives_ = false;
+        return;
       }
     }
   }
-
-  void load_sounds(const std::string& folder) override {
-    if (!audio_ || (folder == sound_folder_ && chunks_[0] != nullptr)) return;
-    sound_folder_ = folder;
-    static constexpr std::array<const char*, 6> kFiles{"down", "up", "ok", "cancel", "notice", "launch"};
-    for (std::size_t i = 0; i < kFiles.size(); ++i) {
-      if (chunks_[i] != nullptr) Mix_FreeChunk(chunks_[i]);  // also stops it
-      chunks_[i] = nullptr;
-      if (!folder.empty()) {
-        for (const char* ext : {".ogg", ".wav"}) {
-          const std::string own = folder + "/" + kFiles[i] + ext;
-          if (chunks_[i] == nullptr && file_exists(own)) chunks_[i] = Mix_LoadWAV(own.c_str());
-        }
-      }
-      if (chunks_[i] == nullptr) {
-        chunks_[i] = Mix_LoadWAV((std::string("romfs:/sounds/") + kFiles[i] + ".ogg").c_str());
-      }
-      if (chunks_[i] == nullptr) {
-        log_line("[xmb] sound %s: %s", kFiles[i], Mix_GetError());
-      } else {
-        Mix_VolumeChunk(chunks_[i], ui_volume_);
-      }
+  void put_sound(Sound sound, Mix_Chunk* chunk) {
+    Mix_Chunk* old = nullptr;
+    {
+      const std::lock_guard lock(sound_mutex_);
+      old = std::exchange(chunks_[static_cast<std::size_t>(sound)], chunk);
+      if (chunk != nullptr) Mix_VolumeChunk(chunk, ui_volume_);
+      if (chunk != nullptr && sound == Sound::arrive && std::exchange(arrives_, false)) Mix_PlayChannel(-1, chunk, 0);
     }
+    if (old != nullptr) Mix_FreeChunk(old);  // also stops it
   }
 
   void music_play(const std::string& path, bool loop) override {
@@ -1914,7 +1951,12 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool application_ = false;
   SetLanguage language_ = SetLanguage_ENUS;
   bool audio_ = false;
-  std::string way_;
+  std::mutex sound_mutex_;  // for all of these
+  std::thread sound_thread_;
+  bool sounds_busy_ = false;
+  bool arrives_ = false;  // Sound::arrive was asked for too early
+  std::optional<std::string> want_way_ = std::string{}, way_ = std::string{};
+  std::optional<std::string> want_folder_, sound_folder_;  // nothing = never read
   std::array<Mix_Chunk*, 8> chunks_{};  // same order as enum Sound
   Mix_Music* music_ = nullptr;
   std::function<void(std::int16_t*, std::size_t)> mixer_;
@@ -1923,7 +1965,6 @@ class SwitchPlatform final : public Platform, public HomeShell {
   int music_volume_ = 74;
   bool album_ = false;
   bool album_card_ = false;
-  std::string sound_folder_;
   ArtService art_;
   Updater updater_;
   bool curl_ = false;

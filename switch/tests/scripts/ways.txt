@@ -1,4 +1,4 @@
-# The way into a game, run with launch_motion=1..5: from the first list and
+# The way into a game, run with launch_way=1..5: from the first list and
 # from the view behind «All games». The start fails, so the menu comes back.
 settle
 called way

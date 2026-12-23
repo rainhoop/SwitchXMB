@@ -554,6 +554,9 @@ int main(int argc, char** argv) {
         console.menu.running = kFirstTitle;
         console.menu.locked = true;
         console.menu.music = xmb::home::Music::playing;
+      } else if (value == "app") {
+        console.menu.running = kFirstTitle;
+        console.menu.app = "sdmc:/hbmenu.nro";
       } else if (value != "1" && value != "music" && value != "old" && value != "updated") console.menu.running = std::stoull(value, nullptr, 16);
       if (value == "updated") console.updated = console.menu.old_service = true;
       if (value == "music") console.menu.music = xmb::home::Music::playing;

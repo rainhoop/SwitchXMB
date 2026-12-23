@@ -1,8 +1,6 @@
 # SwitchXMB as the HOME menu, with a game suspended.
 settle
-expect game:all
-press down 2
-settle
+# the cursor stands on it
 expect game:0100000000012000
 shot home_running
 # The lock screen names the suspended game
@@ -36,7 +34,7 @@ press b
 settle
 # A resumes it
 press a
-wait 1
+wait 2
 called resume;
 wait 6
 exit

@@ -245,7 +245,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   bool resting = false;
   bool unseen = false;  // opened right before the sleep: black until the console wakes up
   double busy = 0.0;  // CPU time of the frames
-  std::array<u64, 4> longest{};  // ticks: whole frame, update, drawing, waiting for the screen
+  std::array<u64, 5> longest{};  // ticks: whole frame, update, drawing, waiting for the screen, buttons
 
   while (appletMainLoop() && !launcher.exit_requested() && !home.leaving()) {
     home.poll();
@@ -296,6 +296,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     // A long gap means a system window was open: nothing to catch up on.
     if (elapsed > 0.5) pad.forget();
     pad.poll(launcher, std::min(elapsed, 0.1));
+    const u64 pressed = armGetSystemTick();
     launcher.update(std::min(elapsed, 0.1));
     const u64 updated = armGetSystemTick();
 
@@ -310,7 +311,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     SDL_GL_SwapWindow(window);
     // Where the time of the longest frame went.
     if (const u64 whole = armGetSystemTick() - now; whole > longest[0]) {
-      longest = {whole, updated - now, rendered - updated, armGetSystemTick() - rendered};
+      longest = {whole, updated - pressed, rendered - updated, armGetSystemTick() - rendered, pressed - now};
     }
     if (++drawn == 1) stage("first picture of the menu");
     if (drawn == 20) {
@@ -352,9 +353,9 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     }
     if (seconds++ % 10 == 0 || average > 18.0) {
       const auto ms = [&](std::size_t i) { return static_cast<double>(longest[i]) * ticks_to_seconds * 1000.0; };
-      log_line("[xmb] %.1f fps, worst frame %.1f ms (update %.0f%s, draw %.0f%s, screen %.0f), cpu %.2f ms, gpu %.2f ms, draw calls %d, "
+      log_line("[xmb] %.1f fps, worst frame %.1f ms (buttons %.0f, update %.0f%s, draw %.0f%s, screen %.0f), cpu %.2f ms, gpu %.2f ms, draw calls %d, "
                "background %d%%, free memory %llu MB (one piece %zu), pictures %llu MB, at %s",
-               frames / second, worst * 1000.0, ms(1), step.c_str(), ms(2), part.c_str(), ms(3), busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
+               frames / second, worst * 1000.0, ms(4), ms(1), step.c_str(), ms(2), part.c_str(), ms(3), busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
                launcher.background_percent(), static_cast<unsigned long long>(g_free_heap.load() >> 20), heap.largest >> 20,
                static_cast<unsigned long long>(launcher.picture_bytes() >> 20), launcher.describe().c_str());
     }

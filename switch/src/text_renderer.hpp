@@ -3,6 +3,7 @@
 #include <GLES3/gl3.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_SIZES_H
 #include <hb.h>
 
 #include <cstdint>
@@ -94,6 +95,8 @@ class TextRenderer {
     int font_count = 0;
     int font_indices[kMaxFonts] = {};
     hb_font_t* hb[kMaxFonts] = {};
+    // Each its own: a size that is set anew makes FreeType prepare the font again.
+    FT_Size sizes[kMaxFonts] = {};
   };
 
   struct CachedGlyph {
@@ -123,6 +126,7 @@ class TextRenderer {
   bool init_fonts();
   bool init_shared_fonts();
   bool load_bundled(int choice, Font& out);
+  static void drop_fonts(Style& style);
   void order_fonts(Style& style);
   bool init_atlas();
   int add_style_internal(int pixel_size, bool all_shared);
@@ -131,7 +135,7 @@ class TextRenderer {
   bool load_rare_fonts();
   const CachedGlyph* cached_glyph(int style_index, int font_slot,
                                   uint32_t glyph_id);
-  bool rasterize_glyph(int font_index, int pixel_size, uint32_t glyph_id,
+  bool rasterize_glyph(int font_index, FT_Size size, uint32_t glyph_id,
                        CachedGlyph& out);
   bool allocate_region(int width, int height, int& x, int& y);
   void send_letters();

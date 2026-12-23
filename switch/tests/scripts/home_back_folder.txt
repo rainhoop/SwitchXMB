@@ -1,0 +1,7 @@
+# Back from a game that is in a folder of the user: the folder is open.
+settle
+expect game/folder:RPG:0100000000012000
+shot home_back_folder
+press b
+settle
+expect game:folder:RPG

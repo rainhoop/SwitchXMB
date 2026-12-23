@@ -116,13 +116,20 @@ bool TextRenderer::load_bundled(int choice, Font& out) {
   return true;
 }
 
-// Slot 0 of the fonts is the bundled one, slot 1 the standard one of the console.
-void TextRenderer::order_fonts(Style& style) {
-  for (hb_font_t*& font : style.hb) {
-    if (font != nullptr) hb_font_destroy(font);
-    font = nullptr;
+// While their faces are still open.
+void TextRenderer::drop_fonts(Style& style) {
+  for (int slot = 0; slot < style.font_count; ++slot) {
+    if (style.hb[slot] != nullptr) hb_font_destroy(style.hb[slot]);
+    if (style.sizes[slot] != nullptr) FT_Done_Size(style.sizes[slot]);
+    style.hb[slot] = nullptr;
+    style.sizes[slot] = nullptr;
   }
   style.font_count = 0;
+}
+
+// Slot 0 of the fonts is the bundled one, slot 1 the standard one of the console.
+void TextRenderer::order_fonts(Style& style) {
+  drop_fonts(style);
   const bool console = choice_ == 1 && font_count_ > 1;
   const int last = style.rare ? font_count_ : std::min(font_count_, 2);
   for (int index = 0; index < last; ++index) {
@@ -138,12 +145,7 @@ bool TextRenderer::use_font(int choice) {
     choice_ = choice;  // not again every frame
     return false;
   }
-  for (Style& style : styles_) {  // they hold on to the old face
-    for (hb_font_t*& old : style.hb) {
-      if (old != nullptr) hb_font_destroy(old);
-      old = nullptr;
-    }
-  }
+  for (Style& style : styles_) drop_fonts(style);  // they hold on to the old face
   FT_Done_Face(fonts_[0].face);
   fonts_[0] = font;
   choice_ = choice;
@@ -206,15 +208,7 @@ void TextRenderer::shutdown() {
     atlas_ = 0;
   }
 
-  for (Style& style : styles_) {
-    for (hb_font_t*& font : style.hb) {
-      if (font != nullptr) {
-        hb_font_destroy(font);
-        font = nullptr;
-      }
-    }
-    style.font_count = 0;
-  }
+  for (Style& style : styles_) drop_fonts(style);
   style_count_ = 0;
 
   for (Font& font : fonts_) {
@@ -407,20 +401,25 @@ int TextRenderer::add_style(int pixel_size, bool all_shared) {
 bool TextRenderer::add_font_to_style(Style& style, int index) {
   if (style.font_count >= kMaxFonts) return false;
   FT_Face face = fonts_[index].face;
-  if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(style.pixel_size)) != 0) {
-    log_line("[gfx] text: FT_Set_Pixel_Sizes(%s, %d) failed",
-             fonts_[index].label, style.pixel_size);
+  FT_Size size = nullptr;
+  if (FT_New_Size(face, &size) != 0 || FT_Activate_Size(size) != 0 ||
+      FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(style.pixel_size)) != 0) {
+    log_line("[gfx] text: size %d of %s failed", style.pixel_size,
+             fonts_[index].label);
+    if (size != nullptr) FT_Done_Size(size);
     return false;
   }
   hb_font_t* hb_font = hb_ft_font_create_referenced(face);
   if (hb_font == nullptr) {
     log_line("[gfx] text: hb_ft_font_create_referenced(%s) failed",
              fonts_[index].label);
+    FT_Done_Size(size);
     return false;
   }
   hb_font_set_scale(hb_font, style.pixel_size * 64, style.pixel_size * 64);
   style.font_indices[style.font_count] = index;
   style.hb[style.font_count] = hb_font;
+  style.sizes[style.font_count] = size;
   ++style.font_count;
   return true;
 }
@@ -483,12 +482,7 @@ int TextRenderer::select_font(Style& style, uint32_t codepoint) {
       return slot;
     }
   }
-  if (style.rare && codepoint >= 0x1100 && load_rare_fonts()) {
-    for (int slot = 0; slot < style.font_count; ++slot) {
-      FT_Set_Pixel_Sizes(fonts_[style.font_indices[slot]].face, 0, static_cast<FT_UInt>(style.pixel_size));
-    }
-    return select_font(style, codepoint);
-  }
+  if (style.rare && codepoint >= 0x1100 && load_rare_fonts()) return select_font(style, codepoint);
   return 0;
 }
 
@@ -501,12 +495,6 @@ int TextRenderer::shape_line(int style_index, std::string_view utf8) {
   }
 
   Style& style = styles_[style_index];
-
-  // HarfBuzz asks FreeType for advances through the current FT size.
-  for (int index = 0; index < style.font_count; ++index) {
-    FT_Set_Pixel_Sizes(fonts_[style.font_indices[index]].face, 0,
-                       static_cast<FT_UInt>(style.pixel_size));
-  }
 
   const auto length = utf8.size();
   std::vector<uint32_t> codepoints;
@@ -555,6 +543,7 @@ int TextRenderer::shape_line(int style_index, std::string_view utf8) {
     hb_buffer_add_utf8(buffer, utf8.data() + byte_offsets[start], run_length, 0,
                        run_length);
     hb_buffer_guess_segment_properties(buffer);
+    FT_Activate_Size(style.sizes[slot]);  // HarfBuzz asks it for advances
     hb_shape(style.hb[slot], buffer, nullptr, 0);
 
     unsigned int glyph_count = 0;
@@ -607,17 +596,17 @@ const TextRenderer::CachedGlyph* TextRenderer::cached_glyph(
   }
 
   CachedGlyph glyph;
-  rasterize_glyph(font_index, style.pixel_size, glyph_id, glyph);
+  rasterize_glyph(font_index, style.sizes[font_slot], glyph_id, glyph);
   const auto inserted = glyph_cache_.emplace(key, glyph);
   return &inserted.first->second;
 }
 
-bool TextRenderer::rasterize_glyph(int font_index, int pixel_size,
+bool TextRenderer::rasterize_glyph(int font_index, FT_Size size,
                                    uint32_t glyph_id, CachedGlyph& out) {
   out = {};
 
   FT_Face face = fonts_[font_index].face;
-  if (FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixel_size)) != 0) {
+  if (FT_Activate_Size(size) != 0) {
     return false;
   }
   if (FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) !=

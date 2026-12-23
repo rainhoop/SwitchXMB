@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.1
+
+- Back from a game or an app, the cursor stands on it, in its folder too
+- "Fly past" is the standard way into a game and back
+- Fewer hitches: letters are drawn much faster, and the menu no longer waits for the card when it looks for pictures
+  and videos of a game, ends a video, saves settings or loads sounds
+
 ## 1.15.0
 
 - Five ways into a game and back, with sounds: Fly past, Line, Tunnel, Cascade, Parting. The icons and rows of the menu

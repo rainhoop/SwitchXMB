@@ -12,6 +12,10 @@ settle
 expect settings/columns:launch-motion
 press a
 wait 0.4
+# «Пролёт» is the standard
+expect panel=Пролёт
+press up
+wait 0.4
 expect panel=Затемнение
 press down
 wait 0.25

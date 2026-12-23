@@ -49,5 +49,5 @@ refute dialog
 press a
 wait 1
 running 0
-wait 1
+wait 2
 called app sdmc:/hbmenu.nro in 01

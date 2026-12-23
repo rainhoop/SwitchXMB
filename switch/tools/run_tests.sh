@@ -99,6 +99,7 @@ run_one() {
   mkdir -p "$BUILD/sandboxes"
   "$ROOT/switch/tests/setup_sandbox.sh" "$SANDBOX"
   [ -n "${CONFIG:-}" ] && printf "$CONFIG" >"$SANDBOX/sdmc:/switch/SwitchXMB/config.txt"
+  [ -n "${LIBRARY:-}" ] && printf "$LIBRARY" >"$SANDBOX/sdmc:/switch/SwitchXMB/library.txt"
   if [ -n "${PS3_THEME:-}" ]; then
     mkdir -p "$SANDBOX/sdmc:/switch/SwitchXMB/themes"
     cp "$BUILD/sample.p3t" "$SANDBOX/sdmc:/switch/SwitchXMB/themes/"
@@ -131,8 +132,8 @@ run settings-720 settings 1280 720
 XMB_WITH_MEDIA=1 run wallpapers-720 wallpapers 1280 720
 for way in 1 2 3 4 5; do
   mkdir -p "$SHOTS/ways/$way"
-  CONFIG="launch_motion=$way\ngame_view=$way\n" run "ways-$way" ways 1280 720 --out "$SHOTS/ways/$way"
-  CONFIG="launch_motion=$way\n" run "ways-home-$way" ways_home 1280 720 --home 0100000000012000 --out "$SHOTS/ways/$way"
+  CONFIG="launch_way=$way\ngame_view=$way\n" run "ways-$way" ways 1280 720 --out "$SHOTS/ways/$way"
+  CONFIG="launch_way=$way\n" run "ways-home-$way" ways_home 1280 720 --home 0100000000012000 --out "$SHOTS/ways/$way"
 done
 run ways-choice-720 ways_choice 1280 720
 run splash-720 splash 1280 720
@@ -147,6 +148,9 @@ run home-menu-720 home_menu 1280 720 --home 0100000000012000
 XMB_WITH_MEDIA=1 run home-music-720 home_music 1280 720 --home music
 CONFIG='music_repeat=1\n' XMB_WITH_MEDIA=1 run home-dark-720 home_dark 1280 720 --home music
 run home-app-720 home_app 1280 720 --home 1
+run home-back-app-720 home_back_app 1280 720 --home app
+LIBRARY='folder=RPG\nin=0100000000012000|RPG\n' run home-back-folder-720 home_back_folder 1280 720 --home 0100000000012000
+run home-back-steered-720 home_back_steered 1280 720 --home 0100000000012000
 run home-old-720 home_old 1280 720 --home old
 run updated-720 updated 1280 720 --home updated
 run github-720 github 1280 720

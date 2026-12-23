@@ -1,0 +1,6 @@
+# Back from homebrew: the cursor stands on it in the apps.
+settle
+expect apps:app:sdmc:/hbmenu.nro
+shot home_back_app
+press b
+settle

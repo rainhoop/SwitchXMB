@@ -9,6 +9,7 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -16,14 +17,19 @@ extern "C" {
 namespace xmb {
 
 // Plain stdio underneath: FFmpeg would read "sdmc:" as a network protocol.
-inline int media_read(void* file, std::uint8_t* buffer, int size) {
-  const std::size_t count =
-      std::fread(buffer, 1, static_cast<std::size_t>(size), static_cast<std::FILE*>(file));
+struct MediaFile {
+  std::FILE* file = nullptr;
+  const std::atomic<bool>* halt = nullptr;  // set: the rest of the file is not wanted any more
+};
+inline int media_read(void* opaque, std::uint8_t* buffer, int size) {
+  const auto& from = *static_cast<const MediaFile*>(opaque);
+  if (from.halt != nullptr && *from.halt) return AVERROR_EXIT;
+  const std::size_t count = std::fread(buffer, 1, static_cast<std::size_t>(size), from.file);
   return count > 0 ? static_cast<int>(count) : AVERROR_EOF;
 }
 
 inline std::int64_t media_seek(void* opaque, std::int64_t offset, int whence) {
-  auto* file = static_cast<std::FILE*>(opaque);
+  std::FILE* file = static_cast<const MediaFile*>(opaque)->file;
   if (whence == AVSEEK_SIZE) {
     const long at = std::ftell(file);
     std::fseek(file, 0, SEEK_END);
@@ -37,7 +43,7 @@ inline std::int64_t media_seek(void* opaque, std::int64_t offset, int whence) {
 
 // Everything one open file needs, released in the right order.
 struct MediaSource {
-  std::FILE* file = nullptr;
+  MediaFile file;  // set `file.halt` before open
   AVIOContext* io = nullptr;
   AVFormatContext* format = nullptr;
   AVCodecContext* codec = nullptr;
@@ -58,17 +64,17 @@ struct MediaSource {
     avformat_close_input(&format);
     if (io != nullptr) av_freep(&io->buffer);
     avio_context_free(&io);
-    if (file != nullptr) std::fclose(file);
+    if (file.file != nullptr) std::fclose(file.file);
   }
 
   // Reads the container only. `probe` limits how much is read to guess what
   // the headers do not say, 0 = FFmpeg's own limit.
   const char* open_file(const char* path, std::int64_t probe = 0) {
-    file = std::fopen(path, "rb");
-    if (file == nullptr) return "cannot open";
+    file.file = std::fopen(path, "rb");
+    if (file.file == nullptr) return "cannot open";
     constexpr int kBuffer = 64 * 1024;
     auto* buffer = static_cast<std::uint8_t*>(av_malloc(kBuffer));
-    io = avio_alloc_context(buffer, kBuffer, 0, file, media_read, nullptr, media_seek);
+    io = avio_alloc_context(buffer, kBuffer, 0, &file, media_read, nullptr, media_seek);
     format = avformat_alloc_context();
     if (io == nullptr || format == nullptr) return "out of memory";
     format->pb = io;

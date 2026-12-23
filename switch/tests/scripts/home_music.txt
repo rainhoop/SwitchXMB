@@ -10,7 +10,7 @@ shot home_music
 press down
 settle
 press a
-wait 1
+wait 2
 called launch
 refute song=
 has sdmc:/switch/SwitchXMB/system/music.txt

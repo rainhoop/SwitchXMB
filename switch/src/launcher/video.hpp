@@ -39,6 +39,9 @@ class VideoPlayer {
   static void give_way();
   [[nodiscard]] bool gave_way() const;
   void stop();
+  // The same without waiting for the threads: call it every frame until it says true.
+  bool leave();
+  [[nodiscard]] bool leaving() const;
   [[nodiscard]] const std::string& path() const;
   void pause(bool on);
   [[nodiscard]] bool paused() const;
