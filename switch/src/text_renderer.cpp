@@ -94,10 +94,22 @@ void TextRenderer::first_font(int choice) {
 
 bool TextRenderer::load_bundled(int choice, Font& out) {
   const Bundled& font = kBundled[choice];
+  // As a whole: read from the card piece by piece, a line of new letters takes
+  // thousands of reads.
+  auto file = std::make_shared<std::vector<unsigned char>>();
+  if (std::FILE* from = std::fopen(font.path, "rb"); from != nullptr) {
+    std::setvbuf(from, nullptr, _IONBF, 0);
+    std::fseek(from, 0, SEEK_END);
+    const long size = std::ftell(from);
+    std::fseek(from, 0, SEEK_SET);
+    if (size > 0) file->resize(static_cast<std::size_t>(size));
+    if (std::fread(file->data(), 1, file->size(), from) != file->size()) file->clear();
+    std::fclose(from);
+  }
   FT_Face face = nullptr;
-  const FT_Error error = FT_New_Face(library_, font.path, 0, &face);
+  const FT_Error error = FT_New_Memory_Face(library_, file->data(), static_cast<FT_Long>(file->size()), 0, &face);
   if (error != 0) {
-    log_line("[gfx] text: FT_New_Face(%s) failed: %d", font.path, error);
+    log_line("[gfx] text: %s (%zu bytes) failed: %d", font.path, file->size(), error);
     return false;
   }
   // Some are variable fonts that start at a thin weight: take the regular one.
@@ -111,6 +123,7 @@ bool TextRenderer::load_bundled(int choice, Font& out) {
   }
   out.label = font.name;
   out.face = face;
+  out.file = std::move(file);
   log_line("[gfx] text: font '%s': glyphs=%ld upem=%d", font.name, static_cast<long>(face->num_glyphs),
            face->units_per_EM);
   return true;
@@ -216,6 +229,7 @@ void TextRenderer::shutdown() {
       FT_Done_Face(font.face);
       font.face = nullptr;
     }
+    font.file.reset();
     font.label = nullptr;
   }
   font_count_ = 0;

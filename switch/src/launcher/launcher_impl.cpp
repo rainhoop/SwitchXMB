@@ -155,6 +155,7 @@ struct Item {
   bool star = false;
   bool setting = false;  // description wraps instead of being cut
   bool live = false;     // the song that plays
+  bool running = false;  // the game or app that is suspended
   std::string cover;     // large picture on the right, "" = none
 };
 
@@ -3653,6 +3654,7 @@ struct Launcher::Impl {
       item.sub += played;
     }
     if (running_game() == title.id) {
+      item.running = true;
       item.sub = S("Приостановлена", "Suspended") + (item.sub.empty() ? "" : "  ·  " + item.sub);
     }
     const auto own = own_icons.find(title.id);
@@ -4561,6 +4563,7 @@ struct Launcher::Impl {
       item.sub = app.author;
       if (!app.version.empty()) item.sub += (item.sub.empty() ? "" : "  ·  ") + app.version;
       const bool here = running_app() == app.path;
+      item.running = here;
       if (here) item.sub = S("Приостановлено", "Suspended") + (item.sub.empty() ? "" : "  ·  " + item.sub);
       item.icon = app.icon.empty() ? sys("xmb/apps") : Icon{app.icon, false, true};
       item.act = [this, path = app.path] { launch_homebrew(path); };
@@ -6563,6 +6566,8 @@ struct Launcher::Impl {
     const char* name = "";
     double ms = 0.0;
   } slow, slow_draw;
+  double letters_ms = 0.0;          // for the texts that are new, in this frame
+  double letters_longest = 0.0;     // of a frame, since the last line of the log
   template <typename Act>
   void timed(const char* name, Act act) { timed(slow, name, act); }
   template <typename Act>
@@ -6919,7 +6924,9 @@ struct Launcher::Impl {
     key += text;
     const auto found = text_ids.find(key);
     if (found != text_ids.end()) return found->second;
+    const auto from = std::chrono::steady_clock::now();
     const int id = gfx->prepare_text(style_id(style), text);
+    letters_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
     text_ids.emplace(std::move(key), id);
     return id;
   }
@@ -7141,6 +7148,34 @@ struct Launcher::Impl {
   }
 
   // `light` darkens pictures: covers never become see-through.
+  // What runs behind the menu: a frame that breathes slowly and a sign in the
+  // corner. `frame` 0 leaves the sign alone.
+  void draw_running(float cx, float cy, float size, float alpha, float frame = 1.0f) {
+    if (alpha <= 0.004f) return;
+    const color mint{0.56f, 0.93f, 0.72f, 1.0f};
+    xmb::render::rounded_rect_style style;
+    if (frame > 0.004f) {
+      const float breath = 0.5f - 0.5f * std::cos(static_cast<float>(time) * 1.6f);
+      const float side = size + 6.0f;
+      style.corner_radius = 9.0f * s;
+      style.border_width = std::clamp(size * 0.014f, 3.0f, 5.0f) * s;
+      style.border_color = color{mint.r, mint.g, mint.b, alpha * frame * mix(0.55f, 1.0f, breath)};
+      gfx->draw_rounded_rect(box(cx - side * 0.5f, cy - side * 0.5f, side, side), color{0.0f, 0.0f, 0.0f, 0.0f}, style);
+    }
+    running_sign(cx + size * 0.5f - 2.0f, cy + size * 0.5f - 2.0f, std::clamp(size * 0.27f, 26.0f, 64.0f), alpha);
+  }
+  void running_sign(float cx, float cy, float size, float alpha) {
+    xmb::render::rounded_rect_style style;
+    style.corner_radius = size * 0.5f * s;
+    style.border_width = 2.0f * s;
+    style.border_color = color{0.56f, 0.93f, 0.72f, alpha};
+    gfx->draw_rounded_rect(box(cx - size * 0.5f, cy - size * 0.5f, size, size), color{0.05f, 0.13f, 0.09f, 0.92f * alpha}, style);
+    const color ink{0.72f, 0.98f, 0.84f, alpha};
+    const float r = size * 0.22f * s, x = (cx + size * 0.03f) * s, y = cy * s;
+    const std::array<vertex, 3> arrow{corner(x - r * 0.8f, y - r, ink), corner(x - r * 0.8f, y + r, ink), corner(x + r, y, ink)};
+    gfx->draw_mesh(arrow);
+  }
+
   void draw_icon(const Icon& icon, float cx, float cy, float size, float alpha, float light = 1.0f) {
     if (alpha <= 0.004f) return;
     if (icon.art) {
@@ -7624,7 +7659,7 @@ struct Launcher::Impl {
         const float ghost = mix(0.22f, 0.85f, focus);
         const float far = clamp01(relative + 2.0f);  // grandparents disappear
         const float icon_alpha = shown * far * mix(1.0f, ghost, back) * clamp01(1.0f - std::max(0.0f, relative));
-        const float icon_light = mix(mix(0.66f, 1.0f, focus), 1.0f, back);
+        const float icon_light = item.running ? 1.0f : mix(mix(0.66f, 1.0f, focus), 1.0f, back);
         float size = 0.0f;
         if (item.icon.art) {
           const float scale = item.title_id != 0 ? art_scale() : 1.0f;
@@ -7642,6 +7677,8 @@ struct Launcher::Impl {
                               : part(flight::row(i != chosen ? i - chosen : front ? 0 : -1), x, y);
         if (!seen) continue;
         if (!level.compact) draw_icon(item.icon, x, y, size, icon_alpha, icon_light * mix(1.0f - 0.3f * panel_t, 1.0f, focus));
+        if (item.running && level.compact) running_sign(x, y, 30.0f, icon_alpha);
+        if (item.running && !level.compact) draw_running(x, y, size, icon_alpha * (1.0f - back), item.icon.art ? 1.0f : 0.0f);
         if (own && !part_aside()) continue;
 
         const float label = shown * text_live * mix(0.74f, 1.0f, focus) * dim;
@@ -7734,8 +7771,9 @@ struct Launcher::Impl {
           gfx->draw_rounded_rect(box(x + shift - w * 0.5f, y - h * 0.5f, w, h),
                                  color{1.0f, 1.0f, 1.0f, shown * 0.18f}, style);
         }
-        draw_icon(item.icon, x + shift, y, size, shown, selected ? 1.0f : 0.82f * dim);
+        draw_icon(item.icon, x + shift, y, size, shown, selected || item.running ? 1.0f : 0.82f * dim);
         if (selected && !wide) draw_film(x + shift, y, size, size, 7.0f, shown * film_of(item, false));
+        if (item.running) draw_running(x + shift, y, size, shown);
         if (item.star) {
           const float star = std::min(40.0f, size * 0.24f);
           draw_glyph(icon_path("xmb/star"), x + shift + (size - star) * 0.5f, y - (size - star) * 0.5f,
@@ -7826,6 +7864,12 @@ struct Launcher::Impl {
         if (i == level.selected) {
           draw_film(x, y, size, size, 0.0f, shown * film_of(item, false) * smooth(1.0f - std::abs(turn) * 8.0f));
         }
+        // A turned cover has the sign at its middle, on its lower edge.
+        if (item.running) {
+          const float flat = smooth(1.0f - std::abs(turn) * 4.0f);
+          draw_running(x, y, size, shown * flat);
+          running_sign(x, y + size * 0.42f, 56.0f, shown * (1.0f - flat));
+        }
       }
     }
     const Item& item = level.items[static_cast<std::size_t>(level.selected)];
@@ -7854,12 +7898,13 @@ struct Launcher::Impl {
       if (shown <= 0.004f || x - spot.size * 0.5f > 1920.0f) continue;
       if (!(i == chosen && goes_to_centre() ? part_to_centre(x, y, spot.size) : part(flight::beside(i - chosen), x, y))) continue;
       const Item& item = level.items[static_cast<std::size_t>(i)];
-      draw_icon(item.icon, x, y, spot.size, shown, selected ? 1.0f : 0.80f * dim);
+      draw_icon(item.icon, x, y, spot.size, shown, selected || item.running ? 1.0f : 0.80f * dim);
       if (selected) {
         const float near = 1.0f - clamp01(std::abs(static_cast<float>(i) - level.position) * 4.0f);
         draw_film(x, y, spot.size, spot.size, 8.0f, shown * near * film_of(item, false));
         hairline(x - spot.size * 0.5f, x + spot.size * 0.5f, kShelfFloor + 16.0f, shown * near * (goes_to_centre() ? 1.0f - clamp01(show.centre() * 3.0f) : 1.0f));
       }
+      if (item.running) draw_running(x, y, spot.size, shown);
       if (item.star) {
         draw_glyph(icon_path("xmb/star"), x + spot.size * 0.5f - 22.0f, y - spot.size * 0.5f + 22.0f, 38.0f, shown);
       }
@@ -8485,28 +8530,31 @@ struct Launcher::Impl {
       gfx->draw_rect(screen, color{0.0f, 0.0f, 0.0f, std::max(0.14f * blur_t, 0.26f * strong)});
     }
     const bool covered = lock_t > 0.999f;  // by the lock screen: nothing of the menu is drawn
-    if (!covered) timed(slow_draw, "menu", [&] { draw_menu(bar, under); });
+    if (!covered) draw_menu(bar, under);
     timed(slow_draw, "lock screen", [&] { draw_lock(); });
     if (const float black = std::max({launch_t, dark_t, show.curtain()}); black > 0.004f) {
       fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, black});
     }
     timed(slow_draw, "end", [&] { gfx->end_frame(); });
+    letters_longest = std::max(letters_longest, std::exchange(letters_ms, 0.0));
   }
 
   void draw_menu(float bar, float under) {
-    draw_cross(under);
-    if (part(flight::kCover, kCoverLeft + 210.0f, kMiddleY)) draw_big_cover(under);
+    timed(slow_draw, "rows", [&] { draw_cross(under); });
+    if (part(flight::kCover, kCoverLeft + 210.0f, kMiddleY)) timed(slow_draw, "cover", [&] { draw_big_cover(under); });
     put_back();
-    draw_player();
+    timed(slow_draw, "player", [&] { draw_player(); });
     if (part(flight::kBar, 1635.0f, 111.0f)) {
-      draw_status(bar * (1.0f - panel_t) * (1.0f - (settings.focus_blur == 2 ? 0.8f : 0.0f) * smooth(spot_t)));
+      timed(slow_draw, "status", [&] {
+        draw_status(bar * (1.0f - panel_t) * (1.0f - (settings.focus_blur == 2 ? 0.8f : 0.0f) * smooth(spot_t)));
+      });
     }
     put_back();
     draw_show();
-    draw_panel();
-    if (part(flight::kBar, 1700.0f, 975.0f)) draw_hint(under);
+    timed(slow_draw, "panel", [&] { draw_panel(); });
+    if (part(flight::kBar, 1700.0f, 975.0f)) timed(slow_draw, "hint", [&] { draw_hint(under); });
     put_back();
-    draw_dialog();
+    timed(slow_draw, "dialog", [&] { draw_dialog(); });
     draw_viewer();
     draw_cinema();
     if (notice_time > 0.0f) {
@@ -8653,7 +8701,11 @@ void Launcher::report_frame_time(double average_ms, double late, double gpu_ms) 
 
 std::string Launcher::slowest_step(bool drawing) {
   const auto slow = std::exchange(drawing ? impl_->slow_draw : impl_->slow, {});
-  return slow.ms < 5.0 ? std::string{} : ", " + std::string(slow.name) + " " + std::to_string(static_cast<int>(slow.ms));
+  std::string out = slow.ms < 5.0 ? std::string{} : ", " + std::string(slow.name) + " " + std::to_string(static_cast<int>(slow.ms));
+  if (drawing) {
+    if (const double letters = std::exchange(impl_->letters_longest, 0.0); letters >= 2.0) out += ", new texts " + std::to_string(static_cast<int>(letters));
+  }
+  return out;
 }
 
 void Launcher::low_memory() { impl_->textures.let_go(); }

@@ -245,10 +245,15 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   bool resting = false;
   bool unseen = false;  // opened right before the sleep: black until the console wakes up
   double busy = 0.0;  // CPU time of the frames
-  std::array<u64, 5> longest{};  // ticks: whole frame, update, drawing, waiting for the screen, buttons
+  // Ticks: whole frame, update, drawing, waiting for the screen, buttons, the
+  // system before it, the service of the HOME menu.
+  std::array<u64, 7> longest{};
+  u64 ended = 0;  // the last frame
 
   while (appletMainLoop() && !launcher.exit_requested() && !home.leaving()) {
+    const u64 began = armGetSystemTick();
     home.poll();
+    const u64 polled = armGetSystemTick();
     if (drawn == 0) unseen = home.sleeping();
     if (drawn >= 20 && std::exchange(unseen, false)) log_line("[xmb] lock screen ready before the sleep");
     if (!unseen && home.sleeping()) {
@@ -260,6 +265,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
         log_line("[xmb] going to sleep");
       }
       svcSleepThread(30'000'000);
+      ended = 0;
       continue;
     }
     if (asleep) log_line("[xmb] awake");
@@ -278,6 +284,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
       SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
       pad.poll(launcher, std::min(passed, 0.15));
       launcher.update(passed);
+      ended = 0;
       continue;
     }
     resting = false;
@@ -310,8 +317,10 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     busy += static_cast<double>(rendered - now) * ticks_to_seconds;
     SDL_GL_SwapWindow(window);
     // Where the time of the longest frame went.
-    if (const u64 whole = armGetSystemTick() - now; whole > longest[0]) {
-      longest = {whole, updated - pressed, rendered - updated, armGetSystemTick() - rendered, pressed - now};
+    const u64 system = ended != 0 ? began - ended : 0;
+    ended = armGetSystemTick();
+    if (const u64 whole = ended - began + system; whole > longest[0]) {
+      longest = {whole, updated - pressed, rendered - updated, ended - rendered, pressed - now, system, polled - began};
     }
     if (++drawn == 1) stage("first picture of the menu");
     if (drawn == 20) {
@@ -353,9 +362,9 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     }
     if (seconds++ % 10 == 0 || average > 18.0) {
       const auto ms = [&](std::size_t i) { return static_cast<double>(longest[i]) * ticks_to_seconds * 1000.0; };
-      log_line("[xmb] %.1f fps, worst frame %.1f ms (buttons %.0f, update %.0f%s, draw %.0f%s, screen %.0f), cpu %.2f ms, gpu %.2f ms, draw calls %d, "
+      log_line("[xmb] %.1f fps, worst frame %.1f ms (system %.0f, service %.0f, buttons %.0f, update %.0f%s, draw %.0f%s, screen %.0f), cpu %.2f ms, gpu %.2f ms, draw calls %d, "
                "background %d%%, free memory %llu MB (one piece %zu), pictures %llu MB, at %s",
-               frames / second, worst * 1000.0, ms(4), ms(1), step.c_str(), ms(2), part.c_str(), ms(3), busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
+               frames / second, worst * 1000.0, ms(5), ms(6), ms(4), ms(1), step.c_str(), ms(2), part.c_str(), ms(3), busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
                launcher.background_percent(), static_cast<unsigned long long>(g_free_heap.load() >> 20), heap.largest >> 20,
                static_cast<unsigned long long>(launcher.picture_bytes() >> 20), launcher.describe().c_str());
     }

@@ -1,0 +1,16 @@
+# The suspended game stands out in every view, also when the cursor is elsewhere.
+settle
+expect game:0100000000012000
+shot running_row
+press down
+settle
+shot running_row_beside
+press up 5
+settle
+expect game:all
+press a
+settle
+shot running_all
+press right
+settle
+shot running_all_beside

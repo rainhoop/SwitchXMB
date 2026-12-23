@@ -3,6 +3,11 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.2
+
+- The suspended game or app stands out in every view: a mint frame that breathes slowly and a sign in the corner
+- Far fewer hitches when new texts appear: the font is read into memory once instead of from the card for every letter
+
 ## 1.15.1
 
 - Back from a game or an app, the cursor stands on it, in its folder too

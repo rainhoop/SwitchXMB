@@ -151,6 +151,10 @@ run home-app-720 home_app 1280 720 --home 1
 run home-back-app-720 home_back_app 1280 720 --home app
 LIBRARY='folder=RPG\nin=0100000000012000|RPG\n' run home-back-folder-720 home_back_folder 1280 720 --home 0100000000012000
 run home-back-steered-720 home_back_steered 1280 720 --home 0100000000012000
+for view in 0 1 2 3 5 6; do
+  mkdir -p "$SHOTS/running/$view"
+  CONFIG="game_view=$view\n" run "home-running-$view" home_running 1280 720 --home 0100000000012000 --out "$SHOTS/running/$view"
+done
 run home-old-720 home_old 1280 720 --home old
 run updated-720 updated 1280 720 --home updated
 run github-720 github 1280 720

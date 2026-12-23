@@ -7,6 +7,7 @@
 #include <hb.h>
 
 #include <cstdint>
+#include <memory>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -87,6 +88,7 @@ class TextRenderer {
   struct Font {
     const char* label = nullptr;
     FT_Face face = nullptr;
+    std::shared_ptr<std::vector<unsigned char>> file;  // of a bundled one, as long as the face is open
   };
 
   struct Style {

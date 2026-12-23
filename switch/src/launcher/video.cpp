@@ -265,6 +265,21 @@ struct VideoPlayer::Impl {
              avcodec_get_name(source.codec->codec_id));
     const std::unique_ptr<AVFrame, void (*)(AVFrame*)> plain(av_frame_alloc(), [](AVFrame* one) { av_frame_free(&one); });
     if (plain == nullptr) throw std::bad_alloc();
+    // The chip finishes every picture it was given before their memory goes.
+    const struct Rest {
+      MediaSource& source;
+      AVFrame* plain;
+      ~Rest() {
+        if (source.chip == nullptr || source.codec == nullptr) return;
+        (void)avcodec_send_packet(source.codec, nullptr);
+        for (int i = 0; i < 32 && avcodec_receive_frame(source.codec, source.frame) >= 0; ++i) {
+          if (source.frame->hw_frames_ctx != nullptr && plain->data[0] != nullptr) {
+            (void)av_hwframe_transfer_data(plain, source.frame, 0);  // waits for it
+          }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      }
+    } rest{source, plain.get()};
     double last = -1.0;  // time of the last picture shown
     const bool half = source.codec->width * source.codec->height > 1920 * 1088;
     const double unit = source.unit();
