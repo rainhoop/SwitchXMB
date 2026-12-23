@@ -129,6 +129,12 @@ XMB_WITH_MEDIA=1 run player-720 player 1280 720
 CONFIG='startup_mode=2\nphoto_tab=0\nmusic_tab=0\n' run startup-720 startup 1280 720
 run settings-720 settings 1280 720
 XMB_WITH_MEDIA=1 run wallpapers-720 wallpapers 1280 720
+for way in 1 2 3 4 5; do
+  mkdir -p "$SHOTS/ways/$way"
+  CONFIG="launch_motion=$way\ngame_view=$way\n" run "ways-$way" ways 1280 720 --out "$SHOTS/ways/$way"
+  CONFIG="launch_motion=$way\n" run "ways-home-$way" ways_home 1280 720 --home 0100000000012000 --out "$SHOTS/ways/$way"
+done
+run ways-choice-720 ways_choice 1280 720
 run splash-720 splash 1280 720
 PS3_THEME=1 run catalogue-720 catalogue 1280 720
 PS3_THEME=1 run themes-720 themes 1280 720

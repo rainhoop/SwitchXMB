@@ -1081,6 +1081,22 @@ class SwitchPlatform final : public Platform, public HomeShell {
     if (audio_) Mix_VolumeMusic(music_volume_);
   }
 
+  void load_way(const std::string& name) override {
+    if (!audio_ || name == way_) return;
+    way_ = name;
+    static constexpr std::array<std::pair<Sound, const char*>, 2> kEnds{{{Sound::leave, "_go.ogg"}, {Sound::arrive, "_home.ogg"}}};
+    for (const auto& [sound, end] : kEnds) {
+      Mix_Chunk*& chunk = chunks_[static_cast<std::size_t>(sound)];
+      if (chunk != nullptr) Mix_FreeChunk(chunk);
+      chunk = name.empty() ? nullptr : Mix_LoadWAV(("romfs:/sounds/" + name + end).c_str());
+      if (chunk != nullptr) {
+        Mix_VolumeChunk(chunk, ui_volume_);
+      } else if (!name.empty()) {
+        log_line("[xmb] sound %s%s: %s", name.c_str(), end, Mix_GetError());
+      }
+    }
+  }
+
   void load_sounds(const std::string& folder) override {
     if (!audio_ || (folder == sound_folder_ && chunks_[0] != nullptr)) return;
     sound_folder_ = folder;
@@ -1898,7 +1914,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool application_ = false;
   SetLanguage language_ = SetLanguage_ENUS;
   bool audio_ = false;
-  std::array<Mix_Chunk*, 6> chunks_{};  // same order as enum Sound
+  std::string way_;
+  std::array<Mix_Chunk*, 8> chunks_{};  // same order as enum Sound
   Mix_Music* music_ = nullptr;
   std::function<void(std::int16_t*, std::size_t)> mixer_;
   std::string music_path_;

@@ -768,3 +768,11 @@ The files of the wallpaper could not be read. Copy the whole folder again.	Não 
 The background video did not open	O vídeo de fundo não abriu
 Not copied completely	Cópia incompleta
 Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots.	Vídeos, cenas e imagens de /switch/SwitchXMB/wallpapers e capturas do álbum.
+Into a game and back	Entrar no jogo e voltar
+How the menu leaves when a game starts and how it comes back.	Como o menu sai quando um jogo começa e como ele volta.
+Fade to black	Escurecer
+Fly past	Voo
+Line	Linha
+Tunnel	Túnel
+Cascade	Cascata
+Parting	Separação

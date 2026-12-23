@@ -1,0 +1,13 @@
+# The way back from a game, run with launch_motion=1..5 in place of HOME.
+# it may wait 0.6 s for the list and the picture of the game
+wait 0.75
+shot back_1
+wait 0.25
+shot back_2
+wait 0.25
+shot back_3
+wait 0.25
+shot back_4
+settle
+called sound arrive;
+shot back_after

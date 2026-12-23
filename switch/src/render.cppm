@@ -106,6 +106,15 @@ struct triangle_draw {
   blend_mode blend = blend_mode::alpha;
 };
 
+// Everything drawn while it is set grows around the top left corner of the
+// screen, moves by x and y (pixels) and fades: a part of a menu on its way.
+struct motion {
+  float scale = 1.0f;
+  float x = 0.0f;
+  float y = 0.0f;
+  float alpha = 1.0f;  // above 1 brightens what is dimmed
+};
+
 // Shape and material of the cloth that moves behind the interface. Lengths are
 // in NDC (the screen is 2 high), see shaders/silk.vert.
 struct wave_look {
@@ -414,6 +423,8 @@ class renderer {
   void draw_text(int text_id, float x, float baseline, color tint,
                  float scale = 1.0f, float shadow_pixels = 2.0f,
                  float glow = 0.0f);
+
+  void set_motion(const motion& way);  // {} puts it back
 
   // Scissor stack. Rectangles are in framebuffer pixels with a top-left
   // origin. The backend converts to GL's bottom-left convention.

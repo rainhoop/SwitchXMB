@@ -768,3 +768,11 @@ The files of the wallpaper could not be read. Copy the whole folder again.	Impos
 The background video did not open	La vidéo de fond ne s’est pas ouverte
 Not copied completely	Copie incomplète
 Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots.	Vidéos, scènes et images de /switch/SwitchXMB/wallpapers, et captures de l’album.
+Into a game and back	Entrée dans un jeu et retour
+How the menu leaves when a game starts and how it comes back.	Comment le menu disparaît au lancement d’un jeu et comment il revient.
+Fade to black	Fondu au noir
+Fly past	Survol
+Line	Ligne
+Tunnel	Tunnel
+Cascade	Cascade
+Parting	Séparation

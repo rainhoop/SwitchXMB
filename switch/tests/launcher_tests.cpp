@@ -3,6 +3,7 @@
 
 #include "image_file.hpp"
 #include "image_texture.hpp"
+#include "launcher/flight.hpp"
 #include "launcher/library.hpp"
 #include "launcher/p3t.hpp"
 #include "launcher/scene.hpp"
@@ -20,6 +21,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -279,8 +281,35 @@ void test_wallpapers() {
   for (const std::string& file : {made, broken}) std::remove(file.c_str());
 }
 
+// Into a game: the menu starts as it stands and ends black. Back: the reverse.
+void test_flight() {
+  using namespace xmb::flight;
+  const std::array<Spot, 9> spots{icon(-3), icon(0), icon(4), row(-2), row(0), row(5), tile(4, 1, 5), kBar, kCover};
+  const auto still = [](const Way& way) {
+    return std::abs(way.scale - 1.0f) < 0.001f && std::abs(way.x) < 0.1f && std::abs(way.y) < 0.1f && std::abs(way.alpha - 1.0f) < 0.001f;
+  };
+  for (int kind = kPast; kind < kKinds; ++kind) {
+    Show go{kind, false, 0.0f}, home{kind, true, 0.0f};
+    bool starts = go.ground() < 0.001f && go.curtain() < 0.001f;
+    bool black = home.curtain() > 0.999f || home.ground() > 0.999f;
+    for (const Spot& spot : spots) {
+      starts = starts && still(go.of(spot, 500.0f, 300.0f));
+      black = black && (home.curtain() > 0.999f || home.of(spot, 500.0f, 300.0f).alpha < 0.001f);
+    }
+    go.t = go.length();
+    home.t = home.length();
+    bool ends = home.ground() < 0.001f && home.curtain() < 0.001f && home.title() < 0.001f;
+    for (const Spot& spot : spots) ends = ends && still(home.of(spot, 500.0f, 300.0f));
+    const std::string name = "way " + std::to_string(kind);
+    check(starts, (name + " leaves from the menu as it stands").c_str());
+    check(go.curtain() > 0.999f, (name + " ends black").c_str());
+    check(black, (name + " comes back from black").c_str());
+    check(ends, (name + " ends with the menu in its place").c_str());
+  }
+}
 int main() {
   using namespace xmb;
+  test_flight();
   mkdir("sdmc:/switch", 0777);
   mkdir(kLegacyDir, 0777);
   const std::string config = std::string(kDataDir) + "/config.txt";

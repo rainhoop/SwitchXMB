@@ -27,6 +27,7 @@ struct Settings {
   int battery_percent = 1;
   int hints = 1;
   int startup = 1;         // 0 off, 1 short, 2 full with the warning
+  int launch_motion = 0;   // into a game and back: 0 fade, else flight::Kind
   // Date and time
   int clock_24h = 1;
   int date_format = 0;     // 0 D/M, 1 M/D, 2 off

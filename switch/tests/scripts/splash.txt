@@ -9,7 +9,7 @@ expect settings:columns
 press a
 settle
 expect settings/columns:language
-press down 3
+press down 4
 settle
 expect settings/columns:startup-film
 shot splash_row

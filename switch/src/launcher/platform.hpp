@@ -60,7 +60,7 @@ struct SystemInfo {
   std::string serial;  // for the eyes of the user only, never logged
 };
 
-enum class Sound { cursor, category, ok, cancel, option, launch };
+enum class Sound { cursor, category, ok, cancel, option, launch, leave, arrive };
 
 // One value of the console's own settings. system_get() returns the value or
 // -1 when this console or firmware does not offer it.
@@ -312,6 +312,8 @@ class Platform {
   virtual void set_volumes(int ui, int music) = 0;
   // Interface sounds of a theme; files it lacks come from the standard set.
   virtual void load_sounds(const std::string& folder) = 0;
+  // Sound::leave and Sound::arrive: romfs:/sounds/NAME_go.ogg, NAME_home.ogg; empty = none.
+  virtual void load_way(const std::string& name) = 0;
   virtual void music_play(const std::string& path, bool loop) = 0;
   virtual void music_stop() = 0;
   virtual bool music_playing() = 0;

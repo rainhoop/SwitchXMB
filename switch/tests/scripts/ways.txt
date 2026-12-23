@@ -1,0 +1,46 @@
+# The way into a game, run with launch_motion=1..5: from the first list and
+# from the view behind «All games». The start fails, so the menu comes back.
+settle
+called way
+fail 2155-8007
+press down 3
+settle
+press a
+wait 0.3
+refute dialog
+shot way_list_1
+wait 0.25
+shot way_list_2
+wait 0.25
+shot way_list_3
+wait 0.1
+shot way_list_4
+wait 1.2
+called sound leave;
+expect dialog
+press a
+wait 0.8
+refute dialog
+shot way_list_after
+press up 3
+press a
+settle
+press right 2
+settle
+press a
+wait 0.35
+shot way_view_1
+wait 0.35
+shot way_view_2
+wait 1.4
+expect dialog
+press a
+settle
+fail -
+press a
+wait 0.3
+press b
+wait 1.6
+called launch 0100
+wait 5
+exit

@@ -41,6 +41,7 @@ constexpr Field kFields[] = {
     {"battery_percent", &Settings::battery_percent, 0, 1},
     {"hints", &Settings::hints, 0, 1},
     {"startup_mode", &Settings::startup, 0, 2},
+    {"launch_motion", &Settings::launch_motion, 0, 5},
     {"clock_24h", &Settings::clock_24h, 0, 1},
     {"date_format", &Settings::date_format, 0, 2},
     {"ui_volume", &Settings::ui_volume, 0, 3},

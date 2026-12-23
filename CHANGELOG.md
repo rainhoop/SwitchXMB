@@ -3,6 +3,12 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.0
+
+- Five ways into a game and back, with sounds: Fly past, Line, Tunnel, Cascade, Parting. The icons and rows of the menu
+  move by themselves; any button cuts the way back short
+- Settings → Menu Settings → "Into a game and back". The fade to black stays the standard
+
 ## 1.14.2
 
 - Video wallpapers and the list of wallpapers take less memory, so a video keeps playing more often while a game is suspended

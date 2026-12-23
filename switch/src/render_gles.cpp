@@ -370,6 +370,19 @@ struct renderer::impl {
   bool overflow_logged = false;
   bool triangle_overflow_logged = false;
 
+  motion way{};
+  bool moving = false;
+
+  [[nodiscard]] rect moved(const rect& r) const {
+    if (!moving) return r;
+    return {r.x * way.scale + way.x, r.y * way.scale + way.y, r.width * way.scale, r.height * way.scale};
+  }
+  [[nodiscard]] color moved(color c) const {
+    if (moving) c.a = std::min(1.0f, c.a * way.alpha);
+    return c;
+  }
+  [[nodiscard]] float grown(float length) const { return moving ? length * way.scale : length; }
+
   bool flush_batch() {
     if (batch.pending_vertices() == 0) {
       return true;
@@ -529,6 +542,14 @@ struct renderer::impl {
     flush_shapes();
     flush_batch();
     std::memcpy(mesh_vertices.data(), vertices.data(), vertices.size_bytes());
+    if (moving) {
+      for (std::size_t i = 0; i < vertices.size(); ++i) {
+        vertex& one = mesh_vertices[i];
+        one.x = one.x * way.scale + way.x;
+        one.y = one.y * way.scale + way.y;
+        one.a = std::min(1.0f, one.a * way.alpha);
+      }
+    }
 
     glUseProgram(quad_program.program);
     glUniform2f(quad_program.viewport_location, static_cast<float>(frame_width),
@@ -1309,8 +1330,16 @@ bool renderer::copy_screen(render_target& into) {
   return true;
 }
 
-void renderer::draw_glass(const rect& pane, color tint, float amount, const glass_look& look) {
-  if (!impl_ || !impl_->ready || pane.empty() || impl_->glass_texture == 0) return;
+void renderer::draw_glass(const rect& where, color tint, float amount, const glass_look& form) {
+  if (!impl_ || !impl_->ready || where.empty() || impl_->glass_texture == 0) return;
+  const rect pane = impl_->moved(where);
+  glass_look look = form;
+  tint = impl_->moved(tint);
+  look.unit = impl_->grown(look.unit);
+  look.radius = impl_->grown(look.radius);
+  look.lens = impl_->grown(look.lens);
+  look.thickness = impl_->grown(look.thickness);
+  look.shadow = impl_->grown(look.shadow);
   impl_->flush_shapes();
   impl_->flush_batch();
   const GLuint p = impl_->glass_program;
@@ -1334,8 +1363,11 @@ void renderer::draw_glass(const rect& pane, color tint, float amount, const glas
   glActiveTexture(GL_TEXTURE0);
 }
 
-void renderer::draw_glass_icon(const texture& shape, const rect& place, color tint, float bevel) {
-  if (!impl_ || !impl_->ready || !shape.valid() || place.empty() || impl_->glass_texture == 0) return;
+void renderer::draw_glass_icon(const texture& shape, const rect& where, color tint, float bevel) {
+  if (!impl_ || !impl_->ready || !shape.valid() || where.empty() || impl_->glass_texture == 0) return;
+  const rect place = impl_->moved(where);
+  tint = impl_->moved(tint);
+  bevel = impl_->grown(bevel);
   impl_->flush_shapes();
   impl_->flush_batch();
   const GLuint p = impl_->glass_icon_program;
@@ -1512,8 +1544,11 @@ void renderer::forget_video() {
   film = {};
 }
 
-void renderer::draw_video(const rect& destination, color tint, float corner_radius, bool behind) {
-  if (!impl_ || !impl_->ready || destination.empty()) return;
+void renderer::draw_video(const rect& where, color tint, float corner_radius, bool behind) {
+  if (!impl_ || !impl_->ready || where.empty()) return;
+  const rect destination = impl_->moved(where);
+  tint = impl_->moved(tint);
+  corner_radius = impl_->grown(corner_radius);
   const impl::video_textures& planes = impl_->videos[behind ? 1 : 0];
   if (planes.width == 0) return;
   impl_->flush_shapes();
@@ -1555,12 +1590,12 @@ void renderer::draw_image(const texture& image, const quad& description) {
   impl_->flush_shapes();
   impl_->set_quad_blend(description.blend);
   impl_->bind_texture(image.id_);
-  impl_->batch.add_quad(
-      description.destination.x, description.destination.y,
-      description.destination.width, description.destination.height,
-      description.uv.u0, description.uv.v0, description.uv.u1,
-      description.uv.v1, description.tint.r, description.tint.g,
-      description.tint.b, description.tint.a, description.rotation_radians);
+  const rect place = impl_->moved(description.destination);
+  const color tint = impl_->moved(description.tint);
+  impl_->batch.add_quad(place.x, place.y, place.width, place.height,
+                        description.uv.u0, description.uv.v0, description.uv.u1,
+                        description.uv.v1, tint.r, tint.g, tint.b, tint.a,
+                        description.rotation_radians);
 }
 
 void renderer::draw_image_centered(const texture& image,
@@ -1634,10 +1669,11 @@ void renderer::draw_rounded_rect(const rect& destination, color fill,
   // with the vertex tint. Flush ordinary quads first so paint order is kept.
   impl_->flush_batch();
   impl_->bind_shape_texture(0);
+  const rect place = impl_->moved(destination);
   impl_->shapes.add_quad(
-      destination.x, destination.y, destination.width, destination.height,
-      0.0f, 0.0f, 1.0f, 1.0f, fill, style.border_color,
-      style.corner_radius, style.border_width);
+      place.x, place.y, place.width, place.height, 0.0f, 0.0f, 1.0f, 1.0f,
+      impl_->moved(fill), impl_->moved(style.border_color),
+      impl_->grown(style.corner_radius), impl_->grown(style.border_width));
 }
 
 void renderer::draw_rounded_image(const texture& image,
@@ -1655,10 +1691,11 @@ void renderer::draw_rounded_image(const texture& image,
   }
   impl_->flush_batch();
   impl_->bind_shape_texture(image.id_);
-  impl_->shapes.add_quad(destination.x, destination.y, destination.width,
-                         destination.height, 0.0f, 0.0f, 1.0f, 1.0f, tint,
-                         color{u, v, 0.0f, 0.0f}, corner_radius,  // no border: its colour is the cut
-                         0.0f);
+  const rect place = impl_->moved(destination);
+  impl_->shapes.add_quad(place.x, place.y, place.width, place.height, 0.0f,
+                         0.0f, 1.0f, 1.0f, impl_->moved(tint),
+                         color{u, v, 0.0f, 0.0f},  // no border: its colour is the cut
+                         impl_->grown(corner_radius), 0.0f);
 }
 
 void renderer::draw_rounded_image_centered(const texture& image,
@@ -1799,6 +1836,12 @@ void renderer::draw_text(int text_id, float x, float baseline, color tint,
     return;
   }
   if (!impl_->text.line_ready(text_id)) return;
+  if (impl_->moving) {
+    x = x * impl_->way.scale + impl_->way.x;
+    baseline = baseline * impl_->way.scale + impl_->way.y;
+    scale *= impl_->way.scale;
+    tint = impl_->moved(tint);
+  }
   impl_->flush_shapes();
   impl_->flush_batch();
 
@@ -1846,11 +1889,17 @@ void renderer::draw_text(int text_id, float x, float baseline, color tint,
   ++impl_->draw_calls;
 }
 
+void renderer::set_motion(const motion& way) {
+  if (!impl_) return;
+  impl_->way = way;
+  impl_->moving = way.scale != 1.0f || way.x != 0.0f || way.y != 0.0f || way.alpha != 1.0f;
+}
+
 void renderer::push_clip(const rect& bounds) {
   if (!impl_ || bounds.empty() || impl_->clip_depth >= kClipStackCapacity) {
     return;
   }
-  rect clip = bounds;
+  rect clip = impl_->moved(bounds);
   if (impl_->clip_depth > 0) {
     const rect& parent =
         impl_->clip_stack[static_cast<std::size_t>(impl_->clip_depth - 1)];

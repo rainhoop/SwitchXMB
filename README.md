@@ -27,6 +27,8 @@ The pictures come from the test build on a PC; the games and songs in them are m
   the card, "Save as a theme". Icons can come from another theme: Settings → Theme Settings → Icons.
 - **Startup films.** Thousands of startup films made for the Steam Deck, from SteamDeckRepo: search, download and see
   it at once. Settings → Menu Settings → Startup film. Your own one is `startup/video.mp4`.
+- **Into a game and back.** The icons and rows fly past, gather in a line, turn into a tunnel, fall one by one or drive
+  apart, each with sounds of its own. Settings → Menu Settings → Into a game and back.
 - **Themezer catalogue.** PS3 themes from themezer.net: browse, search, sort, download and apply in the menu.
   Settings → Theme Settings → Themezer theme catalogue.
 - **Focus on the game.** The neighbouring rows are dimmed a little. This can be turned off or made stronger, with a

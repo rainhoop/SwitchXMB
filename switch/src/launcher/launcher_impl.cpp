@@ -2,6 +2,7 @@ module;
 
 #include "jukebox.hpp"
 #include "launcher/audio.hpp"
+#include "launcher/flight.hpp"
 #include "launcher/library.hpp"
 #include "launcher/moving.hpp"
 #include "launcher/music.hpp"
@@ -540,6 +541,16 @@ struct Launcher::Impl {
 
   std::function<void()> pending_launch;  // runs once the screen is black
   float launch_t = 0.0f;
+  // The menu on its way into a game or back, see flight.hpp.
+  flight::Show show;
+  bool show_waits = false;    // for the list of games, a moment
+  bool show_hurries = false;  // a button was pressed
+  bool show_centred = false;  // kTrains: the chosen row goes to the middle or comes from there
+  float show_waited = 0.0f;
+  int show_kind = 0;          // the setting it was prepared for
+  std::uint64_t show_id = 0;  // the game it came from
+  std::string show_name;
+  Icon show_icon;
   bool launched = false;
   std::uint64_t running_shown = 0;  // the suspended game the lists know about
   bool home_checked = false;        // the failure of the last request was shown
@@ -1245,9 +1256,81 @@ struct Launcher::Impl {
   }
 
   void begin_launch(std::function<void()> act) {
-    platform.play(Sound::launch);
     close_panels();
+    show = {settings.launch_motion, false, 0.0f};
+    show_id = 0;
+    show_centred = true;
+    const Item* item = focused();
+    show_name = item != nullptr ? item->title : std::string{};
+    platform.play(show.on() ? Sound::leave : Sound::launch);
     pending_launch = std::move(act);
+  }
+
+  // ------------------------------------------------- the way back from it
+  void load_way() {
+    static constexpr std::array<const char*, flight::kKinds> kNames{"", "past", "line", "tunnel", "cascade", "trains"};
+    show_kind = settings.launch_motion;
+    platform.load_way(kNames[static_cast<std::size_t>(show_kind)]);
+  }
+  void come_back() {
+    if (settings.launch_motion == 0) return;
+    show = {settings.launch_motion, true, 0.0f};
+    show_waits = true;
+    show_hurries = false;
+    show_waited = 0.0f;
+    show_id = 0;
+    show_name.clear();
+    ui_t = 1.0f;
+  }
+  // The new choice in the settings shows itself.
+  void try_way() {
+    come_back();
+    if (!show.on()) return;
+    show_waits = false;
+    show_centred = true;
+    if (const Item* item = focused()) show_name = item->title;
+    platform.play(Sound::arrive);
+  }
+  // The game that is suspended, or else what was started last.
+  void find_left() {
+    if (running() != 0) {
+      show_id = running_game();
+      show_name = running_name();
+    } else {
+      const TitleInfo* last = nullptr;
+      for (const TitleInfo& title : titles) {
+        if (title.last_played > 0 && (last == nullptr || title.last_played > last->last_played)) last = &title;
+      }
+      const bool app = last != nullptr && std::any_of(app_starts.begin(), app_starts.end(), [&](const auto& one) {
+        return one.second > static_cast<std::int64_t>(last->last_played);
+      });
+      if (last != nullptr && !app) {
+        show_id = last->id;
+        show_name = last->name;
+      }
+    }
+    show_centred = false;
+    if (show_id == 0) return;
+    show_icon = title_icon(show_id);
+    for (const Item& item : active().items) show_centred = show_centred || item.title_id == show_id;
+  }
+  void update_show(float dt) {
+    if (!show.on() || !show.home) return;
+    if (show_waits) {
+      show_waited += dt;
+      if (!titles_ready && show_waited < 0.6f) return;
+      if (show_name.empty()) find_left();
+      // The game stands in the middle from the start: its picture comes first.
+      if (show.kind == flight::kTrains && show_id != 0 && show_waited < 0.6f &&
+          textures.get(show_icon.path, 512) == nullptr && !textures.failed(show_icon.path)) {
+        return;
+      }
+      show_waits = false;
+      platform.play(Sound::arrive);
+      return;
+    }
+    show.t += show_hurries ? dt * 4.0f : dt;
+    if (show.t >= show.length()) show = {};
   }
 
   void launch_title(std::uint64_t id) {
@@ -1413,6 +1496,10 @@ struct Launcher::Impl {
     if (settings.game_art == 0) art_path.clear();
     if (settings.game_video == 0) video_path.clear();
     if (settings.game_music == 0 && playing.empty()) platform.music_stop();
+    if (show_kind != settings.launch_motion) {
+      load_way();
+      try_way();
+    }
   }
 
   void load_current_theme() {
@@ -3437,6 +3524,16 @@ struct Launcher::Impl {
                          {{0, S("Выключена", "Off")},
                           {1, S("Короткая", "Short")},
                           {2, S("Полная, как на PS3", "Full, like on PS3")}}));
+    out.push_back(choice("launch-motion", S("Запуск игры и возврат", "Into a game and back"),
+                         S("Как меню уходит, когда запускается игра, и как появляется снова.",
+                           "How the menu leaves when a game starts and how it comes back."),
+                         dot, &Settings::launch_motion,
+                         {{0, S("Затемнение", "Fade to black")},
+                          {flight::kPast, S("Пролёт", "Fly past")},
+                          {flight::kLine, S("Линия", "Line")},
+                          {flight::kTunnel, S("Тоннель", "Tunnel")},
+                          {flight::kCascade, S("Каскад", "Cascade")},
+                          {flight::kTrains, S("Разъезд", "Parting")}}));
     Item picture = action("startup-film", S("Видеозаставка", "Startup film"),
                           S("Заставки запуска Steam Deck с сайта SteamDeckRepo.",
                             "Startup films of the Steam Deck, from SteamDeckRepo."),
@@ -4762,6 +4859,7 @@ struct Launcher::Impl {
   // is behind it shows after waking up.
   void lock() {
     dark_t = 1.0f;
+    if (show.home) show = {};
     if (dark) light_up();  // the console sleeps now, its own way
     if (settings.lock_screen == 0) return;
     locked = true;
@@ -5744,6 +5842,7 @@ struct Launcher::Impl {
       return;
     }
     if (!interactive()) return;
+    show_hurries = true;
     if (cinema) {
       if (repeat == 0 && (button == Button::a || button == Button::b || button == Button::y)) close_cinema();
       return;
@@ -6060,6 +6159,7 @@ struct Launcher::Impl {
       return;
     }
     if (phase == Touch::down) {
+      show_hurries = true;
       touching = true;
       touch_moved = false;
       touch_x = touch_start_x = x;
@@ -6476,8 +6576,14 @@ struct Launcher::Impl {
     approach(cover_t, cover ? 1.0f : 0.0f, dt, 11.0f);
     notice_time = std::max(0.0f, notice_time - dt);
 
+    update_show(dt);
     if (pending_launch) {
-      approach(launch_t, 1.0f, dt, 9.0f);
+      if (!show.on()) {
+        approach(launch_t, 1.0f, dt, 9.0f);
+      } else if ((show.t += dt) >= show.length()) {
+        launch_t = 1.0f;
+        show = {};
+      }
       if (launch_t > 0.985f) {
         stop_video();
         leave_music();
@@ -7267,6 +7373,8 @@ struct Launcher::Impl {
       params.brightness *= settings.waves_over != 0 ? mix(1.0f, 0.55f, shown) : 1.0f - shown;
       if (waves || (params.sparks > 0.0f && params.brightness > 0.004f)) gfx->draw_background(params);
     }
+    // Here and not over the scene: glass shows it too.
+    if (show.on()) gfx->draw_rect(whole, color{0.0f, 0.0f, 0.0f, show.ground()});
     gfx->end_frame();
     const bool soften = msaa && bare && scene_raw.valid();
     if (msaa) gfx->resolve_target(scene_msaa, soften ? scene_raw : scene);
@@ -7275,6 +7383,63 @@ struct Launcher::Impl {
     own_t = std::max(art_t, film ? video_t : 0.0f);
     if ((blur_t > 0.004f || spot_t > 0.004f || glass()) && blur_a.valid() && blur_b.valid()) {
       blur(scene, blur_a, blur_b);
+    }
+  }
+
+  // ================================================= on the way to a game
+  // Moves what is drawn next, a part of the menu with its middle at x, y.
+  // False when nothing of it can be seen. put_back() after the last one.
+  bool part(const flight::Spot& spot, float x, float y) {
+    if (!show.on()) return true;
+    flight::Way way = show.of(spot, x, y);
+    if (spot.part == flight::Part::chosen && show.kind == flight::kTrains) way.alpha = 1.0f - show.centre();
+    return part(way, x, y);
+  }
+  bool part(const flight::Way& way, float x, float y) {
+    // On the way back even the unseen is drawn: its pictures load meanwhile.
+    if (way.alpha <= 0.004f && !show.home) return false;
+    gfx->set_motion({way.scale, (x + way.x - x * way.scale) * s, (y + way.y - y * way.scale) * s, way.alpha});
+    return true;
+  }
+  void put_back() {
+    if (show.on()) gfx->set_motion({});
+  }
+  // The chosen game goes to the middle by itself, its words stay behind.
+  bool goes_to_centre() const { return show.kind == flight::kTrains && show_centred; }
+  static constexpr float kCentreY = 438.0f, kCentreSize = 285.0f;
+  bool part_to_centre(float x, float y, float size) {
+    const float c = show.centre();
+    return part(flight::Way{mix(1.0f, kCentreSize / std::max(size, 1.0f), c), (960.0f - x) * c, (kCentreY - y) * c, 1.0f}, x, y);
+  }
+  bool part_aside() {
+    const float c = show.centre();
+    return part(flight::Way{1.0f, 300.0f * c, 0.0f, 1.0f - smooth(c / 0.4f)}, 0.0f, 0.0f);
+  }
+  int chosen_row(const Level& level) const {
+    if (show.on() && show.home && show_centred && show_id != 0) {
+      for (std::size_t i = 0; i < level.items.size(); ++i) {
+        if (level.items[i].title_id == show_id) return static_cast<int>(i);
+      }
+    }
+    return level.selected;
+  }
+  // The line the parts gather in and the name of the game.
+  void draw_show() {
+    if (!show.on()) return;
+    if (show.kind == flight::kLine) {
+      for (int i = 0; i < flight::kLineParts; ++i) {
+        const float k = smooth((show.gathered(i) - 0.8f) / 0.2f);
+        const float w = flight::kLineStep * k;
+        const float middle = flight::kLineX + (static_cast<float>(i) + 0.5f) * flight::kLineStep;
+        fill(middle - w * 0.5f, flight::kLineY - 1.1f, w + 0.5f, 2.2f, ink(0.7f * k));
+      }
+    }
+    if (show.kind == flight::kTrains && !show_centred && show_id != 0) {
+      draw_icon(show_icon, 960.0f, kCentreY, kCentreSize, smooth(show.centre()));
+    }
+    const float name = show.title();
+    if (name > 0.004f) {
+      draw_text(kBig, fit(kBig, show_name, 1500.0f), 960.0f, show.kind == flight::kLine ? 536.0f : 669.0f, name, Align::center);
     }
   }
 
@@ -7354,6 +7519,7 @@ struct Launcher::Impl {
     }
     const float step = pitch(level);
     const bool small = !root;
+    const int chosen = chosen_row(level);
     const int first = std::max(0, static_cast<int>(std::floor(level.position)) - 8);
     const int last = std::min(static_cast<int>(level.items.size()) - 1,
                               static_cast<int>(std::ceil(level.position)) + 8);
@@ -7384,7 +7550,12 @@ struct Launcher::Impl {
         }
         size *= mix(1.0f, mix(0.72f, item.icon.art ? 0.62f : 1.0f, focus), back);
         const float x = spine + 140.0f * back * (1.0f - focus);
+        const bool own = front && i == chosen && goes_to_centre();
+        const bool seen = own ? part_to_centre(x, y, size)
+                              : part(flight::row(i != chosen ? i - chosen : front ? 0 : -1), x, y);
+        if (!seen) continue;
         if (!level.compact) draw_icon(item.icon, x, y, size, icon_alpha, icon_light * mix(1.0f - 0.3f * panel_t, 1.0f, focus));
+        if (own && !part_aside()) continue;
 
         const float label = shown * text_live * mix(0.74f, 1.0f, focus) * dim;
         if (label <= 0.004f) continue;
@@ -7428,10 +7599,11 @@ struct Launcher::Impl {
         }
       }
     }
-    if (back > 0.02f && relative > -1.5f) {
+    if (back > 0.02f && relative > -1.5f && part(flight::row(-1), spine, kRowY)) {
       draw_glyph(icon_path("buttons/icon_button_default_left"), spine + 128.0f, kRowY, 30.0f,
                  0.9f * back * alpha * clamp01(relative + 2.0f) * dim);
     }
+    put_back();
   }
 
   float notice_alpha() const {
@@ -7445,6 +7617,7 @@ struct Launcher::Impl {
     const float dim = 1.0f - 0.5f * panel_t;
     const bool wide = level.cell_aspect > 1.2f;
     const GridShape shape = grid_shape(level);
+    const int chosen = chosen_row(level);
     const int first = std::max(0, (static_cast<int>(level.row) - 4) * level.across);
     const int last = std::min(static_cast<int>(level.items.size()) - 1,
                               (static_cast<int>(level.row) + 6) * level.across);
@@ -7459,6 +7632,10 @@ struct Launcher::Impl {
         if (shown <= 0.004f) continue;
         Item& item = level.items[static_cast<std::size_t>(i)];
         const float size = selected ? shape.chosen : shape.size;
+        const bool own = i == chosen;
+        const bool seen = own && goes_to_centre() ? part_to_centre(x + shift, y, size)
+                          : part(own ? flight::row(0) : flight::tile(i % level.across, i / level.across - chosen / level.across, level.across), x + shift, y);
+        if (!seen) continue;
         if (selected) {
           const float w = (wide ? size * 1.25f : size) + 12.0f;
           const float h = w / level.cell_aspect + (wide ? 6.0f : 0.0f);
@@ -7479,7 +7656,8 @@ struct Launcher::Impl {
         }
       }
     }
-    if (level.items.empty()) return;
+    put_back();
+    if (level.items.empty() || !part(flight::kBar, 1186.0f + shift, 1006.0f)) return;
     const Item& item = level.items[static_cast<std::size_t>(level.selected)];
     draw_text(kPanel, level.status, 1186.0f + shift, 222.0f, live * dim, Align::center);
     const float free = 1.0f - notice_alpha();  // messages use the same place
@@ -7487,6 +7665,7 @@ struct Launcher::Impl {
               Align::center, 1.0f - panel_t);
     draw_text(kSub, fit(kSub, item.sub, 1160.0f), 1186.0f + shift, 1042.0f, live * dim * 0.85f * free,
               Align::center);
+    put_back();
   }
 
   // Perspective covers: vertical slices keep the texture straight without
@@ -7534,6 +7713,7 @@ struct Launcher::Impl {
     if (live <= 0.004f || level.items.empty()) return;
     const float dim = 1.0f - 0.4f * panel_t;
     const int center = static_cast<int>(std::lround(level.position));
+    const int chosen = chosen_row(level);
     const int last = static_cast<int>(level.items.size()) - 1;
     for (int ring = 7; ring >= 0; --ring) {
       for (const int side : {-1, 1}) {
@@ -7548,6 +7728,7 @@ struct Launcher::Impl {
         const Item& item = level.items[static_cast<std::size_t>(i)];
         const TextureStore::Entry* entry = textures.get(item.icon.path, 512);
         const float y = 490.0f + std::abs(turn) * 18.0f;
+        if (!(i == chosen && goes_to_centre() ? part_to_centre(x, y, size) : part(flight::beside(i - chosen), x, y))) continue;
         if (entry == nullptr) {  // loading, or a game without an icon
           draw_cover(nullptr, x, y, size, turn, shown * 0.18f);
           entry = textures.get(icon_path("categories/icon_category_game"));
@@ -7561,9 +7742,12 @@ struct Launcher::Impl {
       }
     }
     const Item& item = level.items[static_cast<std::size_t>(level.selected)];
+    put_back();
+    if (!part(flight::kBar, 960.0f, 900.0f)) return;
     draw_text(kBig, fit(kBig, item.title, 1500.0f), 960.0f, 900.0f, live * dim, Align::center,
               0.8f * (1.0f - panel_t));
     draw_text(kSub, fit(kSub, item.sub, 1300.0f), 960.0f, 946.0f, live * dim * 0.85f, Align::center);
+    put_back();
   }
 
   void draw_shelf(Level& level, float relative, float alpha) {
@@ -7571,6 +7755,7 @@ struct Launcher::Impl {
     if (live <= 0.004f || level.items.empty()) return;
     const float shift = 120.0f * relative;
     const float dim = 1.0f - 0.45f * panel_t;
+    const int chosen = chosen_row(level);
     const int first = std::max(0, static_cast<int>(level.position) - 2);
     const int last = std::min(static_cast<int>(level.items.size()) - 1, static_cast<int>(level.position) + 7);
     for (int i = first; i <= last; ++i) {
@@ -7580,12 +7765,13 @@ struct Launcher::Impl {
       const float y = kShelfFloor - spot.size * 0.5f;
       const float shown = live * smooth((x + 60.0f) / 160.0f);
       if (shown <= 0.004f || x - spot.size * 0.5f > 1920.0f) continue;
+      if (!(i == chosen && goes_to_centre() ? part_to_centre(x, y, spot.size) : part(flight::beside(i - chosen), x, y))) continue;
       const Item& item = level.items[static_cast<std::size_t>(i)];
       draw_icon(item.icon, x, y, spot.size, shown, selected ? 1.0f : 0.80f * dim);
       if (selected) {
         const float near = 1.0f - clamp01(std::abs(static_cast<float>(i) - level.position) * 4.0f);
         draw_film(x, y, spot.size, spot.size, 8.0f, shown * near * film_of(item, false));
-        hairline(x - spot.size * 0.5f, x + spot.size * 0.5f, kShelfFloor + 16.0f, shown * near);
+        hairline(x - spot.size * 0.5f, x + spot.size * 0.5f, kShelfFloor + 16.0f, shown * near * (goes_to_centre() ? 1.0f - clamp01(show.centre() * 3.0f) : 1.0f));
       }
       if (item.star) {
         draw_glyph(icon_path("xmb/star"), x + spot.size * 0.5f - 22.0f, y - spot.size * 0.5f + 22.0f, 38.0f, shown);
@@ -7593,12 +7779,15 @@ struct Launcher::Impl {
     }
     // The name stands over the smaller covers, next to the large one.
     const Item& item = level.items[static_cast<std::size_t>(level.selected)];
+    put_back();
+    if (!part(flight::kBar, 960.0f, 420.0f)) return;
     const float left = 606.0f + shift;
     const float room = panel_t > 0.5f ? kPanelX - 30.0f - left : 1840.0f - left;
     draw_label(kBig, item.title, left, 396.0f, room, live * dim, panel_t < 0.5f ? 1.0f : 0.0f);
     draw_text(kSub, fit(kSub, item.sub, room), left, 442.0f, live * dim * 0.85f);
     draw_text(kSub, std::to_string(level.selected + 1) + " / " + std::to_string(level.items.size()), 372.0f + shift,
               776.0f, live * dim * 0.6f, Align::center);
+    put_back();
   }
 
   void draw_level(std::size_t index, Level& level, float alpha) {
@@ -7640,12 +7829,14 @@ struct Launcher::Impl {
       float shown = alpha * hide * mix(0.66f * dim, 1.0f, focus);
       shown *= current ? clamp01(2.0f - depth) : 1.0f - drilled;
       shown *= 1.0f - 0.72f * smooth(spot_t) * (1.0f - drilled);
+      if (!part(flight::icon(i - category), x, mix(kCatY, 281.0f, focus))) continue;
       draw_icon(column.icon, x, mix(kCatY, 281.0f, focus), mix(94.0f, 150.0f, focus), shown);
       draw_text(kCategory, column.label, x, 362.0f,
                 alpha * hide * smooth(focus * 2.0f - 1.0f) * (1.0f - drilled) * dim *
                     (1.0f - 0.72f * smooth(spot_t)),
                 Align::center);
     }
+    put_back();
   }
 
   void soft_shadow(float cx, float cy, float w, float h, float alpha) {
@@ -8209,7 +8400,7 @@ struct Launcher::Impl {
     const bool covered = lock_t > 0.999f;  // by the lock screen: nothing of the menu is drawn
     if (!covered) timed(slow_draw, "menu", [&] { draw_menu(bar, under); });
     timed(slow_draw, "lock screen", [&] { draw_lock(); });
-    if (const float black = std::max(launch_t, dark_t); black > 0.004f) {
+    if (const float black = std::max({launch_t, dark_t, show.curtain()}); black > 0.004f) {
       fill(0.0f, 0.0f, 1920.0f, 1080.0f, color{0.0f, 0.0f, 0.0f, black});
     }
     timed(slow_draw, "end", [&] { gfx->end_frame(); });
@@ -8217,11 +8408,17 @@ struct Launcher::Impl {
 
   void draw_menu(float bar, float under) {
     draw_cross(under);
-    draw_big_cover(under);
+    if (part(flight::kCover, kCoverLeft + 210.0f, kMiddleY)) draw_big_cover(under);
+    put_back();
     draw_player();
-    draw_status(bar * (1.0f - panel_t) * (1.0f - (settings.focus_blur == 2 ? 0.8f : 0.0f) * smooth(spot_t)));
+    if (part(flight::kBar, 1635.0f, 111.0f)) {
+      draw_status(bar * (1.0f - panel_t) * (1.0f - (settings.focus_blur == 2 ? 0.8f : 0.0f) * smooth(spot_t)));
+    }
+    put_back();
+    draw_show();
     draw_panel();
-    draw_hint(under);
+    if (part(flight::kBar, 1700.0f, 975.0f)) draw_hint(under);
+    put_back();
     draw_dialog();
     draw_viewer();
     draw_cinema();
@@ -8277,6 +8474,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   }
   d.textures.start(gfx, d.platform);
   d.platform.set_volumes(d.settings.ui_volume, d.settings.music_volume);
+  d.load_way();
   d.platform.set_mixer([video = &d.video, audio = &d.audio](std::int16_t* out, std::size_t frames) {
     video->mix(out, frames);
     audio->mix(out, frames);
@@ -8296,6 +8494,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
     d.lock();
     d.lock_resumes = d.locked;
   }
+  if (d.platform.home().active && !d.platform.home().first && !d.booting && !d.locked) d.come_back();
   d.updated = d.platform.just_updated();
   d.start_loader();
   d.start_music();
@@ -8383,7 +8582,7 @@ int Launcher::background_percent() const {
 bool Launcher::settled() const {
   Impl& d = *impl_;
   if (d.loading() || d.booting || d.unpacking || d.scanning || d.asking || d.home_state_wanted || d.fitting_now || !d.unpack_checked || d.textures.busy()) return false;
-  if (d.moving.busy() || d.stage.busy()) return false;
+  if (d.moving.busy() || d.stage.busy() || d.show.on()) return false;
   {
     const std::lock_guard lock(d.inbox.mutex);
     if (d.inbox.titles || d.inbox.photos || d.inbox.homebrew) return false;

@@ -1,0 +1,43 @@
+# «Into a game and back» in the settings: the way under the cursor shows itself.
+settle
+press left 5
+settle
+press right
+settle
+press down 10
+press a
+settle
+press down 3
+settle
+expect settings/columns:launch-motion
+press a
+wait 0.4
+expect panel=Затемнение
+press down
+wait 0.25
+called way past;sound arrive;
+shot choice_past_1
+wait 0.2
+shot choice_past_2
+press a
+settle
+press a
+wait 0.4
+expect panel=Пролёт
+press down 4
+wait 0.3
+called way trains;sound arrive;
+shot choice_trains
+press a
+# a button cuts it short, and still does its work
+press down
+wait 0.4
+expect settings/columns:startup-film
+settle
+press up
+settle
+press a
+wait 0.4
+press up 5
+press a
+settle

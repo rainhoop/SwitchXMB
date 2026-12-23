@@ -351,9 +351,20 @@ class FakeConsole final : public xmb::Platform {
     return wanted != nullptr ? std::atoi(wanted) : english ? 2 : 1;
   }
   bool application_mode() override { return application; }
-  void play(xmb::Sound) override { ++sounds; }
+  void play(xmb::Sound sound) override {
+    ++sounds;
+    if (sound == xmb::Sound::leave) calls += "sound leave;";
+    if (sound == xmb::Sound::arrive) calls += "sound arrive;";
+  }
   void set_volumes(int ui, int music) override {
     calls += "volume " + std::to_string(ui) + " " + std::to_string(music) + ";";
+  }
+  void load_way(const std::string& name) override {
+    if (name.empty()) return;
+    calls += "way " + name + ";";
+    for (const char* end : {"_go.ogg", "_home.ogg"}) {
+      if (!std::ifstream("romfs:/sounds/" + name + end).good()) calls += "no sound " + name + end + ";";
+    }
   }
   void load_sounds(const std::string& folder) override { calls += "sounds " + folder + ";"; }
   void music_play(const std::string& path, bool) override {

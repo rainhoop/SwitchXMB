@@ -768,3 +768,11 @@ The files of the wallpaper could not be read. Copy the whole folder again.	Не 
 The background video did not open	Відео на фоні не відкрилося
 Not copied completely	Скопійовано не повністю
 Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots.	Відео, сцени й картинки з /switch/SwitchXMB/wallpapers та знімки з альбому.
+Into a game and back	Запуск гри й повернення
+How the menu leaves when a game starts and how it comes back.	Як меню зникає, коли запускається гра, і як з’являється знову.
+Fade to black	Затемнення
+Fly past	Проліт
+Line	Лінія
+Tunnel	Тунель
+Cascade	Каскад
+Parting	Роз’їзд
