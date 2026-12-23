@@ -49,6 +49,9 @@ class VideoPlayer {
   // True when `out` received a new picture (its buffers are swapped, not
   // copied).
   bool take(Frame& out);
+  // The same without a copy, for a film behind the menu: `upload` gets the new
+  // picture, which stays with the player.
+  bool show(const std::function<bool(const Frame&)>& upload);
   // Adds stereo sound to `out`; safe to call from the audio thread.
   void mix(std::int16_t* out, std::size_t frames);
   // 0..1; changes glide instead of clicking. Starts at 0.

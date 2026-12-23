@@ -97,6 +97,7 @@ struct VideoPlayer::Impl {
   std::condition_variable wake;
   Frame ready;
   bool fresh = false;
+  bool lent = false;  // `ready` is being shown, see show()
 
   // Sound: one second of interleaved stereo in a ring. `round` counts the
   // repeats and jumps of the film; sound of an earlier round is thrown away, and the
@@ -249,6 +250,7 @@ struct VideoPlayer::Impl {
   bool decode(const std::string& file, bool with_chip) {
     using clock = std::chrono::steady_clock;
     MediaSource source;
+    source.quick = behind;
     if (const char* problem = source.open(file.c_str(), AVMEDIA_TYPE_VIDEO, with_chip)) {
       log_line("[video] %s: %s", file.c_str(), problem);
       failed = true;
@@ -338,11 +340,19 @@ struct VideoPlayer::Impl {
           plain->width = picture.width;
           plain->height = picture.height;
         }
-        if (!to_planes(on_chip ? *plain : picture, half, work)) return !on_chip;
-        last = at;
         std::unique_lock lock(mutex);
+        if (behind) {  // straight into the picture the menu shows, once it is done with the last one
+          (void)wake.wait_until(lock, due, [this] { return stop || seek_to >= 0.0 || (!fresh && !lent); });
+          if (stop || seek_to >= 0.0) break;
+          if (lent) continue;
+          fresh = false;  // from here on the menu leaves it alone
+        }
+        lock.unlock();
+        if (!to_planes(on_chip ? *plain : picture, half, behind ? ready : work)) return !on_chip;
+        last = at;
+        lock.lock();
         if (wake.wait_until(lock, due, [this] { return stop || seek_to >= 0.0; })) break;
-        std::swap(ready, work);
+        if (!behind) std::swap(ready, work);
         fresh = true;
         position = at - start;
         lock.unlock();
@@ -434,6 +444,7 @@ bool VideoPlayer::gave_way() const { return impl_->gone; }
 
 std::string film_problem(const std::string& path) {
   MediaSource source;
+  source.quick = true;
   if (const char* problem = source.open_file(path.c_str())) return problem;
   const int stream = av_find_best_stream(source.format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
   if (stream < 0) return "no picture in the film";
@@ -462,6 +473,7 @@ void VideoPlayer::stop() {
   impl_->sound = false;
   impl_->volume = 0.0f;
   impl_->path.clear();
+  impl_->ready = {};
   impl_->fresh = false;
   impl_->seek_to = -1.0;
   impl_->paused = impl_->ended = false;
@@ -469,6 +481,7 @@ void VideoPlayer::stop() {
 }
 
 void VideoPlayer::pause(bool on) {
+  if (impl_->paused == on) return;
   {
     const std::lock_guard lock(impl_->mutex);
     impl_->paused = on;
@@ -527,13 +540,40 @@ bool VideoPlayer::take(Frame& out) {
   return true;
 }
 
+bool VideoPlayer::show(const std::function<bool(const Frame&)>& upload) {
+  {
+    const std::unique_lock lock(impl_->mutex, std::try_to_lock);
+    if (!lock.owns_lock() || !impl_->fresh) return false;
+    impl_->fresh = false;
+    impl_->lent = true;
+  }
+  // Without the lock: the driver may wait here for the film to end.
+  const bool good = upload(impl_->ready);
+  {
+    const std::lock_guard lock(impl_->mutex);
+    impl_->lent = false;
+  }
+  impl_->wake.notify_all();
+  return good;
+}
+
 bool video_still(const std::string& path, ImagePixels& out) {
   MediaSource source;
+  source.quick = true;
   if (source.open(path.c_str(), AVMEDIA_TYPE_VIDEO, false, true) != nullptr) return false;
   while (av_read_frame(source.format, source.packet) >= 0) {
-    if (source.packet->stream_index == source.stream) avcodec_send_packet(source.codec, source.packet);
+    // One key picture by itself: the decoder keeps no others.
+    const bool key = source.packet->stream_index == source.stream && (source.packet->flags & AV_PKT_FLAG_KEY) != 0;
+    if (key) {
+      avcodec_send_packet(source.codec, source.packet);
+      avcodec_send_packet(source.codec, nullptr);
+    }
     av_packet_unref(source.packet);
-    if (avcodec_receive_frame(source.codec, source.frame) < 0) continue;
+    if (!key) continue;
+    if (avcodec_receive_frame(source.codec, source.frame) < 0) {
+      avcodec_flush_buffers(source.codec);
+      continue;
+    }
     const AVFrame& picture = *source.frame;
     if (picture.format != AV_PIX_FMT_YUV420P && picture.format != AV_PIX_FMT_YUVJ420P) return false;
     const int step = std::max(1, picture.width / 640);  // a tile needs no more

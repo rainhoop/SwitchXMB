@@ -605,7 +605,7 @@ struct Launcher::Impl {
   float video_t = 0.0f;
   // A film as the background of the menu, over its own first picture.
   VideoPlayer wall;
-  VideoPlayer::Frame wall_frame;
+  float wall_width = 0.0f, wall_height = 0.0f;  // of the film, 0 = nothing shown yet
   std::string wall_path;      // what the textures hold
   double wall_at = 0.0;       // goes on from there
   float wall_t = 0.0f;
@@ -2496,7 +2496,7 @@ struct Launcher::Impl {
       wall_t = 0.0f;
       wall_bad = false;
       wall_rest = 0.0f;
-      wall_frame = {};
+      wall_width = wall_height = 0.0f;
       gfx->forget_video();
     }
     if (!film) return;
@@ -2531,12 +2531,12 @@ struct Launcher::Impl {
       wall.stop();
       show_notice(S("Видео на фоне не открылось", "The background video did not open"));
     }
-    if (wall.take(wall_frame)) {
-      const xmb::render::video_frame planes{
-          wall_frame.width, wall_frame.height,
-          {wall_frame.planes[0].data(), wall_frame.planes[1].data(), wall_frame.planes[2].data()}};
-      if (gfx->upload_video(planes, true) && wall_t <= 0.0f) wall_t = 0.01f;
-    }
+    const bool shown = wall.show([this](const VideoPlayer::Frame& one) {
+      wall_width = static_cast<float>(one.width);
+      wall_height = static_cast<float>(one.height);
+      return gfx->upload_video({one.width, one.height, {one.planes[0].data(), one.planes[1].data(), one.planes[2].data()}}, true);
+    });
+    if (shown && wall_t <= 0.0f) wall_t = 0.01f;
     if (wall_t > 0.0f) approach(wall_t, 1.0f, dt, 3.0f);
   }
 
@@ -7245,8 +7245,8 @@ struct Launcher::Impl {
         veil(1.0f, 0.18f);
       } else {
         if (staged < 0.996f && wall_t < 0.996f) cover(wallpaper_key, wallpaper_now, 1.0f, theme.ps3 && own ? 0.10f : 0.36f);
-        if (wall_t > 0.004f && wall_frame.width > 0) {
-          gfx->draw_video(fill_screen(static_cast<float>(wall_frame.width), static_cast<float>(wall_frame.height)),
+        if (wall_t > 0.004f && wall_width > 0.0f) {
+          gfx->draw_video(fill_screen(wall_width, wall_height),
                           color{1.0f, 1.0f, 1.0f, wall_t}, 0.0f, true);
           veil(wall_t);
         }
@@ -8368,10 +8368,7 @@ std::string Launcher::slowest_step(bool drawing) {
   return slow.ms < 5.0 ? std::string{} : ", " + std::string(slow.name) + " " + std::to_string(static_cast<int>(slow.ms));
 }
 
-void Launcher::low_memory() {
-  impl_->textures.let_go();
-  rest_film();
-}
+void Launcher::low_memory() { impl_->textures.let_go(); }
 void Launcher::rest_film() {
   if (!impl_->wall.path().empty()) VideoPlayer::give_way();
 }

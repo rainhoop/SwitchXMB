@@ -45,6 +45,7 @@ struct MediaSource {
   AVPacket* packet = av_packet_alloc();
   AVFrame* frame = av_frame_alloc();
   int stream = -1;
+  bool quick = false;  // set before open: H.264 whose header says enough is not decoded to learn more
 
   MediaSource() = default;
   MediaSource(const MediaSource&) = delete;
@@ -73,8 +74,17 @@ struct MediaSource {
     format->pb = io;
     if (probe > 0) format->probesize = probe;
     if (avformat_open_input(&format, nullptr, nullptr, nullptr) < 0) return "unknown format";
+    if (quick && described()) return nullptr;
     if (avformat_find_stream_info(format, nullptr) < 0) return "no stream info";
     return nullptr;
+  }
+
+  // An MP4 with H.264: the size and the settings of the decoder are in the header.
+  [[nodiscard]] bool described() const {
+    const int at = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (at < 0) return false;
+    const AVCodecParameters& film = *format->streams[at]->codecpar;
+    return film.codec_id == AV_CODEC_ID_H264 && film.width > 0 && film.height > 0 && film.extradata_size > 6 && film.extradata[0] == 1;
   }
 
   // `with_chip` asks the video decoder of the console first; `chip` says whether it took the film.
@@ -89,6 +99,7 @@ struct MediaSource {
       return "bad stream";
     }
     codec->pkt_timebase = format->streams[stream]->time_base;
+    if (codec->framerate.num == 0) codec->framerate = format->streams[stream]->avg_frame_rate;
 #ifdef __SWITCH__
     if (with_chip && av_hwdevice_ctx_create(&chip, AV_HWDEVICE_TYPE_NVTEGRA, nullptr, nullptr, 0) >= 0) {
       codec->hw_device_ctx = av_buffer_ref(chip);
@@ -117,7 +128,9 @@ struct MediaSource {
     return at == AV_NOPTS_VALUE ? 0.0 : static_cast<double>(at) * unit();
   }
   [[nodiscard]] double duration() const {
-    return format->duration > 0 ? static_cast<double>(format->duration) / AV_TIME_BASE : 0.0;
+    if (format->duration > 0) return static_cast<double>(format->duration) / AV_TIME_BASE;
+    const std::int64_t own = stream >= 0 ? format->streams[stream]->duration : 0;
+    return own > 0 ? static_cast<double>(own) * unit() : 0.0;
   }
   // To the last key frame before `seconds` of the file.
   bool seek(double seconds) {

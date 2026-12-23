@@ -3,6 +3,11 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.14.2
+
+- Video wallpapers and the list of wallpapers take less memory, so a video keeps playing more often while a game is suspended
+- Choosing a video no longer fails with "could not be read" when the console is short of memory
+
 ## 1.14.1
 
 - A video wallpaper gives its memory back when the console runs short, instead of the menu closing; its last picture stays

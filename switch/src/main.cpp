@@ -334,7 +334,8 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
       launcher.low_memory();
     }
     // What the driver needs next has to fit while a film plays behind the menu.
-    if (heap.free < (24u << 20) || heap.largest < (8u << 20)) launcher.rest_film();
+    // It was refused nothing with 11 MB free (log of 1.14.1).
+    if (heap.free < (12u << 20) || heap.largest < (3u << 20)) launcher.rest_film();
     if (const unsigned tries = g_refusal.tries.exchange(0); tries != 0) {
       log_line("[mem] the driver was refused %u KB: %d, tries %u, in vain %u, %zu MB free, the largest piece %zu MB",
                g_refusal.size.load() >> 10, g_refusal.code.load(), tries, g_refusal.lost.load(), heap.free >> 20, heap.largest >> 20);

@@ -687,6 +687,7 @@ int main(int argc, char** argv) {
         arguments >> console.refusals;
       } else if (command == "short") {  // the memory runs out
         launcher.low_memory();
+        launcher.rest_film();
       } else if (command == "plan") {  // seconds until the console sleeps
         arguments >> console.sleep_plan;
       } else if (command == "has") {
