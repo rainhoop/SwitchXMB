@@ -64,17 +64,23 @@ std::string report(const char* what, Result result) {
 // Nobody renewed it, and the window before was still seen under the next one.
 void menu_behind_window() {
   static Result before = ~0U;
-  Result result = appletTakeScreenShotOfOwnLayerEx(true, true, AppletCaptureSharedBuffer_CallerApplet);
-  if (R_FAILED(result)) result = appletUpdateCallerAppletCaptureImage();
-  if (std::exchange(before, result) != result) log_line("[xmb] picture of the menu for system windows -> 0x%x", result);
+  Result worst = 0;
+  // Black first: whatever happens to the picture, no other window is left in it.
+  for (const AppletCaptureSharedBuffer into : {AppletCaptureSharedBuffer_CallerApplet, AppletCaptureSharedBuffer_LastForeground}) {
+    const Result cleared = appletClearCaptureBuffer(true, into, 0xFF000000);
+    const Result taken = appletTakeScreenShotOfOwnLayerEx(true, true, into);
+    if (R_FAILED(cleared)) worst = cleared;
+    if (R_FAILED(taken)) worst = taken;
+  }
+  if (std::exchange(before, worst) != worst) log_line("[xmb] picture of the menu for system windows -> 0x%x", worst);
 }
 
 // A window of the account service. Left without a choice it answers 2124-0001,
 // which is not an error.
 std::string account_window(const char* what, Result result) {
-  constexpr Result kLeft = MAKERESULT(124, 1);
+  const bool left = result == MAKERESULT(124, 1);
   std::string why = report(what, result);
-  return result == kLeft ? std::string{} : why;
+  return left ? std::string{} : why;
 }
 
 template <std::size_t N>

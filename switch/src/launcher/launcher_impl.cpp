@@ -689,6 +689,7 @@ struct Launcher::Impl {
   // ---------------------------------------------------------- GL objects
   render_target scene;
   render_target scene_msaa;
+  render_target scene_band;  // a resolved strip, while there is no memory for the whole
   int smooth_tries = 0;
   double smooth_wait = 0.0;
   render_target scene_raw;  // resolved, its edges not smoothed yet
@@ -1292,8 +1293,21 @@ struct Launcher::Impl {
   }
 
   void run_action(SystemAction action, const std::string& argument = {}) {
+    // The console does not open its window of the profiles while a game is
+    // suspended: 2345-0048 every time, and never without one (logs of 1.15.7 and 1.15.8).
+    const auto after_game = [&] {
+      std::function<void()> again = [this, action, argument] {
+        run_action(action, argument);
+        start_loader();
+      };
+      if (closing) return start_after_close(std::move(again));
+      ask_close(S("Закрыть и продолжить", "Close and continue"), std::move(again));
+    };
+    const bool game = serves() && platform.home().running != 0;
+    if (game && action == SystemAction::create_user) return after_game();
     const std::string error = platform.run(action, argument);
     if (error == kCancelled) return;
+    if (game && action == SystemAction::edit_user_icon && error == "2345-0048") return after_game();
     if (!error.empty()) {
       std::string hint = S("Код ошибки: ", "Error code: ") + error;
       if (!platform.application_mode() && !platform.home().active) {
@@ -1598,6 +1612,7 @@ struct Launcher::Impl {
     moving_at = -1;
     moving_after = -1;
     moving_refused = 0;
+    moving_rests = false;
   }
   void load_moving_background() {
     stop_moving();
@@ -1609,6 +1624,18 @@ struct Launcher::Impl {
       return;
     }
     moving.start(theme.moving, [this] { platform.prepare_worker(); });
+  }
+  // Another picture was chosen over the moving one of the theme: its memory goes
+  // to that one, 10 to 30 MB.
+  bool moving_rests = false;
+  void rest_moving(bool own) {
+    if (own == !moving_rests || (theme.scene.empty() && theme.moving.empty())) return;
+    if (own) return load_moving_background();
+    if (stage.reading() || moving.busy()) return;
+    stop_moving();
+    gfx->destroy_texture(moving_now);
+    gfx->destroy_texture(moving_next);
+    moving_rests = true;
   }
   // Uploads the picture of this moment, and the next one while they blend.
   // Returns how far the next one shows, < 0 = nothing to show.
@@ -2641,17 +2668,23 @@ struct Launcher::Impl {
 
   // The film behind the menu runs only where it can be seen: not under the lock
   // screen, a game's own picture or film, or while something starts.
+  int wall_refusals = 0;     // in a row
+  double wall_since = 0.0;   // when it started
+  void forget_wall() {
+    wall_t = 0.0f;
+    wall_width = wall_height = 0.0f;
+    gfx->forget_video();
+  }
   void update_wall(float dt) {
     const bool film = !wallpaper_now.empty() && is_film(wallpaper_now);
     if (wall_path != wallpaper_now && !wall_path.empty()) {
-      wall.stop();
+      if (!wall.leave()) return;  // the menu does not wait for the decoder
       wall_path.clear();
       wall_at = 0.0;
-      wall_t = 0.0f;
       wall_bad = false;
       wall_rest = 0.0f;
-      wall_width = wall_height = 0.0f;
-      gfx->forget_video();
+      wall_refusals = 0;
+      if (!film) forget_wall();  // else its last picture stays until the next film has one
     }
     if (!film) return;
     const bool covered = art_t * ui_t > 0.995f || cinema || viewer_open || player_open;
@@ -2663,6 +2696,7 @@ struct Launcher::Impl {
       wall_idle = 0.0f;
       if (wall.path().empty()) {
         wall_path = wallpaper_now;
+        wall_since = time;
         wall.play_behind(wall_path, [this] { platform.prepare_worker(); }, kVideoTrial, wall_at);
       }
       wall.pause(false);
@@ -2677,13 +2711,15 @@ struct Launcher::Impl {
     }
     wall_rest = std::max(0.0f, wall_rest - dt);
     if (wall.gave_way() && !wall.path().empty() && !wall.leaving()) {  // its last picture stays
-      wall_rest = 60.0f;
+      if (time - wall_since > 30.0) wall_refusals = 0;
+      wall_rest = std::min(60.0f, 4.0f * static_cast<float>(1 << std::min(wall_refusals++, 4)));
       wall_at = wall.position();
       (void)wall.leave();
     }
     if (wall.failed()) {
       wall_bad = true;
       wall.stop();
+      forget_wall();
       show_notice(S("Видео на фоне не открылось", "The background video did not open"));
     }
     const bool shown = wall.show([this](const VideoPlayer::Frame& one) {
@@ -7341,30 +7377,48 @@ struct Launcher::Impl {
   // theme does without. Once made they stay.
   double scene_wait = 0.0;  // no memory for the background: the time of the next attempt
   void smooth_targets(int w, int h) {
-    if (scene_msaa.valid() || !waves_move() || smooth_tries >= 5 || time < smooth_wait) return;
+    if ((scene_msaa.valid() && scene_raw.valid()) || !waves_move() || time < smooth_wait) return;
     if (stage.hungry() && settings.waves_over == 0) return;  // the scene hides the waves
-    if (smooth_tries > 0) textures.let_go();
-    if (!gfx->create_multisample_target(w, h, 4, scene_msaa)) {
-      gfx->destroy_render_target(scene_msaa);
-      ++smooth_tries;
-      smooth_wait = time + 0.5;
-      log_line("[xmb] no memory for smooth edges, attempt %d", smooth_tries);
+    if (smooth_tries == 1 || smooth_tries == 2) {  // later others may have made room
+      textures.let_go();
+      release_front();
+    }
+    // Samples of the whole picture are 15 MB in one piece. The waves drawn in
+    // strips look the same and need a quarter of it.
+    const int strip = (h + kStrips - 1) / kStrips;
+    if (!scene_msaa.valid() && !gfx->create_multisample_target(w, h, 4, scene_msaa)) {
+      if (gfx->create_multisample_target(w, strip, 4, scene_msaa) && gfx->create_render_target(w, strip, scene_band)) {
+        log_line("[xmb] memory is short, the waves are drawn in strips");
+      } else {
+        gfx->destroy_render_target(scene_msaa);
+        gfx->destroy_render_target(scene_band);
+      }
+    }
+    if (!scene_raw.valid()) (void)gfx->create_render_target(w, h, scene_raw);
+    if (scene_msaa.valid() && scene_raw.valid()) {
+      smooth_tries = 0;
       return;
     }
-    (void)gfx->create_render_target(w, h, scene_raw);
+    smooth_wait = time + (++smooth_tries < 4 ? 0.5 : 5.0);
+    log_line("[xmb] no memory for smooth edges yet");
   }
+  static constexpr int kStrips = 4;
   bool waves_move() const { return kWaveLooks[static_cast<std::size_t>(settings.waves)].sheets > 0; }
 
   // The 3D scene of the theme was refused memory.
   void room_for_stage() {
     textures.let_go();
+    release_front();
+    front_wait = time + 5.0;
     if (settings.waves_over != 0) return;
     gfx->destroy_render_target(scene_msaa);
+    gfx->destroy_render_target(scene_band);
     gfx->destroy_render_target(scene_raw);
   }
 
   void release_targets() {
     gfx->destroy_render_target(scene);
+    gfx->destroy_render_target(scene_band);
     gfx->destroy_render_target(scene_raw);
     gfx->destroy_render_target(scene_msaa);
     gfx->destroy_render_target(blur_a);
@@ -7476,6 +7530,7 @@ struct Launcher::Impl {
     params.sparks = settings.particles != 0 ? 1.0f : 0.0f;
     find_wallpaper();
     const bool own = !wallpaper_now.empty() && wallpaper_now == theme.picture;
+    rest_moving(own);
     const bool hidden = art_t * ui_t > 0.995f || cinema_t > 0.995f;
     const float blend = own && !hidden ? update_moving() : -1.0f;
     const float staged = own && !hidden ? stage.update(*gfx, time - stage_time, scene.width(), scene.height(), [this] { room_for_stage(); }) : 0.0f;
@@ -7490,9 +7545,19 @@ struct Launcher::Impl {
     // Behind a picture that hides the waves there is nothing to smooth.
     const bool waves = waves_move() && (bare || settings.waves_over != 0 || shown < 0.996f);
     const bool msaa = scene_msaa.valid() && waves;
-    render_target& target = msaa ? scene_msaa : scene;
-    gfx->set_target(&target);
-    gfx->begin_frame(target.width(), target.height(), true, color{0.0f, 0.0f, 0.0f, 1.0f});
+    const bool strips = msaa && scene_msaa.height() < scene.height();
+    const bool soften = waves && bare && scene_aa && scene_raw.valid();
+    render_target& target = scene;
+    render_target& flat = soften ? scene_raw : scene;  // without samples yet
+    const background_params asked = params;
+    for (int from = 0; from < scene.height(); from += strips ? scene_msaa.height() : scene.height()) {
+    params = asked;
+    if (strips) {
+      gfx->begin_band(scene_msaa, scene.height(), from);
+    } else {
+      gfx->set_target(msaa ? &scene_msaa : &flat);
+      gfx->begin_frame(target.width(), target.height(), true, color{0.0f, 0.0f, 0.0f, 1.0f});
+    }
     const auto fill_screen = [&](float iw, float ih) {
       const float tw = static_cast<float>(target.width());
       const float th = static_cast<float>(target.height());
@@ -7554,8 +7619,12 @@ struct Launcher::Impl {
     // Here and not over the scene: glass shows it too.
     if (show.on()) gfx->draw_rect(whole, color{0.0f, 0.0f, 0.0f, show.ground()});
     gfx->end_frame();
-    const bool soften = msaa && bare && scene_raw.valid();
-    if (msaa) gfx->resolve_target(scene_msaa, soften ? scene_raw : scene);
+    if (strips) {
+      gfx->resolve_band(scene_msaa, scene_band, flat, from);
+    } else if (msaa) {
+      gfx->resolve_target(scene_msaa, flat);
+    }
+    }
     if (soften) gfx->draw_smooth(scene_raw, scene);
 
     own_t = std::max(art_t, film ? video_t : 0.0f);
@@ -8871,11 +8940,14 @@ std::string Launcher::slowest_step(bool drawing) {
 }
 
 void Launcher::low_memory() { impl_->textures.let_go(); }
-std::string Launcher::film_speed() {
-  const VideoPlayer::Speed now = impl_->wall.speed();
-  if (now.pictures == 0) return {};
-  char text[64];
-  std::snprintf(text, sizeof(text), ", film %d pictures of %.1f ms", now.pictures, now.ms);
+std::string Launcher::film_speed(bool& slow) {
+  Impl& d = *impl_;
+  const VideoPlayer::Speed now = d.wall.speed();
+  const bool plays = !d.wall.path().empty() && !d.wall.leaving() && !d.wall.paused();
+  slow = plays && d.time - d.wall_since > 2.0 && now.pictures < 20;
+  if (!plays) return {};
+  char text[96];
+  std::snprintf(text, sizeof(text), ", film %d pictures of %.1f ms (decoding %.1f, fetching %.1f)", now.pictures, now.ms, now.decode, now.fetch);
   return text;
 }
 void Launcher::rest_film() {
@@ -8919,6 +8991,9 @@ std::string Launcher::describe() const {
     out += " scene=" + std::to_string(d.scene.width()) + "x" + std::to_string(d.scene.height());
   }
   if (d.stage.playing()) out += " stage=" + std::to_string(d.stage.picture().width()) + "x" + std::to_string(d.stage.picture().height());
+  if (d.scene_aa && d.waves_move() && d.scene.valid()) {
+    out += !d.scene_msaa.valid() ? " edges=soft" : d.scene_msaa.height() < d.scene.height() ? " edges=strips" : "";
+  }
   if (!d.wall.path().empty()) out += d.wall.paused() ? " wall-waits" : d.wall_t > 0.9f ? " wall-plays" : " wall-opens";
   if (d.dialog_open) out += " dialog";
   if (d.cinema) out += " film";

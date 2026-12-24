@@ -3,6 +3,15 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.9
+
+- Smooth wave edges come back. After a few refusals of memory the menu stopped trying; now it draws the waves in strips,
+  which need a quarter of the memory, and goes on trying
+- Video wallpapers no longer stand still for a minute when memory is short, and changing them does not stop the menu. The
+  3D scene or moving background of a theme gives its memory back while another wallpaper covers it
+- "Create user" did not open while a game was suspended (error 2345-0048). The menu now offers to close the game first
+- System windows such as the keyboard have the menu behind them, not the system window opened before
+
 ## 1.15.8
 
 - Fixed: in place of the HOME menu, themes and pictures stopped loading after the console was put into the dock or taken
@@ -15,7 +24,6 @@ The section of a version becomes the description of its release on GitHub. The m
 - The 3D scene of a PS3 theme is tried again when memory is short, and drawn smaller if it has to be, instead of standing
   still on a television
 - Leaving "Create user" or the choice of a user icon without a choice is no longer reported as error 2124-0001
-- System windows such as the keyboard have the menu behind them, not the system window opened before
 - Fewer and shorter logs: one file a day for the last 7 days, a line a minute instead of every ten seconds, repeated
   lines are counted
 

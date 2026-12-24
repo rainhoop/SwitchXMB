@@ -780,3 +780,4 @@ Parting	Séparation
 Logs	Journaux
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Notes sur le menu et ses plantages, dans /switch/SwitchXMB/logs. Les 7 derniers jours sont conservés.
 Nickname	Pseudo
+Close and continue	Fermer et continuer

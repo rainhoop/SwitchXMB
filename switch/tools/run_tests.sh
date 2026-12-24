@@ -167,6 +167,8 @@ for look in 0 1 2 3; do
   CONFIG="status_look=$look\n" run "status-$look" status 1280 720 --out "$SHOTS/status/$look"
 done
 run home-dock home_dock 1280 720 --home 0100000000012000
+run home-edges home_edges 1280 720 --home 0100000000012000
+run home-users home_users 1280 720 --home 0100000000012000
 for script in home_stage home_stage_short; do
   CONFIG='theme=sdmc:/switch/SwitchXMB/themes/Real\npicture=1\nwallpaper=sdmc:/switch/SwitchXMB/themes/Real/background.png\n' STAGE_THEME=1 \
     run "$script" "$script" 1280 720 --home 0100000000012000

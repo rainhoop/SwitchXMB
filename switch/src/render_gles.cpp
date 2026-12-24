@@ -1175,6 +1175,23 @@ void renderer::resolve_target(const render_target& source,
   glBindFramebuffer(GL_FRAMEBUFFER, impl_->current_framebuffer);
 }
 
+void renderer::begin_band(render_target& band, int full_height, int from) {
+  set_target(&band);
+  begin_frame(band.width_, full_height, true, color{0.0f, 0.0f, 0.0f, 1.0f});
+  glViewport(0, -from, band.width_, full_height);
+}
+
+// OpenGL ES resolves samples only into the same place, hence `plain`.
+void renderer::resolve_band(const render_target& band, render_target& plain, render_target& whole, int from) {
+  if (!impl_ || !plain.valid() || !whole.valid()) return;
+  resolve_target(band, plain);
+  const int rows = std::min(plain.height_, whole.height_ - from);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, plain.framebuffer_);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, whole.framebuffer_);
+  glBlitFramebuffer(0, 0, plain.width_, rows, 0, from, plain.width_, from + rows, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glBindFramebuffer(GL_FRAMEBUFFER, impl_->current_framebuffer);
+}
+
 void renderer::draw_target(const render_target& source, const rect& destination,
                            blend_mode blend, float alpha) {
   if (!impl_ || !impl_->ready || !source.valid() || source.texture_ == 0 ||

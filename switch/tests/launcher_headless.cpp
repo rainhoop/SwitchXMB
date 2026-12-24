@@ -21,6 +21,7 @@
 //   type TEXT             answer for the next on-screen keyboard
 //   resize W H            change the output resolution
 //   lose N                of the next backgrounds the driver loses the lower half without a word
+//   edges KB              the same for the samples of smooth edges
 //   depth KB              depth buffers from this size on are refused, 0 = none
 //   driver KB             textures without a picture from this size on are refused, 0 = none
 
@@ -65,6 +66,7 @@ int g_driver_fell = 0;
 int g_lose = 0;            // backgrounds still to be spoiled
 int g_backgrounds = 0;     // filled since "lose"
 std::size_t g_depth_limit = 0;
+std::size_t g_edge_limit = 0;
 }  // namespace
 extern "C" {
 void __real_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
@@ -93,6 +95,11 @@ void __real_glRenderbufferStorage(GLenum, GLenum, GLsizei, GLsizei);
 void __wrap_glRenderbufferStorage(GLenum target, GLenum inside, GLsizei width, GLsizei height) {
   if (g_depth_limit != 0 && static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4 >= g_depth_limit) return;
   __real_glRenderbufferStorage(target, inside, width, height);
+}
+void __real_glRenderbufferStorageMultisample(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+void __wrap_glRenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum inside, GLsizei width, GLsizei height) {
+  if (g_edge_limit != 0 && static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 16 >= g_edge_limit) return;
+  __real_glRenderbufferStorageMultisample(target, samples, inside, width, height);
 }
 void __real_glFramebufferTexture2D(GLenum, GLenum, GLenum, GLuint, GLint);
 void __wrap_glFramebufferTexture2D(GLenum target, GLenum place, GLenum kind, GLuint texture, GLint level) {
@@ -784,6 +791,9 @@ int main(int argc, char** argv) {
           arguments >> g_lose;
           g_backgrounds = 0;
         }
+      } else if (command == "edges") {
+        arguments >> g_edge_limit;
+        g_edge_limit <<= 10;
       } else if (command == "depth") {
         arguments >> g_depth_limit;
         g_depth_limit <<= 10;

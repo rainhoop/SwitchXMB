@@ -89,9 +89,9 @@ short
 wait 1
 refute wall-
 shot engine_rests
-wait 30
+wait 2
 refute wall-
-wait 32
+wait 6
 expect wall-plays
 # off again
 press a

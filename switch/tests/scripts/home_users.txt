@@ -1,0 +1,33 @@
+# The window of the profiles does not open beside a suspended game: the menu
+# offers to close it first.
+settle
+press left 9
+settle
+press up 9
+settle
+press down
+settle
+expect users:new-user
+press a
+wait 0.6
+expect dialog
+uncalled create_user
+shot home_users
+# no
+press a
+wait 0.6
+refute dialog
+uncalled create_user
+# yes: the game goes, then the window opens
+press a
+wait 0.6
+press left
+press a
+wait 3
+called create_user
+# without a game it opens at once
+settle
+press a
+wait 0.6
+refute dialog
+called create_user

@@ -94,6 +94,8 @@ struct VideoPlayer::Impl {
   std::atomic<bool> gone{false};
   std::atomic<int> made{0};        // pictures since speed() was asked
   std::atomic<int> work_us{0};     // and what they took
+  std::atomic<int> decode_us{0};   // of it before the picture was ready
+  std::atomic<int> fetch_us{0};    // and on the way from the video chip
   std::string trial;
   double seek_to = -1.0;  // under `mutex`; < 0 = nowhere
   std::mutex mutex;
@@ -301,9 +303,11 @@ struct VideoPlayer::Impl {
     double skip_to = 0.0;
     Frame work;
     clock::time_point mark = clock::now();
-    const auto worked = [&] {
+    const auto worked = [&](std::atomic<int>* part = nullptr) {
       const auto now = clock::now();
-      work_us += static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(now - mark).count());
+      const int us = static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(now - mark).count());
+      work_us += us;
+      if (part != nullptr) *part += us;
       mark = now;
     };
     while (!stop) {
@@ -376,6 +380,7 @@ struct VideoPlayer::Impl {
         } else if (now > due + std::chrono::milliseconds(70)) {
           continue;             // a little late: skip this picture
         }
+        worked(&decode_us);
         if (on_chip) {
           const int copied = av_hwframe_transfer_data(plain.get(), &picture, 0);
           if (copied == AVERROR(ENOMEM)) {  // the processor would need even more
@@ -388,7 +393,7 @@ struct VideoPlayer::Impl {
           plain->width = picture.width;
           plain->height = picture.height;
         }
-        worked();
+        worked(&fetch_us);
         std::unique_lock lock(mutex);
         if (behind) {  // straight into the picture the menu shows, once it is done with the last one
           (void)wake.wait_until(lock, due, [this] { return stop || seek_to >= 0.0 || (!fresh && !lent); });
@@ -485,7 +490,7 @@ void VideoPlayer::play_behind(const std::string& path, std::function<void()> pre
   impl_->failed = false;
   impl_->loop = true;
   impl_->behind = true;
-  impl_->made = impl_->work_us = 0;
+  (void)speed();
   impl_->asked = g_give_way;
   impl_->gone = false;
   impl_->trial = trial;
@@ -504,8 +509,9 @@ void VideoPlayer::play_behind(const std::string& path, std::function<void()> pre
 }
 
 VideoPlayer::Speed VideoPlayer::speed() {
-  const int pictures = impl_->made.exchange(0), us = impl_->work_us.exchange(0);
-  return {pictures, pictures > 0 ? static_cast<double>(us) / 1000.0 / pictures : 0.0};
+  const int pictures = impl_->made.exchange(0);
+  const double each = 1.0 / 1000.0 / std::max(1, pictures);
+  return {pictures, impl_->work_us.exchange(0) * each, impl_->decode_us.exchange(0) * each, impl_->fetch_us.exchange(0) * each};
 }
 void VideoPlayer::give_way() { ++g_give_way; }
 bool VideoPlayer::gave_way() const { return impl_->gone; }

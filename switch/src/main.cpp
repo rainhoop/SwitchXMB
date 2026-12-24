@@ -244,6 +244,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   int quiet_until = 0;
 
   int drawn = 0;
+  bool was_tight = false;
   bool driver_short = false;  // the graphics driver lives on the reserve
   bool asleep = false;
   bool resting = false;
@@ -356,7 +357,16 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     }
     // What the driver needs next has to fit while a film plays behind the menu.
     // It was refused nothing with 11 MB free (log of 1.14.1).
-    if (heap.free < (12u << 20) || heap.largest < (3u << 20)) launcher.rest_film();
+    // Pictures go before the film does.
+    bool film_slow = false;
+    const std::string film = launcher.film_speed(film_slow);
+    const bool tight = heap.largest < (3u << 20);
+    if (heap.free < (12u << 20) || (tight && was_tight)) {
+      launcher.rest_film();
+    } else if (tight && !film.empty()) {
+      launcher.low_memory();
+    }
+    was_tight = tight;
     if (const unsigned tries = g_refusal.tries.exchange(0); tries != 0) {
       log_line("[mem] the driver was refused %u KB: %d, tries %u, in vain %u, %zu MB free, the largest piece %zu MB",
                g_refusal.size.load() >> 10, g_refusal.code.load(), tries, g_refusal.lost.load(), heap.free >> 20, heap.largest >> 20);
@@ -367,9 +377,8 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     launcher.report_frame_time(average, static_cast<double>(late) / frames, report.have_samples ? report.total_ms : -1.0);
     // A line every minute, every ten seconds while frames are late.
     const std::string step = launcher.slowest_step(false), part = launcher.slowest_step(true);
-    const std::string film = launcher.film_speed();
     ++seconds;
-    if (seconds == 2 || seconds % 60 == 0 || (average > 18.0 && seconds >= quiet_until)) {
+    if (seconds == 2 || seconds % 60 == 0 || ((average > 18.0 || film_slow) && seconds >= quiet_until)) {
       quiet_until = seconds + 10;
       const Clocks now_at = clocks();
       const auto ms = [&](std::size_t i) { return static_cast<double>(longest[i]) * ticks_to_seconds * 1000.0; };

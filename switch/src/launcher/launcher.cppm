@@ -63,7 +63,7 @@ class Launcher {
   [[nodiscard]] std::size_t picture_bytes() const;
   // Lets go of the pictures that are not on the screen.
   void low_memory();
-  std::string film_speed();  // of the film behind the menu since the last call, for the log
+  std::string film_speed(bool& slow);  // of the film behind the menu since the last call, for the log
   void rest_film();  // the one behind the menu: its memory is needed
 
  private:

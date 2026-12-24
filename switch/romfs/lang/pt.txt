@@ -780,3 +780,4 @@ Parting	Separação
 Logs	Registros
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Notas sobre o menu e suas falhas, em /switch/SwitchXMB/logs. Os últimos 7 dias são mantidos.
 Nickname	Apelido
+Close and continue	Fechar e continuar

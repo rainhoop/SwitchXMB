@@ -44,6 +44,7 @@ class SceneStage {
   }
 
   [[nodiscard]] bool busy() const { return state_ == State::reading || state_ == State::starved || state_ == State::uploading; }
+  [[nodiscard]] bool reading() const { return state_ == State::reading; }
   [[nodiscard]] bool wanted() const { return state_ != State::nothing; }
   [[nodiscard]] bool playing() const { return state_ == State::playing; }
   // It was refused memory: what others can do without should not take it back.

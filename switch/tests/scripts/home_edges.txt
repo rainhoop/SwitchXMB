@@ -1,0 +1,28 @@
+# There is no memory for the samples of a whole picture: the waves are drawn in
+# strips and look the same.
+settle
+wait 1
+refute edges=
+shot edges_full
+edges 8000
+resize 1600 900
+settle
+resize 1280 720
+settle
+wait 1
+expect edges=strips
+shot edges_strips
+# none for a strip either: the edges are still smoothed afterwards
+edges 100
+resize 1600 900
+settle
+resize 1280 720
+settle
+wait 4
+expect edges=soft
+shot edges_soft
+# and as soon as there is memory everything is as it was
+edges 0
+wait 6
+refute edges=
+shot edges_again

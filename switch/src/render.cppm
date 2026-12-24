@@ -295,6 +295,11 @@ class renderer {
   // Resolves a multisampled target into a single-sample target of the same
   // size (glBlitFramebuffer resolve). No-op when the source is single-sample.
   void resolve_target(const render_target& source, render_target& destination);
+  // A picture drawn strip by strip into a target of its width and a part of its
+  // height; `from` counts from below. Between the two calls everything is drawn as if the
+  // target were whole. `plain` is a target of the size of the strip.
+  void begin_band(render_target& band, int full_height, int from);
+  void resolve_band(const render_target& band, render_target& plain, render_target& whole, int from);
 
   // Draws an offscreen target as a fullscreen textured quad into the current
   // target. Used to seed the overlay MSAA target with the composited

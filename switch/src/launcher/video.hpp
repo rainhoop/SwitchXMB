@@ -41,6 +41,8 @@ class VideoPlayer {
   struct Speed {
     int pictures = 0;
     double ms = 0.0;
+    double decode = 0.0;  // of them until the picture is ready
+    double fetch = 0.0;   // and on its way from the video chip
   };
   Speed speed();
   [[nodiscard]] bool gave_way() const;
