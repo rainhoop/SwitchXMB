@@ -9,8 +9,6 @@ OpenGL ES 3 by rainhoop. [Changes](CHANGELOG.md)
 |---|---|---|
 | ![A game](docs/images/game.png) | ![The player](docs/images/player.png) | ![The settings](docs/images/settings.png) |
 
-The pictures come from the test build on a PC; the games and songs in them are made up.
-
 ## What it does
 
 - **Games.** All installed games with their real names and icons, started with A. Pinning, hiding, your own folders,
