@@ -554,6 +554,10 @@ int main(int argc, char** argv) {
         console.menu.running = kFirstTitle;
         console.menu.locked = true;
         console.menu.music = xmb::home::Music::playing;
+      } else if (value == "dark-before") {  // out of a game; the screen was turned off with music earlier
+        console.menu.running = kFirstTitle;
+        console.menu.music = xmb::home::Music::playing;
+        console.menu.power_keys = 3;
       } else if (value == "app") {
         console.menu.running = kFirstTitle;
         console.menu.app = "sdmc:/hbmenu.nro";
@@ -676,6 +680,9 @@ int main(int argc, char** argv) {
         check(console.calls.find(rest) != std::string::npos,
               where + "console got \"" + rest + "\" in \"" + console.calls + "\"");
         console.calls.clear();
+      } else if (command == "uncalled") {  // looks only: "called" forgets the calls
+        check(console.calls.find(rest) == std::string::npos,
+              where + "console was not asked for \"" + rest + "\" in \"" + console.calls + "\"");
       } else if (command == "heard" || command == "silent") {
         check((console.loudest > 300) == (command == "heard"), where + command + ", loudest " + std::to_string(console.loudest));
         console.loudest = 0;

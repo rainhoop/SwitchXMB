@@ -3,6 +3,11 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.6
+
+- Fixed: with music on, the console went to sleep by itself right after leaving a game, if the power button had turned
+  the screen off with music before. The lock screen after that sleep did not answer to the buttons
+
 ## 1.15.5
 
 - Fixed: the menu could crash when video wallpapers were changed quickly and memory was short

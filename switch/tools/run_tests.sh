@@ -164,6 +164,7 @@ run home-old-720 home_old 1280 720 --home old
 run updated-720 updated 1280 720 --home updated
 run github-720 github 1280 720
 run home-locked-720 home_locked 1280 720 --home locked
+XMB_WITH_MEDIA=1 run home-power-720 home_power 1280 720 --home dark-before
 run update-720 update 1280 720 --update 99.0.1
 run empty-720 empty 1280 720 --titles 0 --applet 1
 collect

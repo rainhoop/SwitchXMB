@@ -149,6 +149,7 @@ class Pad {
     padUpdate(&pad_);
     ignore_ = padGetButtons(&pad_);
     holds_ = {};
+    if (ignore_ != 0) log_line("[xmb] buttons held down, waiting for them: %llx", static_cast<unsigned long long>(ignore_));
   }
 
  private:

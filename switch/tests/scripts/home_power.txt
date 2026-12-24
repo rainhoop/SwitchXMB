@@ -1,0 +1,37 @@
+# Out of a game with music. The power button turned the screen off earlier, in a
+# menu that is gone: the service still counts those presses. They are not news.
+wait 0.2
+uncalled sleep
+refute locked
+settle
+wait 1
+called music back;
+refute locked
+refute dark
+expect song=
+shot home_power
+# The console sleeps and wakes up with the music: any button opens the lock screen.
+sleep
+wait 1
+expect locked
+press a
+wait 0.5
+refute locked
+expect song=
+sleep
+wait 1
+press b
+wait 0.5
+refute locked
+# A new press still turns only the screen off, the next one brings it back.
+power
+wait 0.5
+expect dark
+called screen off;
+power
+wait 1
+refute dark
+expect locked
+press a
+wait 0.5
+refute locked

@@ -8766,6 +8766,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   if (d.settings.startup != 0 && (!d.platform.home().active || d.platform.home().first)) d.begin_boot();
   d.running_shown = d.platform.home().running;
   d.app_shown = d.platform.home().app;
+  d.power_keys = d.platform.home().power_keys;  // presses a menu before this one has answered
   if (d.platform.home().locked && d.platform.home().running != 0) {
     d.lock();
     d.lock_resumes = d.locked;
