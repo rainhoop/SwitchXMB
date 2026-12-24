@@ -1,7 +1,7 @@
 # SwitchXMB
 
 A launcher for Nintendo Switch in the style of the PlayStation 3 menu (XMB). A homebrew `.nro` in C++23 and
-OpenGL ES 3 by rainhoop. [Русский](README.ru.md) · [Changes](CHANGELOG.md)
+OpenGL ES 3 by rainhoop. [Changes](CHANGELOG.md)
 
 ![The main menu](docs/images/menu.png)
 
