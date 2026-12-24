@@ -92,6 +92,8 @@ struct VideoPlayer::Impl {
   bool behind = false;  // the menu, see play_behind()
   unsigned asked = 0;   // of g_give_way when it started
   std::atomic<bool> gone{false};
+  std::atomic<int> made{0};        // pictures since speed() was asked
+  std::atomic<int> work_us{0};     // and what they took
   std::string trial;
   double seek_to = -1.0;  // under `mutex`; < 0 = nowhere
   std::mutex mutex;
@@ -298,6 +300,12 @@ struct VideoPlayer::Impl {
     bool rolled = false;  // this round
     double skip_to = 0.0;
     Frame work;
+    clock::time_point mark = clock::now();
+    const auto worked = [&] {
+      const auto now = clock::now();
+      work_us += static_cast<int>(std::chrono::duration_cast<std::chrono::microseconds>(now - mark).count());
+      mark = now;
+    };
     while (!stop) {
       if (behind && asked != g_give_way) {
         log_line("[video] %s: ends, memory is short", file.c_str());
@@ -360,7 +368,10 @@ struct VideoPlayer::Impl {
         const auto due = origin + std::chrono::duration_cast<clock::duration>(
                                       std::chrono::duration<double>(at - first));
         const auto now = clock::now();
-        if (now > due + std::chrono::milliseconds(400)) {
+        // Behind the menu there is no sound to keep up with. A film the console is a
+        // little too slow for runs a little slower: skipping left two or three
+        // pictures a second, for the skipped ones have to be decoded as well.
+        if (now > due + std::chrono::milliseconds(behind ? 70 : 400)) {
           origin += now - due;  // too slow to keep up: continue, do not race
         } else if (now > due + std::chrono::milliseconds(70)) {
           continue;             // a little late: skip this picture
@@ -377,6 +388,7 @@ struct VideoPlayer::Impl {
           plain->width = picture.width;
           plain->height = picture.height;
         }
+        worked();
         std::unique_lock lock(mutex);
         if (behind) {  // straight into the picture the menu shows, once it is done with the last one
           (void)wake.wait_until(lock, due, [this] { return stop || seek_to >= 0.0 || (!fresh && !lent); });
@@ -385,8 +397,11 @@ struct VideoPlayer::Impl {
           fresh = false;  // from here on the menu leaves it alone
         }
         lock.unlock();
+        mark = clock::now();
         if (!to_planes(on_chip ? *plain : picture, half, behind ? ready : work)) return !on_chip;
         last = at;
+        worked();
+        ++made;
         lock.lock();
         if (wake.wait_until(lock, due, [this] { return stop || seek_to >= 0.0; })) break;
         if (!behind) std::swap(ready, work);
@@ -396,7 +411,9 @@ struct VideoPlayer::Impl {
         if (++shown == kTrialFrames && with_chip) std::remove(trial.c_str());
         if (!rolled && !paused) roll(true);
         rolled = true;
-        if (!hold(origin)) break;
+        const bool on = hold(origin);
+        mark = clock::now();
+        if (!on) break;
       }
       if (source.chip != nullptr && received == AVERROR(ENOMEM)) {
         no_room(file);
@@ -468,6 +485,7 @@ void VideoPlayer::play_behind(const std::string& path, std::function<void()> pre
   impl_->failed = false;
   impl_->loop = true;
   impl_->behind = true;
+  impl_->made = impl_->work_us = 0;
   impl_->asked = g_give_way;
   impl_->gone = false;
   impl_->trial = trial;
@@ -485,6 +503,10 @@ void VideoPlayer::play_behind(const std::string& path, std::function<void()> pre
   });
 }
 
+VideoPlayer::Speed VideoPlayer::speed() {
+  const int pictures = impl_->made.exchange(0), us = impl_->work_us.exchange(0);
+  return {pictures, pictures > 0 ? static_cast<double>(us) / 1000.0 / pictures : 0.0};
+}
 void VideoPlayer::give_way() { ++g_give_way; }
 bool VideoPlayer::gave_way() const { return impl_->gone; }
 

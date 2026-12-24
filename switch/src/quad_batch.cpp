@@ -63,10 +63,6 @@ bool QuadBatch::init(int max_quads) {
     return false;
   }
 
-  log_line("[gfx] quad batch: %d quads / %d vertices / %zu bytes, one "
-           "dynamic VBO",
-           max_quads, capacity_vertices_,
-           vertices_.size() * sizeof(OverlayVertex));
   return true;
 }
 

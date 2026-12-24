@@ -210,8 +210,6 @@ bool TextRenderer::init(QuadBatch& batch, GLuint program,
                         static_cast<std::size_t>(kAtlasSize), 0);
   wait_x0_ = wait_x1_ = wait_height_ = 0;
 
-  log_line("[gfx] text renderer ready: atlas %dx%d R8, %d font(s)",
-           kAtlasSize, kAtlasSize, font_count_);
   return true;
 }
 
@@ -277,8 +275,6 @@ bool TextRenderer::init_fonts() {
   FT_Int minor = 0;
   FT_Int patch = 0;
   FT_Library_Version(library_, &major, &minor, &patch);
-  log_line("[gfx] FreeType: %d.%d.%d", major, minor, patch);
-  log_line("[gfx] HarfBuzz: %s", hb_version_string());
 
   choice_ = g_first_font;
   if (!load_bundled(choice_, fonts_[0]) && !load_bundled(0, fonts_[0])) {
@@ -369,7 +365,6 @@ bool TextRenderer::init_shared_fonts() {
              face->units_per_EM);
   }
 
-  log_line("[gfx] text: %d font(s) in fallback chain", font_count_);
   return font_count_ > 1;
 #endif
 }
@@ -403,8 +398,6 @@ bool TextRenderer::init_atlas() {
     return false;
   }
 
-  log_line("[gfx] text: atlas %dx%d R8 allocated (%d bytes)", kAtlasSize,
-           kAtlasSize, kAtlasSize * kAtlasSize);
   return true;
 }
 
@@ -469,8 +462,6 @@ int TextRenderer::add_style_internal(int pixel_size, bool all_shared) {
     used += static_cast<std::size_t>(written);
   }
 
-  log_line("[gfx] text: style %d size=%d chain=[%s]", style_count_,
-           pixel_size, chain);
   return style_count_++;
 }
 

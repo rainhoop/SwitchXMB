@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <new>
+#include <string>
 #include <thread>
 
 namespace xmb {
@@ -21,18 +22,11 @@ class SceneStage {
   }
 
   void start(std::string path, std::function<void()> prepare) {
-    state_ = State::reading;
-    thread_ = std::thread([this, path = std::move(path), prepare = std::move(prepare)] {
-      prepare();
-      bool good = false;
-      try {
-        good = read_scene(path, data_) && script_.start(data_);
-      } catch (const std::bad_alloc&) {
-        log_line("[theme] no memory for the 3D scene");
-      }
-      if (!script_.problem().empty()) log_line("[theme] script of the scene: %s", script_.problem().c_str());
-      state_ = good ? State::uploading : State::failed;
-    });
+    path_ = std::move(path);
+    prepare_ = std::move(prepare);
+    tries_ = 0;
+    wait_ = 0.0;
+    read();
   }
 
   void stop(xmb::render::renderer* gfx) {
@@ -49,21 +43,32 @@ class SceneStage {
     state_ = State::nothing;
   }
 
-  [[nodiscard]] bool busy() const { return state_ == State::reading || state_ == State::uploading; }
+  [[nodiscard]] bool busy() const { return state_ == State::reading || state_ == State::starved || state_ == State::uploading; }
+  [[nodiscard]] bool wanted() const { return state_ != State::nothing; }
+  [[nodiscard]] bool playing() const { return state_ == State::playing; }
+  // It was refused memory: what others can do without should not take it back.
+  [[nodiscard]] bool hungry() const { return tries_ > 0 && (busy() || playing()); }
   [[nodiscard]] const xmb::render::render_target& picture() const { return target_; }
 
   // Moves and draws the scene. Returns how much of it shows over the still
-  // picture, 0 = nothing yet.
-  float update(xmb::render::renderer& gfx, double seconds, int width, int height) {
-    if (state_ == State::uploading && !upload(gfx, width, height)) {
-      log_line("[theme] no memory for the 3D scene, its still picture stays");
-      stop(&gfx);
-      state_ = State::failed;
+  // picture, 0 = nothing yet. `room` frees memory after a refusal.
+  float update(xmb::render::renderer& gfx, double seconds, int width, int height, const std::function<void()>& room) {
+    wait_ -= std::clamp(seconds, 0.0, 0.1);
+    if (wait_ <= 0.0 && (state_ == State::starved || (state_ == State::uploading && !upload(gfx, width, height)))) {
+      if (tries_ >= kTries) {
+        log_line("[theme] no memory for the 3D scene, its still picture stays");
+        stop(&gfx);
+        state_ = State::failed;
+        return 0.0f;
+      }
+      ++tries_;
+      wait_ = 0.5;
+      room();
+      if (state_ == State::starved) read();
     }
     if (state_ != State::playing) return 0.0f;
-    if (target_.width() != width || target_.height() != height) {
-      gfx.destroy_render_target(target_);
-      if (!gfx.create_render_target(width, height, target_) || !gfx.add_depth(target_)) {
+    if (sized_for_[0] != width || sized_for_[1] != height) {
+      if (!make_target(gfx, width, height)) {
         stop(&gfx);
         state_ = State::failed;
         return 0.0f;
@@ -77,16 +82,59 @@ class SceneStage {
   }
 
  private:
-  enum class State { nothing, reading, uploading, playing, failed };
+  enum class State { nothing, reading, starved, uploading, playing, failed };
+  static constexpr int kTries = 6;
 
-  // One piece a frame, so that the menu does not stop.
+  void read() {
+    if (thread_.joinable()) thread_.join();
+    state_ = State::reading;
+    thread_ = std::thread([this] {
+      prepare_();
+      bool good = false, starved = false;
+      try {
+        good = read_scene(path_, data_) && script_.start(data_);
+      } catch (const std::bad_alloc&) {
+        log_line("[theme] no memory to read the 3D scene");
+        data_ = {};
+        starved = true;
+      }
+      if (!script_.problem().empty()) log_line("[theme] script of the scene: %s", script_.problem().c_str());
+      state_ = good ? State::uploading : starved ? State::starved : State::failed;
+    });
+  }
+
+  // The picture it is drawn into. A smaller one is better than a scene that
+  // stands still.
+  bool make_target(xmb::render::renderer& gfx, int width, int height) {
+    gfx.destroy_render_target(target_);
+    for (const int share : {4, 3, 2}) {
+      if (gfx.create_render_target(width * share / 4, height * share / 4, target_) && gfx.add_depth(target_)) {
+        if (share < 4) log_line("[theme] memory is short, the 3D scene is drawn in %dx%d", target_.width(), target_.height());
+        sized_for_[0] = width;
+        sized_for_[1] = height;
+        return true;
+      }
+      gfx.destroy_render_target(target_);
+      if (tries_ == 0) return false;  // first others make room
+    }
+    return false;
+  }
+
+  // The largest piece first, while there is one place for it. One piece a frame, so that the menu does not stop.
   bool upload(xmb::render::renderer& gfx, int width, int height) {
     if (thread_.joinable()) thread_.join();
+    if (!target_.valid()) return make_target(gfx, width, height);
     if (pictures_.size() < data_.pictures.size()) {
       ScenePicture& from = data_.pictures[pictures_.size()];
-      if (from.format != 0 && !gfx.reads_dxt()) return false;
+      if (from.format != 0 && !gfx.reads_dxt()) {
+        tries_ = kTries;
+        return false;
+      }
       xmb::render::texture& into = pictures_.emplace_back();
-      if (!gfx.update_texture(into, from.width, from.height, from.format, from.data.data(), from.data.size())) return false;
+      if (!gfx.update_texture(into, from.width, from.height, from.format, from.data.data(), from.data.size())) {
+        pictures_.pop_back();
+        return false;
+      }
       if (from.repeat) gfx.tile_texture(into);
       from.data = {};
       return true;
@@ -96,11 +144,13 @@ class SceneStage {
       static_assert(sizeof(SceneVertex) == 8 * sizeof(float));
       xmb::render::scene_mesh& into = meshes_.emplace_back();
       const float* first = reinterpret_cast<const float*>(from.vertices.data());
-      if (!from.indices.empty() && !gfx.create_scene_mesh({first, from.vertices.size() * 8}, from.indices, into)) return false;
+      if (!from.indices.empty() && !gfx.create_scene_mesh({first, from.vertices.size() * 8}, from.indices, into)) {
+        meshes_.pop_back();
+        return false;
+      }
       from = {};
       return true;
     }
-    if (!gfx.create_render_target(width, height, target_) || !gfx.add_depth(target_)) return false;
     state_ = State::playing;
     return true;
   }
@@ -141,6 +191,11 @@ class SceneStage {
   std::vector<xmb::render::scene_mesh> meshes_;
   xmb::render::render_target target_;
   float shown_ = 0.0f;
+  std::string path_;
+  std::function<void()> prepare_;
+  int sized_for_[2]{};  // the size asked for, the target may be smaller
+  int tries_ = 0;
+  double wait_ = 0.0;
 };
 
 }  // namespace xmb

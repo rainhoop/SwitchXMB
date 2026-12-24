@@ -778,5 +778,5 @@ Tunnel	Tunnel
 Cascade	Kaskade
 Parting	Auseinander
 Logs	Protokolle
-Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 20 starts are kept.	Notizen über das Menü und seine Abstürze, in /switch/SwitchXMB/logs. Die letzten 20 Starts bleiben erhalten.
+Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Notizen über das Menü und seine Abstürze, in /switch/SwitchXMB/logs. Die letzten 7 Tage bleiben erhalten.
 Nickname	Spitzname

@@ -23,8 +23,8 @@
 
 namespace {
 
-constexpr std::size_t kKeptLogs = 20;
-constexpr std::size_t kKeptCrashes = 10;
+constexpr std::size_t kKeptLogs = 7;
+constexpr std::size_t kKeptCrashes = 5;
 
 FILE* g_log = nullptr;
 char g_stamp[32] = "";
@@ -37,6 +37,8 @@ std::condition_variable g_log_wake;
 std::string g_pending;
 bool g_log_over = false;
 std::thread g_writer;
+char g_last[256] = "";  // guarded by g_log_mutex: the line before, and how often it came again
+int g_again = 0;
 
 void write_pending() {
   const std::lock_guard file(g_file_mutex);  // first, to keep the order
@@ -97,6 +99,25 @@ void keep(const char* line) {
   g_tail[g_tail_used] = '\0';
 }
 
+// Under g_log_mutex.
+void put(const char* line) {
+  keep(line);
+  std::fputs(line, stdout);
+  std::fputc('\n', stdout);
+  std::fflush(stdout);
+  if (!g_collect) return;
+  g_pending += line;
+  g_pending += '\n';
+  g_log_wake.notify_one();
+}
+void write_again() {
+  if (g_again == 0) return;
+  char line[48];
+  std::snprintf(line, sizeof(line), "  (%d more of the same)", g_again);
+  g_again = 0;
+  put(line);
+}
+
 }  // namespace
 
 void open_log() {
@@ -106,8 +127,9 @@ void open_log() {
   std::tm when{};
   localtime_r(&now, &when);
   std::strftime(g_stamp, sizeof(g_stamp), "%Y-%m-%d_%H-%M-%S", &when);
-  std::snprintf(g_path, sizeof(g_path), "%s/menu_%s.txt", xmb::kLogDir, g_stamp);
+  std::snprintf(g_path, sizeof(g_path), "%s/menu_%.10s.txt", xmb::kLogDir, g_stamp);
   log_to_file(xmb::logs_wanted());
+  log_line("---- %s", g_stamp);
 }
 
 void log_to_file(bool on) {
@@ -147,6 +169,8 @@ void log_to_file(bool on) {
 void close_log() {
   {
     const std::lock_guard lock(g_log_mutex);
+    write_again();
+    g_last[0] = '\0';
     g_log_over = true;
     g_collect = false;
   }
@@ -185,14 +209,11 @@ void log_line(const char* format, ...) {
   va_end(args);
 
   const std::lock_guard lock(g_log_mutex);
-  keep(buffer);
-  std::fputs(buffer, stdout);
-  std::fputc('\n', stdout);
-  std::fflush(stdout);
-
-  if (g_collect) {
-    g_pending += buffer;
-    g_pending += '\n';
-    g_log_wake.notify_one();
+  if (std::strncmp(buffer, g_last, sizeof(g_last) - 1) == 0) {  // a refusal can come every frame
+    ++g_again;
+    return;
   }
+  write_again();
+  std::snprintf(g_last, sizeof(g_last), "%.255s", buffer);
+  put(buffer);
 }

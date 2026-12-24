@@ -1,0 +1,6 @@
+# The driver has no memory for the depth of the whole picture: a smaller one moves too.
+depth 3000
+settle
+wait 2
+expect stage=960x540
+shot home_stage_short

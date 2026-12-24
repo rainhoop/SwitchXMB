@@ -172,5 +172,17 @@ expect themes
 settle
 refute no-background
 shot background_after_hurry
+# the driver loses a part of a background: never the half of two themes
+press left 2
+settle
+expect themes/sample
+lose 1
+press a
+settle
+wait 2
+settle
+lose -
+refute no-background
+shot background_after_loss
 press b
 settle

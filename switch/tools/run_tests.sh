@@ -52,6 +52,8 @@ rm "$SANDBOX/sdmc:/switch/SwitchXMB/config.txt"  # a fresh start
 count "$BUILD/logs/unit.log" $? "launcher_tests"
 cp "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Sample.p3t" "$BUILD/sample.p3t"  # for the themes run
 cp "$SANDBOX/sdmc:/switch/SwitchXMB/Flip.p3t" "$BUILD/moving.p3t"
+rm -rf "$BUILD/stage-theme"
+cp -r "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Real" "$BUILD/stage-theme"
 rm -rf "$BUILD/home-card"
 "$BUILD/home_tests" "$BUILD/home-card" >"$BUILD/logs/home.log" 2>&1
 count "$BUILD/logs/home.log" $? "home_tests"
@@ -104,6 +106,10 @@ run_one() {
     mkdir -p "$SANDBOX/sdmc:/switch/SwitchXMB/themes"
     cp "$BUILD/sample.p3t" "$SANDBOX/sdmc:/switch/SwitchXMB/themes/"
     cp "$BUILD/moving.p3t" "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Zmoving.p3t"
+  fi
+  if [ -n "${STAGE_THEME:-}" ]; then
+    mkdir -p "$SANDBOX/sdmc:/switch/SwitchXMB/themes"
+    cp -r "$BUILD/stage-theme" "$SANDBOX/sdmc:/switch/SwitchXMB/themes/Real"
   fi
   mkdir -p "$SHOTS/$height"
   (cd "$SANDBOX" && xvfb-run -a -s "-screen 0 1920x1080x24" "$BUILD/launcher_headless" \
@@ -161,6 +167,10 @@ for look in 0 1 2 3; do
   CONFIG="status_look=$look\n" run "status-$look" status 1280 720 --out "$SHOTS/status/$look"
 done
 run home-dock home_dock 1280 720 --home 0100000000012000
+for script in home_stage home_stage_short; do
+  CONFIG='theme=sdmc:/switch/SwitchXMB/themes/Real\npicture=1\nwallpaper=sdmc:/switch/SwitchXMB/themes/Real/background.png\n' STAGE_THEME=1 \
+    run "$script" "$script" 1280 720 --home 0100000000012000
+done
 run home-old-720 home_old 1280 720 --home old
 run updated-720 updated 1280 720 --home updated
 run github-720 github 1280 720

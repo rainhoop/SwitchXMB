@@ -13,6 +13,12 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/buffer.h>
 int __wrap_ff_nvtegra_start_frame(AVCodecContext*, AVFrame*, void*);
+int __real_avcodec_send_packet(AVCodecContext*, const AVPacket*);
+static std::atomic<int> g_slow_ms{0};  // a decoder that takes this long for every picture
+int __wrap_avcodec_send_packet(AVCodecContext* codec, const AVPacket* packet) {
+  if (g_slow_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(g_slow_ms));
+  return __real_avcodec_send_packet(codec, packet);
+}
 
 // The video chip of the console as FFmpeg drives it, without the chip: the
 // notes at 24 and 32 of the data, freed but left there when there is no memory.
@@ -104,6 +110,21 @@ int main(int argc, char** argv) {
   check(xmb::video_still(argv[1], still) && still.width == 854 && still.rgba.size() == 854u * 480u * 4u,
         "the first picture is taken for a tile");
   check(!xmb::video_still("no-such-file.mp4", still), "no tile without a film");
+
+  // Behind the menu, 30 pictures a second and a decoder that manages 22.
+  g_slow_ms = 45;
+  player.play_behind(argv[1], {}, "video_trial.txt");
+  int moved = 0;
+  for (int i = 0; i < 300; ++i) {
+    moved += player.show([](const xmb::VideoPlayer::Frame&) { return true; });
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  g_slow_ms = 0;
+  const xmb::VideoPlayer::Speed speed = player.speed();
+  std::printf("INFO  %d pictures in 3 seconds, %d made, %.1f ms each\n", moved, speed.pictures, speed.ms);
+  check(moved > 30, "a film that is too slow runs slower and does not jump");
+  check(speed.pictures > 30 && speed.ms > 35.0, "and says what a picture takes");
+  player.stop();
 
   player.play("no-such-file.mp4", {});
   for (int i = 0; i < 100 && !player.failed(); ++i) {

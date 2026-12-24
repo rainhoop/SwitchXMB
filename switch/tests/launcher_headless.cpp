@@ -20,6 +20,8 @@
 //   fail CODE             console actions return CODE from now on ("-" = ok)
 //   type TEXT             answer for the next on-screen keyboard
 //   resize W H            change the output resolution
+//   lose N                of the next backgrounds the driver loses the lower half without a word
+//   depth KB              depth buffers from this size on are refused, 0 = none
 //   driver KB             textures without a picture from this size on are refused, 0 = none
 
 #include "launcher/platform.hpp"
@@ -60,6 +62,9 @@ namespace {
 std::size_t g_driver_limit = 0;  // bytes, 0 = none
 int g_driver_refused = 0;
 int g_driver_fell = 0;
+int g_lose = 0;            // backgrounds still to be spoiled
+int g_backgrounds = 0;     // filled since "lose"
+std::size_t g_depth_limit = 0;
 }  // namespace
 extern "C" {
 void __real_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
@@ -71,6 +76,23 @@ void __wrap_glTexImage2D(GLenum target, GLint level, GLint inside, GLsizei width
     width = -1;  // an error and no memory behind the texture
   }
   __real_glTexImage2D(target, level, inside, width, height, border, format, type, pixels);
+}
+void __real_glTexSubImage2D(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*);
+void __wrap_glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei width, GLsizei height,
+                            GLenum format, GLenum type, const void* pixels) {
+  if (format == GL_RGBA && width >= 1280) {
+    if (y == 0) ++g_backgrounds;
+    if (g_lose > 0 && y >= 360) {
+      if (y + height >= 720) --g_lose;
+      return;
+    }
+  }
+  __real_glTexSubImage2D(target, level, x, y, width, height, format, type, pixels);
+}
+void __real_glRenderbufferStorage(GLenum, GLenum, GLsizei, GLsizei);
+void __wrap_glRenderbufferStorage(GLenum target, GLenum inside, GLsizei width, GLsizei height) {
+  if (g_depth_limit != 0 && static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4 >= g_depth_limit) return;
+  __real_glRenderbufferStorage(target, inside, width, height);
 }
 void __real_glFramebufferTexture2D(GLenum, GLenum, GLenum, GLuint, GLint);
 void __wrap_glFramebufferTexture2D(GLenum target, GLenum place, GLenum kind, GLuint texture, GLint level) {
@@ -755,6 +777,16 @@ int main(int argc, char** argv) {
         arguments >> width >> height;
         launcher.resize(width, height);
         step(0.1);
+      } else if (command == "lose") {
+        if (rest == "-") {
+          check(g_lose == 0 && g_backgrounds >= 2, where + "a background that arrived in part is filled again");
+        } else {
+          arguments >> g_lose;
+          g_backgrounds = 0;
+        }
+      } else if (command == "depth") {
+        arguments >> g_depth_limit;
+        g_depth_limit <<= 10;
       } else if (command == "driver") {
         if (g_driver_limit != 0) check(g_driver_refused > 0, where + "the driver refused something");
         arguments >> g_driver_limit;

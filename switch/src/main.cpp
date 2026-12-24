@@ -241,6 +241,7 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   int frames = 0;
   int late = 0;
   int seconds = 0;
+  int quiet_until = 0;
 
   int drawn = 0;
   bool driver_short = false;  // the graphics driver lives on the reserve
@@ -299,8 +300,15 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
 
     if (const AppletOperationMode next = appletGetOperationMode(); next != mode) {
       mode = next;
-      resize_window(window, context, size);
-      launcher.resize(size.width, size.height);
+      // With little memory the new buffers of the screen left it in pieces too small
+      // for a picture (1.15.7): the size stays, the system fits it to the screen.
+      if (xmb::small_memory()) {
+        log_line("[xmb] %s, the output stays %dx%d", next == AppletOperationMode_Console ? "docked" : "in the hands",
+                 size.width, size.height);
+      } else {
+        resize_window(window, context, size);
+        launcher.resize(size.width, size.height);
+      }
     }
 
     // A long gap means a system window was open: nothing to catch up on.
@@ -357,19 +365,19 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
     const double average = second * 1000.0 / frames;
     const GpuTimer::Report report = gpu.take_report();
     launcher.report_frame_time(average, static_cast<double>(late) / frames, report.have_samples ? report.total_ms : -1.0);
-    // A line every ten seconds, and whenever frames were late.
+    // A line every minute, every ten seconds while frames are late.
     const std::string step = launcher.slowest_step(false), part = launcher.slowest_step(true);
-    if (seconds % 60 == 2) {
+    const std::string film = launcher.film_speed();
+    ++seconds;
+    if (seconds == 2 || seconds % 60 == 0 || (average > 18.0 && seconds >= quiet_until)) {
+      quiet_until = seconds + 10;
       const Clocks now_at = clocks();
-      log_line("[xmb] graphics at %u MHz, memory at %u MHz", now_at.graphics, now_at.memory);
-    }
-    if (seconds++ % 10 == 0 || average > 18.0) {
       const auto ms = [&](std::size_t i) { return static_cast<double>(longest[i]) * ticks_to_seconds * 1000.0; };
       log_line("[xmb] %.1f fps, worst frame %.1f ms (system %.0f, service %.0f, buttons %.0f, update %.0f%s, draw %.0f%s, screen %.0f), cpu %.2f ms, gpu %.2f ms, draw calls %d, "
-               "background %d%%, free memory %llu MB (one piece %zu), pictures %llu MB, at %s",
+               "background %d%%, free memory %llu MB (one piece %zu), pictures %llu MB, graphics at %u MHz, memory at %u MHz%s, at %s",
                frames / second, worst * 1000.0, ms(5), ms(6), ms(4), ms(1), step.c_str(), ms(2), part.c_str(), ms(3), busy * 1000.0 / frames, report.total_ms, renderer.draw_calls(),
                launcher.background_percent(), static_cast<unsigned long long>(g_free_heap.load() >> 20), heap.largest >> 20,
-               static_cast<unsigned long long>(launcher.picture_bytes() >> 20), launcher.describe().c_str());
+               static_cast<unsigned long long>(launcher.picture_bytes() >> 20), now_at.graphics, now_at.memory, film.c_str(), launcher.describe().c_str());
     }
     second = worst = busy = 0.0;
     longest = {};

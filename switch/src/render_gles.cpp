@@ -228,10 +228,6 @@ class ShapeBatch {
       return false;
     }
 
-    log_line("[gfx] shape batch: %d rounded quads / %d vertices / %zu "
-             "bytes, one dynamic VBO",
-             kRoundedQuadCapacity, kRoundedVertexCapacity,
-             sizeof(ShapeVertex) * kRoundedVertexCapacity);
     return true;
   }
 
@@ -830,7 +826,6 @@ bool renderer::initialize() {
   GLint max_samples = 1;
   glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
   impl_->max_samples = max_samples > 0 ? static_cast<int>(max_samples) : 1;
-  log_line("[gfx] renderer: GL_MAX_SAMPLES=%d", impl_->max_samples);
 
   const GLenum error = glGetError();
   if (error != GL_NO_ERROR) {
@@ -838,9 +833,6 @@ bool renderer::initialize() {
   }
 
   impl_->ready = true;
-  log_line("[gfx] renderer: GLES backend ready (batch=%d quads, "
-           "mesh=%d vertices, text atlas=step 4)",
-           kQuadCapacity, kMeshVertexCapacity);
   return true;
 }
 
@@ -904,8 +896,38 @@ bool renderer::fill_picture(texture& out, const std::uint8_t* rgba) {
   glBindTexture(GL_TEXTURE_2D, 0);
   impl_->current_texture = 0;
   const GLenum error = glGetError();
-  if (error != GL_NO_ERROR) log_line("[gfx] renderer: picture not filled: 0x%04x", error);
-  return error == GL_NO_ERROR;
+  if (error != GL_NO_ERROR) {
+    log_line("[gfx] renderer: picture not filled: 0x%04x", error);
+    return false;
+  }
+  return arrived(out, rgba);
+}
+
+// A picture goes into the texture of an earlier one, band by band. Should the
+// driver lose a band without a word, that part would still show the other theme:
+// one column is read back and compared.
+bool renderer::arrived(const texture& there, const std::uint8_t* rgba) {
+  const int width = there.width_, height = there.height_, x = width / 2;
+  std::vector<std::uint8_t> column(static_cast<std::size_t>(height) * 4u);
+  GLuint framebuffer = 0;
+  glGenFramebuffers(1, &framebuffer);
+  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+  glBindTexture(GL_TEXTURE_2D, there.id_);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, there.id_, 0);
+  const bool readable = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  if (readable) glReadPixels(x, 0, 1, height, GL_RGBA, GL_UNSIGNED_BYTE, column.data());
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, impl_->current_framebuffer);
+  glDeleteFramebuffers(1, &framebuffer);
+  impl_->current_texture = 0;
+  if (glGetError() != GL_NO_ERROR || !readable) return true;  // no answer is no reason to go without a background
+  for (int y = 0; y < height; ++y) {
+    const std::size_t at = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
+    if (std::memcmp(rgba + at, column.data() + static_cast<std::size_t>(y) * 4u, 3) == 0) continue;
+    log_line("[gfx] renderer: a part of a picture %dx%d did not arrive, from row %d", width, height, y);
+    return false;
+  }
+  return true;
 }
 
 bool renderer::create_texture(int width, int height, const std::uint8_t* rgba,
@@ -958,6 +980,8 @@ bool renderer::update_texture(texture& out, int width, int height, int format,
                       : format == 3 ? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
                                     : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
   const bool fresh = out.id_ == 0 || out.width_ != width || out.height_ != height;
+  while (glGetError() != GL_NO_ERROR) {  // of somebody else
+  }
   if (fresh) {
     destroy_texture(out);
     GLuint id = 0;
@@ -987,11 +1011,10 @@ bool renderer::update_texture(texture& out, int width, int height, int format,
   }
   glBindTexture(GL_TEXTURE_2D, 0);
   impl_->current_texture = 0;
-  if (!fresh) return true;
   const GLenum error = glGetError();
   if (error == GL_NO_ERROR) return true;
   log_line("[gfx] renderer: picture %dx%d format %d refused: 0x%04x", width, height, format, error);
-  destroy_texture(out);
+  if (fresh) destroy_texture(out);  // else it holds what it held, perhaps of another theme
   return false;
 }
 
@@ -1065,8 +1088,6 @@ bool renderer::create_render_target(int width, int height,
   out.height_ = height;
   out.samples_ = 1;
 
-  log_line("[gfx] renderer: offscreen FBO %dx%d RGBA8 complete", width,
-           height);
   return true;
 }
 
@@ -1128,8 +1149,6 @@ bool renderer::create_multisample_target(int width, int height, int samples,
   out.height_ = height;
   out.samples_ = samples;
 
-  log_line("[gfx] renderer: %dx MSAA FBO %dx%d complete", samples, width,
-           height);
   return true;
 }
 

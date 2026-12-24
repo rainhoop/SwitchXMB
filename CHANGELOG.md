@@ -3,6 +3,22 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.8
+
+- Fixed: in place of the HOME menu, themes and pictures stopped loading after the console was put into the dock or taken
+  out with the menu open. The menu now keeps the resolution it was opened with, and takes the one of the new screen the
+  next time it opens
+- A video wallpaper that the console decodes too slowly runs a little slower. It used to jump, with two or three pictures
+  a second
+- After switching themes quickly, a background that arrived only in part is loaded again. The screen could show a half of
+  one theme and a half of another
+- The 3D scene of a PS3 theme is tried again when memory is short, and drawn smaller if it has to be, instead of standing
+  still on a television
+- Leaving "Create user" or the choice of a user icon without a choice is no longer reported as error 2124-0001
+- System windows such as the keyboard have the menu behind them, not the system window opened before
+- Fewer and shorter logs: one file a day for the last 7 days, a line a minute instead of every ten seconds, repeated
+  lines are counted
+
 ## 1.15.7
 
 - Fixed: in place of the HOME menu on a television, themes and waves did not load and the menu crashed, until the

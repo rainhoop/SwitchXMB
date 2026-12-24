@@ -778,5 +778,5 @@ Tunnel	Túnel
 Cascade	Cascada
 Parting	Separación
 Logs	Registros
-Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 20 starts are kept.	Notas sobre el menú y sus fallos, en /switch/SwitchXMB/logs. Se guardan los últimos 20 inicios.
+Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Notas sobre el menú y sus fallos, en /switch/SwitchXMB/logs. Se guardan los últimos 7 días.
 Nickname	Apodo

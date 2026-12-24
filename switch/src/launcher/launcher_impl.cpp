@@ -1603,7 +1603,11 @@ struct Launcher::Impl {
     stop_moving();
     if (gfx == nullptr) return;
     if (!theme.scene.empty()) return stage.start(theme.scene, [this] { platform.prepare_worker(); });
-    if (theme.moving.empty()) return;
+    if (theme.moving.empty()) {
+      gfx->destroy_texture(moving_now);
+      gfx->destroy_texture(moving_next);
+      return;
+    }
     moving.start(theme.moving, [this] { platform.prepare_worker(); });
   }
   // Uploads the picture of this moment, and the next one while they blend.
@@ -3614,8 +3618,8 @@ struct Launcher::Impl {
                            "Player for the songs in /music and /switch/SwitchXMB/music."),
                          dot, &Settings::show_music));
     out.push_back(toggle("logs", S("Журналы", "Logs"),
-                         S("Записи о работе меню и сбоях, в /switch/SwitchXMB/logs. Хранятся последние 20 запусков.",
-                           "Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 20 starts are kept."),
+                         S("Записи о работе меню и сбоях, в /switch/SwitchXMB/logs. Хранятся последние 7 дней.",
+                           "Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept."),
                          dot, &Settings::logs));
     return out;
   }
@@ -7305,7 +7309,7 @@ struct Launcher::Impl {
   // 1920x1080. In place of the HOME menu there is only room for the former.
   bool sync_targets() {
     if (!scene.valid() && time < scene_wait) return false;
-    const bool narrow = platform.small_memory() && width > 1280 && (waves_move() || scene_msaa.valid());
+    const bool narrow = platform.small_memory() && width > 1280 && (waves_move() || scene_msaa.valid() || stage.wanted());
     const float scale = (narrow ? 1280.0f / static_cast<float>(width) : 1.0f) *
         (settings.render_scale == 0 ? auto_scale : static_cast<float>(settings.render_scale) / 100.0f);
     const int w = std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * scale)));
@@ -7338,6 +7342,7 @@ struct Launcher::Impl {
   double scene_wait = 0.0;  // no memory for the background: the time of the next attempt
   void smooth_targets(int w, int h) {
     if (scene_msaa.valid() || !waves_move() || smooth_tries >= 5 || time < smooth_wait) return;
+    if (stage.hungry() && settings.waves_over == 0) return;  // the scene hides the waves
     if (smooth_tries > 0) textures.let_go();
     if (!gfx->create_multisample_target(w, h, 4, scene_msaa)) {
       gfx->destroy_render_target(scene_msaa);
@@ -7349,6 +7354,14 @@ struct Launcher::Impl {
     (void)gfx->create_render_target(w, h, scene_raw);
   }
   bool waves_move() const { return kWaveLooks[static_cast<std::size_t>(settings.waves)].sheets > 0; }
+
+  // The 3D scene of the theme was refused memory.
+  void room_for_stage() {
+    textures.let_go();
+    if (settings.waves_over != 0) return;
+    gfx->destroy_render_target(scene_msaa);
+    gfx->destroy_render_target(scene_raw);
+  }
 
   void release_targets() {
     gfx->destroy_render_target(scene);
@@ -7465,7 +7478,7 @@ struct Launcher::Impl {
     const bool own = !wallpaper_now.empty() && wallpaper_now == theme.picture;
     const bool hidden = art_t * ui_t > 0.995f || cinema_t > 0.995f;
     const float blend = own && !hidden ? update_moving() : -1.0f;
-    const float staged = own && !hidden ? stage.update(*gfx, time - stage_time, scene.width(), scene.height()) : 0.0f;
+    const float staged = own && !hidden ? stage.update(*gfx, time - stage_time, scene.width(), scene.height(), [this] { room_for_stage(); }) : 0.0f;
     stage_time = time;
     const bool film = settings.game_video == 2 && video_t > 0.004f && video_frame.width > 0;
     // Pictures stay as they are; only the bare waves need their edges smoothed.
@@ -8858,6 +8871,13 @@ std::string Launcher::slowest_step(bool drawing) {
 }
 
 void Launcher::low_memory() { impl_->textures.let_go(); }
+std::string Launcher::film_speed() {
+  const VideoPlayer::Speed now = impl_->wall.speed();
+  if (now.pictures == 0) return {};
+  char text[64];
+  std::snprintf(text, sizeof(text), ", film %d pictures of %.1f ms", now.pictures, now.ms);
+  return text;
+}
 void Launcher::rest_film() {
   if (!impl_->wall.path().empty()) VideoPlayer::give_way();
 }
@@ -8898,6 +8918,7 @@ std::string Launcher::describe() const {
   if (d.scene.valid() && d.scene.width() != d.width) {
     out += " scene=" + std::to_string(d.scene.width()) + "x" + std::to_string(d.scene.height());
   }
+  if (d.stage.playing()) out += " stage=" + std::to_string(d.stage.picture().width()) + "x" + std::to_string(d.stage.picture().height());
   if (!d.wall.path().empty()) out += d.wall.paused() ? " wall-waits" : d.wall_t > 0.9f ? " wall-plays" : " wall-opens";
   if (d.dialog_open) out += " dialog";
   if (d.cinema) out += " film";

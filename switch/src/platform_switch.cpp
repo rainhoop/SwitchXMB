@@ -60,6 +60,23 @@ std::string report(const char* what, Result result) {
   return R_SUCCEEDED(result) ? std::string{} : error_code(result);
 }
 
+// System windows lie on a picture the system keeps of the program that opened them.
+// Nobody renewed it, and the window before was still seen under the next one.
+void menu_behind_window() {
+  static Result before = ~0U;
+  Result result = appletTakeScreenShotOfOwnLayerEx(true, true, AppletCaptureSharedBuffer_CallerApplet);
+  if (R_FAILED(result)) result = appletUpdateCallerAppletCaptureImage();
+  if (std::exchange(before, result) != result) log_line("[xmb] picture of the menu for system windows -> 0x%x", result);
+}
+
+// A window of the account service. Left without a choice it answers 2124-0001,
+// which is not an error.
+std::string account_window(const char* what, Result result) {
+  constexpr Result kLeft = MAKERESULT(124, 1);
+  std::string why = report(what, result);
+  return result == kLeft ? std::string{} : why;
+}
+
 template <std::size_t N>
 std::string fixed_string(const char (&text)[N]) {
   return std::string(text, std::find(text, text + N, '\0'));
@@ -560,6 +577,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
         default: break;  // these windows open on top of the menu
       }
     }
+    if (action != SystemAction::shutdown && action != SystemAction::reboot && action != SystemAction::sleep) menu_behind_window();
     switch (action) {
       case SystemAction::shutdown:
         return power("shutdown", application_ ? appletRequestToShutdown() : appletStartShutdownSequence(), false);
@@ -577,9 +595,9 @@ class SwitchPlatform final : public Platform, public HomeShell {
         return window("controllers", [&] { return hidLaShowControllerSupportForSystem(nullptr, &options, true); });
       }
       case SystemAction::create_user:
-        return report("create user", pselShowUserCreator());
+        return account_window("create user", pselShowUserCreator());
       case SystemAction::edit_user_icon:
-        return report("edit icon", pselShowUserIconEditor(uid_value(argument)));
+        return account_window("edit icon", pselShowUserIconEditor(uid_value(argument)));
       case SystemAction::edit_user_name:
         return rename_user(uid_value(argument.substr(0, 32)), argument.size() > 32 ? argument.substr(32) : std::string{});
       case SystemAction::browser:
@@ -642,6 +660,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       swkbdConfigSetHeaderText(&config, header.c_str());
       swkbdConfigSetInitialText(&config, text.c_str());
       swkbdConfigSetStringLenMax(&config, most);
+      menu_behind_window();
       result = swkbdShow(&config, entered.data(), entered.size());
       swkbdClose(&config);
     }
@@ -1944,6 +1963,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     user = list[0];
     if (count == 1) return true;
     PselUserSelectionSettings options{};
+    menu_behind_window();
     const Result result = pselShowUserSelector(&user, &options);
     log_line("[xmb] user selector -> 0x%08x", result);
     return R_SUCCEEDED(result) && accountUidIsValid(&user);

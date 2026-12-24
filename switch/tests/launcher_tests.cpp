@@ -329,12 +329,12 @@ void test_logs() {
   write(data + "/log.txt", "old");
   write(data + "/crash.txt", "old crash");
   mkdir(kLogDir, 0777);
-  for (int i = 10; i < 35; ++i) write(logs + "/menu_2020-01-01_00-00-" + std::to_string(i) + ".txt", "x");
+  for (int i = 10; i < 31; ++i) write(logs + "/menu_2020-01-" + std::to_string(i) + ".txt", "x");
   for (int i = 10; i < 25; ++i) write(logs + "/crash_2020-01-01_00-00-" + std::to_string(i) + ".txt", "x");
-  write(logs + "/menu_2099-01-01_00-00-00.txt", "the clock was wrong");
+  write(logs + "/menu_2099-01-01.txt", "the clock was wrong");
 
   open_log();
-  const std::string own = logs + "/menu_" + log_stamp() + ".txt";
+  const std::string own = logs + "/menu_" + std::string(log_stamp()).substr(0, 10) + ".txt";
   log_line("first");
   log_to_file(false);
   log_line("hidden");
@@ -342,17 +342,20 @@ void test_logs() {
   log_to_file(true);
   log_to_file(true);
   log_line("second");
+  for (int i = 0; i < 40; ++i) log_line("refused");
+  log_line("third");
   close_log();
-  check(contents(own) == "first\nsecond\n", "the log goes on in the same file");
+  check(contents(own) == "---- " + std::string(log_stamp()) + "\nfirst\nsecond\nrefused\n  (39 more of the same)\nthird\n",
+        "the log goes on in the same file, a line that repeats is written once");
   std::size_t menus = 0, crashes = 0;
   const std::vector<std::string> names = names_in(kLogDir);
   for (const std::string& name : names) {
     menus += name.starts_with("menu_");
     crashes += name.starts_with("crash_");
   }
-  check(menus == 20 && crashes == 10, "the last 20 logs and 10 reports are kept");
-  check(std::find(names.begin(), names.end(), "menu_2020-01-01_00-00-10.txt") == names.end() &&
-            std::find(names.begin(), names.end(), "menu_2020-01-01_00-00-34.txt") != names.end(), "the oldest go first");
+  check(menus == 7 && crashes == 5, "the logs of 7 days and 5 reports are kept");
+  check(std::find(names.begin(), names.end(), "menu_2020-01-10.txt") == names.end() &&
+            std::find(names.begin(), names.end(), "menu_2020-01-30.txt") != names.end(), "the oldest go first");
   check(contents(logs + "/log.txt") == "old" && contents(logs + "/crash.txt") == "old crash" &&
             contents(data + "/log.txt").empty(), "files of older versions move into the folder");
 

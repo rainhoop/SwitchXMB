@@ -37,6 +37,12 @@ class VideoPlayer {
   void play_behind(const std::string& path, std::function<void()> prepare, const std::string& trial, double from = 0.0);
   // Memory is short: the films behind the menu end by themselves. From any thread.
   static void give_way();
+  // Pictures since the last call, and the milliseconds of work in each.
+  struct Speed {
+    int pictures = 0;
+    double ms = 0.0;
+  };
+  Speed speed();
   [[nodiscard]] bool gave_way() const;
   void stop();
   // The same without waiting for the threads: call it every frame until it says true.

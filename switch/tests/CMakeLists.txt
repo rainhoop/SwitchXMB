@@ -38,7 +38,8 @@ target_sources(launcher_headless PRIVATE
   FILE_SET CXX_MODULES BASE_DIRS "${XMB_SRC}" FILES ${XMB_MODULES})
 target_compile_definitions(launcher_headless PRIVATE XMB_HEADLESS=1)
 xmb_target_options(launcher_headless)
-target_link_options(launcher_headless PRIVATE -Wl,--wrap=glTexImage2D -Wl,--wrap=glFramebufferTexture2D)
+target_link_options(launcher_headless PRIVATE -Wl,--wrap=glTexImage2D -Wl,--wrap=glFramebufferTexture2D
+  -Wl,--wrap=glTexSubImage2D -Wl,--wrap=glRenderbufferStorage)
 target_link_libraries(launcher_headless PRIVATE
   PkgConfig::SDL2 PkgConfig::SDL2IMAGE PkgConfig::PNG PkgConfig::JPEG PkgConfig::GLES2
   PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG PkgConfig::ZLIB PkgConfig::JANSSON Threads::Threads)
@@ -84,6 +85,7 @@ target_compile_options(video_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(video_tests PRIVATE XMB_HEADLESS=1 XMB_VERSION="${XMB_VERSION}")
 target_include_directories(video_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")
 target_link_libraries(video_tests PRIVATE PkgConfig::FFMPEG Threads::Threads)
+target_link_options(video_tests PRIVATE -Wl,--wrap=avcodec_send_packet)
 
 add_executable(music_tests music_tests.cpp "${XMB_SRC}/launcher/audio.cpp" "${XMB_SRC}/launcher/music.cpp"
   "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/log.cpp" "${XMB_ROOT}/home/jukebox.cpp")

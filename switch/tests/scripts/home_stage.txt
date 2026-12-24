@@ -1,0 +1,9 @@
+# A theme with a 3D scene in place of the HOME menu, into the dock.
+settle
+wait 1
+expect stage=1280x720
+resize 1600 900
+settle
+wait 1
+expect stage=1280x720
+shot home_stage

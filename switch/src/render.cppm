@@ -436,6 +436,7 @@ class renderer {
 
  private:
   struct impl;
+  bool arrived(const texture& there, const std::uint8_t* rgba);
   std::unique_ptr<impl> impl_;
 };
 
