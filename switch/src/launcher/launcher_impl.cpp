@@ -7301,11 +7301,13 @@ struct Launcher::Impl {
   }
 
   // ============================================================== scene
-  // On the small screen the waves are drawn larger and scaled down, which
-  // smooths their outlines. A television has the pixels already.
+  // Smooth waves take six pictures of their size: 22 MB at 1280x720, 50 MB at
+  // 1920x1080. In place of the HOME menu there is only room for the former.
   bool sync_targets() {
-    const float scale =
-        settings.render_scale == 0 ? auto_scale : static_cast<float>(settings.render_scale) / 100.0f;
+    if (!scene.valid() && time < scene_wait) return false;
+    const bool narrow = platform.small_memory() && width > 1280 && (waves_move() || scene_msaa.valid());
+    const float scale = (narrow ? 1280.0f / static_cast<float>(width) : 1.0f) *
+        (settings.render_scale == 0 ? auto_scale : static_cast<float>(settings.render_scale) / 100.0f);
     const int w = std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * scale)));
     const int h = std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * scale)));
     const bool aa = settings.antialias != 0 && gfx->max_samples() >= 4;
@@ -7316,7 +7318,11 @@ struct Launcher::Impl {
     release_targets();
     smooth_tries = 0;
     smooth_wait = 0.0;
-    if (!gfx->create_render_target(w, h, scene)) return false;
+    if (!gfx->create_render_target(w, h, scene)) {
+      textures.let_go();
+      scene_wait = time + 0.5;
+      return false;
+    }
     if (aa) smooth_targets(w, h);
     const int bw = std::max(8, width / 4);
     const int bh = std::max(8, height / 4);
@@ -7329,6 +7335,7 @@ struct Launcher::Impl {
 
   // Only waves need them, and they take 18 MB: a menu that opens with a still
   // theme does without. Once made they stay.
+  double scene_wait = 0.0;  // no memory for the background: the time of the next attempt
   void smooth_targets(int w, int h) {
     if (scene_msaa.valid() || !waves_move() || smooth_tries >= 5 || time < smooth_wait) return;
     if (smooth_tries > 0) textures.let_go();
@@ -8888,6 +8895,9 @@ std::string Launcher::describe() const {
   if (d.locked) out += " locked";
   if (d.dark) out += " dark";
   if (d.textures.without_first()) out += " no-background";
+  if (d.scene.valid() && d.scene.width() != d.width) {
+    out += " scene=" + std::to_string(d.scene.width()) + "x" + std::to_string(d.scene.height());
+  }
   if (!d.wall.path().empty()) out += d.wall.paused() ? " wall-waits" : d.wall_t > 0.9f ? " wall-plays" : " wall-opens";
   if (d.dialog_open) out += " dialog";
   if (d.cinema) out += " film";

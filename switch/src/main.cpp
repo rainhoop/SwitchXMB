@@ -97,9 +97,11 @@ Clocks clocks() {
   return out;
 }
 
+// A television gets 1920x1080. In place of the HOME menu that left 7 MB free and
+// the menu closed (1.15.6), so there it is 1600x900, which the system enlarges.
 Size output_size() {
-  return appletGetOperationMode() == AppletOperationMode_Console ? Size{1920, 1080}
-                                                                 : Size{1280, 720};
+  if (appletGetOperationMode() != AppletOperationMode_Console) return {1280, 720};
+  return xmb::small_memory() ? Size{1600, 900} : Size{1920, 1080};
 }
 
 // Turns pad state into presses with key repeat. Directions come from both

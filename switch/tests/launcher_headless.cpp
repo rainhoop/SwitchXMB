@@ -20,11 +20,12 @@
 //   fail CODE             console actions return CODE from now on ("-" = ok)
 //   type TEXT             answer for the next on-screen keyboard
 //   resize W H            change the output resolution
+//   driver KB             textures without a picture from this size on are refused, 0 = none
 
 #include "launcher/platform.hpp"
 #include "log.hpp"
 
-#include <GLES3/gl3.h>
+#include <GLES3/gl31.h>
 #include "jukebox.hpp"
 #include <cstdint>
 #include <cstdlib>
@@ -52,6 +53,34 @@
 import xmb.render;
 import xmb.launcher;
 
+// The graphics driver of the console when memory is short: it refuses a texture
+// and falls over when one it has refused is drawn into. The linker sends the
+// calls here (-wrap in CMakeLists.txt).
+namespace {
+std::size_t g_driver_limit = 0;  // bytes, 0 = none
+int g_driver_refused = 0;
+int g_driver_fell = 0;
+}  // namespace
+extern "C" {
+void __real_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
+void __wrap_glTexImage2D(GLenum target, GLint level, GLint inside, GLsizei width, GLsizei height, GLint border,
+                         GLenum format, GLenum type, const void* pixels) {
+  if (g_driver_limit != 0 && pixels == nullptr &&
+      static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4 >= g_driver_limit) {
+    ++g_driver_refused;
+    width = -1;  // an error and no memory behind the texture
+  }
+  __real_glTexImage2D(target, level, inside, width, height, border, format, type, pixels);
+}
+void __real_glFramebufferTexture2D(GLenum, GLenum, GLenum, GLuint, GLint);
+void __wrap_glFramebufferTexture2D(GLenum target, GLenum place, GLenum kind, GLuint texture, GLint level) {
+  GLint width = 0;
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);  // it is still bound
+  if (texture != 0 && width == 0) ++g_driver_fell;
+  __real_glFramebufferTexture2D(target, place, kind, texture, level);
+}
+}
+
 namespace {
 
 constexpr std::uint64_t kFirstTitle = 0x0100000000010000ULL;
@@ -62,6 +91,7 @@ class FakeConsole final : public xmb::Platform {
     static const char* free = std::getenv("XMB_FREE_MB");
     return free != nullptr ? static_cast<std::size_t>(std::atoi(free)) << 20 : SIZE_MAX;
   }
+  bool small_memory() override { return !application; }
   int refusals = 0;  // the next pictures of the whole screen find no memory
   bool refuses_picture(const std::string& path) override { return path.ends_with("|screen") && refusals > 0 && refusals-- > 0; }
   bool english = std::getenv("XMB_ENGLISH") != nullptr;  // for the pictures of README
@@ -725,6 +755,11 @@ int main(int argc, char** argv) {
         arguments >> width >> height;
         launcher.resize(width, height);
         step(0.1);
+      } else if (command == "driver") {
+        if (g_driver_limit != 0) check(g_driver_refused > 0, where + "the driver refused something");
+        arguments >> g_driver_limit;
+        g_driver_limit <<= 10;
+        g_driver_refused = 0;
       } else if (command == "exit") {
         check(launcher.exit_requested(), where + "launcher asked to exit");
       } else {
@@ -732,6 +767,7 @@ int main(int argc, char** argv) {
       }
     }
 
+    check(g_driver_fell == 0, "nothing is drawn into a texture without memory");
     // Cost of the steady state on the CPU side: draw calls per frame.
     launcher.update(1.0 / 60.0);
     launcher.render();

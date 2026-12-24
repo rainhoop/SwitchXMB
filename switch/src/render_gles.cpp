@@ -1026,8 +1026,17 @@ bool renderer::create_render_target(int width, int height,
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  while (glGetError() != GL_NO_ERROR) {
+  }
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
                GL_UNSIGNED_BYTE, nullptr);
+  // Without memory behind it Mesa falls over in glFramebufferTexture2D.
+  if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
+    log_line("[gfx] renderer: no memory for an offscreen FBO %dx%d: 0x%04x", width, height, error);
+    glBindTexture(GL_TEXTURE_2D, impl_ ? impl_->current_texture : 0);
+    glDeleteTextures(1, &texture_id);
+    return false;
+  }
 
   GLuint framebuffer = 0;
   glGenFramebuffers(1, &framebuffer);
@@ -1532,6 +1541,12 @@ bool renderer::upload_video(const video_frame& frame, bool behind) {
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   glBindTexture(GL_TEXTURE_2D, 0);
   impl_->current_texture = 0;
+  if (const GLenum error = fresh ? glGetError() : GL_NO_ERROR; error != GL_NO_ERROR) {
+    log_line("[gfx] renderer: no memory for a film %dx%d: 0x%04x", frame.width, frame.height, error);
+    glDeleteTextures(3, film.planes.data());
+    film = {};
+    return false;
+  }
   film.width = frame.width;
   film.height = frame.height;
   return true;

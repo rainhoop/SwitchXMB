@@ -160,6 +160,7 @@ for look in 0 1 2 3; do
   mkdir -p "$SHOTS/status/$look"
   CONFIG="status_look=$look\n" run "status-$look" status 1280 720 --out "$SHOTS/status/$look"
 done
+run home-dock home_dock 1280 720 --home 0100000000012000
 run home-old-720 home_old 1280 720 --home old
 run updated-720 updated 1280 720 --home updated
 run github-720 github 1280 720

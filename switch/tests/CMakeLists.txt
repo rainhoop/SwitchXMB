@@ -38,6 +38,7 @@ target_sources(launcher_headless PRIVATE
   FILE_SET CXX_MODULES BASE_DIRS "${XMB_SRC}" FILES ${XMB_MODULES})
 target_compile_definitions(launcher_headless PRIVATE XMB_HEADLESS=1)
 xmb_target_options(launcher_headless)
+target_link_options(launcher_headless PRIVATE -Wl,--wrap=glTexImage2D -Wl,--wrap=glFramebufferTexture2D)
 target_link_libraries(launcher_headless PRIVATE
   PkgConfig::SDL2 PkgConfig::SDL2IMAGE PkgConfig::PNG PkgConfig::JPEG PkgConfig::GLES2
   PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG PkgConfig::ZLIB PkgConfig::JANSSON Threads::Threads)

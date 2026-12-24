@@ -12,6 +12,9 @@ namespace xmb {
 // `main_core`: the processor core of the frame loop. May be called on another one.
 std::unique_ptr<Platform> make_switch_platform(const char* self, bool home, unsigned main_core);
 
+// Not opened with the memory of a game: as the HOME menu or from the album.
+bool small_memory();
+
 // The part of the HOME menu the frame loop deals with.
 class HomeShell {
  public:

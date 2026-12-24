@@ -3,6 +3,14 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.7
+
+- Fixed: in place of the HOME menu on a television, themes and waves did not load and the menu crashed, until the
+  standard menu came back. 1920x1080 left it almost no memory; it now draws in 1600x900 there. Opened with the memory of a
+  game it still draws in 1920x1080
+- Fixed: the menu could crash when the console was put into the dock
+- When there is no memory for the glass of a panel, the panel opens without it instead of crashing
+
 ## 1.15.6
 
 - Fixed: with music on, the console went to sleep by itself right after leaving a game, if the power button had turned

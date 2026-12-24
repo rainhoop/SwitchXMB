@@ -187,6 +187,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   // New threads start on the core of the frame loop. Decoding pictures there
   // would cost frames, so workers move to another core the system allows.
   std::size_t free_memory() override { return heap_free(); }
+  bool small_memory() override { return xmb::small_memory(); }
   void prepare_worker() override {
     u64 allowed = 0;
     if (R_FAILED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) return;
@@ -2011,6 +2012,11 @@ void finish_update() {
   if (g_update_from.empty()) return;
   const std::string why = home::replace_program(home::Places{}, g_update_from, g_update_to);
   log_line("[xmb] update from %s: %s", g_update_from.c_str(), why.empty() ? "done" : why.c_str());
+}
+
+bool small_memory() {
+  const AppletType type = appletGetAppletType();
+  return type != AppletType_Application && type != AppletType_SystemApplication;
 }
 
 HomeShell& home_shell(Platform& platform) { return static_cast<SwitchPlatform&>(platform); }

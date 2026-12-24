@@ -112,7 +112,7 @@ class TextureStore {
       const std::lock_guard lock(mutex_);
       if (screen_.width == width && screen_.height == height) return;
       screen_ = {width, height};
-      if (canvas_here_) canvas_.reserve(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+      if (canvas_here_) canvas_ = {};  // the old one goes first: both may not fit
     }
     for (auto it = entries_.begin(); it != entries_.end();) {  // of the old size
       if (!it->first.ends_with(kScreen) || it->second.loading) {
@@ -124,6 +124,13 @@ class TextureStore {
       it = entries_.erase(it);
     }
     if (renderer_ != nullptr) set_aside();
+    const std::lock_guard lock(mutex_);
+    if (!canvas_here_) return;
+    try {
+      canvas_.reserve(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+    } catch (const std::bad_alloc&) {  // the worker asks for it again with every background
+      log_line("[xmb] no memory for backgrounds of %dx%d", width, height);
+    }
   }
 
   // There was no memory for something: everything that is not on the screen goes.

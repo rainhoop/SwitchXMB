@@ -247,6 +247,8 @@ class Platform {
 
   // Memory the program can still get.
   virtual std::size_t free_memory() { return SIZE_MAX; }
+  // Opened as the HOME menu or from the album: a tenth of what a game gets.
+  virtual bool small_memory() { return false; }
   // Only a test says yes: as if there was no memory for the picture.
   virtual bool refuses_picture(const std::string& /*path*/) { return false; }
 

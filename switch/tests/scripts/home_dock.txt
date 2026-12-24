@@ -1,0 +1,40 @@
+# In place of the HOME menu, with its little memory: into the dock and back.
+settle
+refute scene=
+press x
+settle
+expect panel=
+press b
+settle
+# On a television the letters are sharper, the waves keep the size they had.
+resize 1600 900
+settle
+expect scene=1280x720
+shot home_dock
+press x
+settle
+expect panel=
+shot home_dock_panel
+press b
+settle
+resize 1280 720
+settle
+refute scene=
+# The driver has no memory for what lies under a panel: it opens all the same.
+driver 4000
+resize 1600 900
+settle
+expect scene=1280x720
+press x
+wait 1
+expect panel=
+shot home_dock_short
+press b
+settle
+driver 0
+resize 1280 720
+settle
+refute scene=
+press x
+settle
+expect panel=
