@@ -779,3 +779,4 @@ Cascade	Cascata
 Parting	Separação
 Logs	Registros
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 20 starts are kept.	Notas sobre o menu e suas falhas, em /switch/SwitchXMB/logs. Os últimos 20 inícios são mantidos.
+Nickname	Apelido

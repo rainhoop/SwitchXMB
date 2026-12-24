@@ -9,6 +9,38 @@
 #include <thread>
 #include <vector>
 
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/buffer.h>
+int __wrap_ff_nvtegra_start_frame(AVCodecContext*, AVFrame*, void*);
+
+// The video chip of the console as FFmpeg drives it, without the chip: the
+// notes at 24 and 32 of the data, freed but left there when there is no memory.
+static int g_notes_freed = 0;
+static int g_chip_says = 0;
+int __real_ff_nvtegra_start_frame(AVCodecContext*, AVFrame* picture, void*) {
+  static char notes[32];
+  auto** const data = reinterpret_cast<void**>(picture->private_ref->data);
+  data[3] = notes;
+  data[4] = reinterpret_cast<void*>(+[](void*) { ++g_notes_freed; });
+  if (g_chip_says == AVERROR(ENOMEM)) ++g_notes_freed;
+  return g_chip_says;
+}
+}
+
+// How often the notes of one picture are freed, as decode_data_free() does it.
+static int notes_freed(int chip_says) {
+  g_notes_freed = 0;
+  g_chip_says = chip_says;
+  AVFrame* picture = av_frame_alloc();
+  picture->private_ref = av_buffer_allocz(40);
+  const bool passed = __wrap_ff_nvtegra_start_frame(nullptr, picture, nullptr) == chip_says;
+  auto** const data = reinterpret_cast<void**>(picture->private_ref->data);
+  if (data[4] != nullptr) reinterpret_cast<void (*)(void*)>(data[4])(data[3]);
+  av_frame_free(&picture);
+  return passed ? g_notes_freed : -1;
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) return 2;
   int failed = 0;
@@ -16,6 +48,8 @@ int main(int argc, char** argv) {
     std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
     failed += ok ? 0 : 1;
   };
+  check(notes_freed(0) == 1, "a picture of the video chip frees its notes");
+  check(notes_freed(AVERROR(ENOMEM)) == 1, "and only once when there was no memory for it");
   xmb::VideoPlayer player;
   xmb::VideoPlayer::Frame frame;
   std::atomic<bool> prepared{false};

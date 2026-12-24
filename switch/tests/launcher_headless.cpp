@@ -208,7 +208,7 @@ class FakeConsole final : public xmb::Platform {
     calls += std::string(names[static_cast<int>(action)]) + " " + argument + ";";
     return error;
   }
-  bool keyboard(const std::string&, std::string& text) override {
+  bool keyboard(const std::string&, std::string& text, unsigned) override {
     if (typed.empty()) return false;
     text = std::exchange(typed, {});
     return true;

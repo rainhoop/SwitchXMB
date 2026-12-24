@@ -3,6 +3,12 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.5
+
+- Fixed: the menu could crash when video wallpapers were changed quickly and memory was short
+- Fixed: "Change nickname" of a profile crashed the console. The name is now asked for with the console's keyboard and
+  saved by the menu itself, the window that failed is not used any more
+
 ## 1.15.4
 
 - The logs have a folder of their own, `/switch/SwitchXMB/logs/`, with a file for each of the last 20 starts and for each

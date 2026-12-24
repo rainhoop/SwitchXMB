@@ -248,6 +248,12 @@ struct VideoPlayer::Impl {
     }
   }
 
+  // The film ends, the menu keeps its last picture and tries again later.
+  void no_room(const std::string& file) {
+    log_line("[video] %s: ends, no memory for the video chip", file.c_str());
+    gone = true;
+  }
+
   // False when the chip cannot go on and the processor should.
   bool decode(const std::string& file, bool with_chip) {
     using clock = std::chrono::steady_clock;
@@ -321,8 +327,13 @@ struct VideoPlayer::Impl {
       }
       const int sent = avcodec_send_packet(source.codec, end ? nullptr : source.packet);
       av_packet_unref(source.packet);
+      if (source.chip != nullptr && sent == AVERROR(ENOMEM)) {
+        no_room(file);
+        break;
+      }
       if (sent < 0 && sent != AVERROR_EOF && sent != AVERROR_INVALIDDATA) break;
-      while (!stop && avcodec_receive_frame(source.codec, source.frame) >= 0) {
+      int received = 0;
+      while (!stop && (received = avcodec_receive_frame(source.codec, source.frame)) >= 0) {
         const AVFrame& picture = *source.frame;
         const bool on_chip = picture.hw_frames_ctx != nullptr;
         if (behind && !std::exchange(told, true)) {
@@ -354,7 +365,14 @@ struct VideoPlayer::Impl {
         } else if (now > due + std::chrono::milliseconds(70)) {
           continue;             // a little late: skip this picture
         }
-        if (on_chip && av_hwframe_transfer_data(plain.get(), &picture, 0) < 0) return false;
+        if (on_chip) {
+          const int copied = av_hwframe_transfer_data(plain.get(), &picture, 0);
+          if (copied == AVERROR(ENOMEM)) {  // the processor would need even more
+            no_room(file);
+            return true;
+          }
+          if (copied < 0) return false;
+        }
         if (on_chip) {
           plain->width = picture.width;
           plain->height = picture.height;
@@ -379,6 +397,10 @@ struct VideoPlayer::Impl {
         if (!rolled && !paused) roll(true);
         rolled = true;
         if (!hold(origin)) break;
+      }
+      if (source.chip != nullptr && received == AVERROR(ENOMEM)) {
+        no_room(file);
+        break;
       }
       if (end) {
         if (shown == 0) {

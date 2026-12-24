@@ -779,3 +779,4 @@ Cascade	Kaskada
 Parting	Rozjazd
 Logs	Dzienniki
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 20 starts are kept.	Zapisy o pracy menu i jego awariach, w /switch/SwitchXMB/logs. Zachowywanych jest ostatnich 20 uruchomień.
+Nickname	Pseudonim

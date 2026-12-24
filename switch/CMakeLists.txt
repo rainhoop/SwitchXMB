@@ -37,6 +37,7 @@ add_executable(SwitchXMB
   src/gpu_timer.cpp
   src/memory_stats.cpp
   src/memory_switch.cpp
+  src/video_chip_switch.cpp
   ${XMB_SOURCES}
 )
 target_sources(SwitchXMB PRIVATE FILE_SET CXX_MODULES FILES ${XMB_MODULES})
@@ -49,6 +50,7 @@ target_link_options(SwitchXMB PRIVATE -Wl,-wrap,fatalThrow -Wl,-wrap,abort)  # c
 foreach(name _malloc_r _free_r _calloc_r _realloc_r _memalign_r nouveau_mm_allocate nouveau_bo_new)
   target_link_options(SwitchXMB PRIVATE "-Wl,-wrap,${name}")  # memory_switch.cpp
 endforeach()
+target_link_options(SwitchXMB PRIVATE -Wl,-wrap,ff_nvtegra_start_frame)  # video_chip_switch.cpp
 set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # The HOME menu replacement: a service in place of qlaunch and the loader that

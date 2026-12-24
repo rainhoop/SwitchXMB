@@ -201,7 +201,7 @@ enum class SystemAction {
   controllers,
   create_user,
   edit_user_icon,
-  edit_user_name,
+  edit_user_name,  // argument: the 32 letters of the profile, then the new name
   browser,
   internet,   // network setup window
   mii,
@@ -286,7 +286,8 @@ class Platform {
   // Is this the first start after that? Asked once.
   virtual bool just_updated() = 0;
 
-  virtual bool keyboard(const std::string& header, std::string& text) = 0;
+  // At most `most` characters.
+  virtual bool keyboard(const std::string& header, std::string& text, unsigned most = 120) = 0;
 
   virtual DeviceStatus status() = 0;
   virtual SystemInfo system_info() = 0;

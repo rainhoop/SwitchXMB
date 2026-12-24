@@ -510,6 +510,40 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return send(request);
   }
 
+  // The console's own window for this (playerSelect) stops with an error on
+  // firmware 22 and takes the console down, so the name is written directly.
+  static std::string rename_user(AccountUid uid, const std::string& name) {
+    if (!accountUidIsValid(&uid) || name.empty() || name.size() >= sizeof(AccountProfileBase::nickname)) return "bad name";
+    std::string why;
+    // The first one is of firmware 13 and later, the other had this right before.
+    for (const char* service : {"acc:e:u2", "acc:su"}) {
+      if (hosversionBefore(13, 0, 0) && std::strcmp(service, "acc:e:u2") == 0) continue;
+      Service account{};
+      why = report(service, smGetService(&account, service));
+      if (!why.empty()) continue;
+      Service editor{};
+      why = report("GetProfileEditor", serviceDispatchIn(&account, 205, uid, .out_num_objects = 1, .out_objects = &editor));
+      if (why.empty()) {
+        AccountUserData data{};
+        AccountProfileBase base{};
+        why = report("profile, read", serviceDispatchOut(&editor, 0, base,
+            .buffer_attrs = {SfBufferAttr_FixedSize | SfBufferAttr_HipcPointer | SfBufferAttr_Out},
+            .buffers = {{&data, sizeof(data)}}));
+        if (why.empty()) {
+          std::memset(base.nickname, 0, sizeof(base.nickname));
+          std::memcpy(base.nickname, name.data(), name.size());
+          why = report("profile, write", serviceDispatchIn(&editor, 100, base,
+              .buffer_attrs = {SfBufferAttr_FixedSize | SfBufferAttr_HipcPointer | SfBufferAttr_In},
+              .buffers = {{&data, sizeof(data)}}));
+        }
+        serviceClose(&editor);
+      }
+      serviceClose(&account);
+      if (why.empty()) break;
+    }
+    return why;
+  }
+
   std::string run(SystemAction action, const std::string& argument) override {
     log_line("[xmb] system action %d", static_cast<int>(action));
     log_flush();
@@ -546,7 +580,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       case SystemAction::edit_user_icon:
         return report("edit icon", pselShowUserIconEditor(uid_value(argument)));
       case SystemAction::edit_user_name:
-        return report("edit nickname", pselShowUserNicknameEditor(uid_value(argument)));
+        return rename_user(uid_value(argument.substr(0, 32)), argument.size() > 32 ? argument.substr(32) : std::string{});
       case SystemAction::browser:
         return browse(argument);
       case SystemAction::internet: {
@@ -598,7 +632,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return {};
   }
 
-  bool keyboard(const std::string& header, std::string& text) override {
+  bool keyboard(const std::string& header, std::string& text, unsigned most) override {
     SwkbdConfig config;
     Result result = swkbdCreate(&config, 0);
     std::array<char, 512> entered{};
@@ -606,7 +640,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       swkbdConfigMakePresetDefault(&config);
       swkbdConfigSetHeaderText(&config, header.c_str());
       swkbdConfigSetInitialText(&config, text.c_str());
-      swkbdConfigSetStringLenMax(&config, 120);
+      swkbdConfigSetStringLenMax(&config, most);
       result = swkbdShow(&config, entered.data(), entered.size());
       swkbdClose(&config);
     }

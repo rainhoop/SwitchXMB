@@ -1,0 +1,49 @@
+# A profile gets a new name with our own keyboard, no window of the console.
+press a
+settle
+press left 2
+settle
+expect users:power
+press down 2
+settle
+expect users:user:00000000000000000000000000000001
+press x
+wait 0.4
+expect panel=
+press down
+expect panel=
+shot user_options
+# nothing entered: nothing happens
+press a
+wait 0.6
+refute dialog
+# spaces go, ten characters stay, whole letters only
+type   Очень длинное имя
+press x
+wait 0.4
+press down
+press a
+wait 0.6
+called edit_user_name 00000000000000000000000000000001Очень длин;
+refute dialog
+# the same name again is not saved, a refused one is reported
+fail 2124-0001
+type rainhoop
+press x
+wait 0.4
+press down
+press a
+wait 0.6
+refute dialog
+type Другое
+press x
+wait 0.4
+press down
+press a
+wait 0.6
+expect dialog
+shot user_refused
+fail -
+press b
+wait 0.4
+refute dialog

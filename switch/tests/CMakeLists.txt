@@ -78,7 +78,7 @@ add_executable(maxmb_content_tests maxmb_content_tests.cpp "${XMB_SRC}/maxmb/con
 target_compile_options(maxmb_content_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(maxmb_content_tests PRIVATE "${XMB_SRC}")
 
-add_executable(video_tests video_tests.cpp "${XMB_SRC}/launcher/video.cpp" "${XMB_SRC}/log.cpp")
+add_executable(video_tests video_tests.cpp "${XMB_SRC}/launcher/video.cpp" "${XMB_SRC}/video_chip_switch.cpp" "${XMB_SRC}/log.cpp")
 target_compile_options(video_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(video_tests PRIVATE XMB_HEADLESS=1 XMB_VERSION="${XMB_VERSION}")
 target_include_directories(video_tests PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")

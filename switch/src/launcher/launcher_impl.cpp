@@ -1904,14 +1904,18 @@ struct Launcher::Impl {
         settings_changed();
         start_loader();
       };
-      item.options = [this, id = user.id] {
+      item.options = [this, id = user.id, name = user.name] {
         Options options;
         options.push_back({S("Изменить значок", "Change icon"), [this, id] {
           run_action(SystemAction::edit_user_icon, id);
           start_loader();
         }});
-        options.push_back({S("Изменить имя", "Change nickname"), [this, id] {
-          run_action(SystemAction::edit_user_name, id);
+        options.push_back({S("Изменить имя", "Change nickname"), [this, id, name] {
+          std::string text = name;
+          if (!platform.keyboard(S("Имя профиля", "Nickname"), text, 10)) return;
+          text = nickname(text);
+          if (text.empty() || text == name) return;
+          run_action(SystemAction::edit_user_name, id + text);
           start_loader();
         }});
         return options;
@@ -6951,6 +6955,22 @@ struct Launcher::Impl {
   float text_width(Style style, const std::string& text) {
     const int id = text_id(style, text);
     return id < 0 ? 0.0f : gfx->text_width(id) / s;
+  }
+
+  // As the console keeps it: up to 10 characters and 31 bytes, no spaces around.
+  static std::string nickname(std::string text) {
+    std::erase_if(text, [](char c) { return static_cast<unsigned char>(c) < 0x20; });
+    text.erase(0, std::min(text.find_first_not_of(' '), text.size()));
+    std::size_t end = 0;
+    for (int i = 0; i < 10 && end < text.size(); ++i) {
+      std::size_t next = end + 1;
+      while (next < text.size() && (static_cast<unsigned char>(text[next]) & 0xC0) == 0x80) ++next;
+      if (next > 31) break;
+      end = next;
+    }
+    text.resize(end);
+    text.resize(text.find_last_not_of(' ') + 1);
+    return text;
   }
 
   static std::size_t utf8_floor(const std::string& text, std::size_t at) {
