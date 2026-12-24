@@ -434,8 +434,9 @@ Screen burn-in reduction	Захист від вигоряння екрана
 Dims the screen when the picture stands still.	Притемнює екран, коли зображення нерухоме.
 Status bar	Рядок стану
 PS3 frame	Рамка PS3
-Plain	Простий
-Strip	Смуга
+Large clock	Великий годинник
+Charge ring	Кільце заряду
+Charge line	Лінія заряду
 Button hints	Підказки кнопок
 Background quality	Якість тла
 Auto lowers the wave resolution when frames are late. Text and icons always stay sharp.	Авто знижує роздільність хвиль, коли кадри запізнюються. Текст і значки завжди чіткі.

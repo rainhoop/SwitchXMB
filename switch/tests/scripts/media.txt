@@ -1,4 +1,4 @@
-# English, strip status bar, optional columns, per-game art, touch.
+# English, charge line in the status bar, optional columns, per-game art, touch.
 settle
 press down
 settle

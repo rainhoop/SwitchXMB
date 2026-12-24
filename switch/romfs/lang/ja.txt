@@ -434,8 +434,9 @@ Screen burn-in reduction	画面の焼き付き軽減
 Dims the screen when the picture stands still.	画面が動かないとき、暗くします。
 Status bar	ステータスバー
 PS3 frame	PS3の枠
-Plain	シンプル
-Strip	帯
+Large clock	大きな時計
+Charge ring	バッテリーの輪
+Charge line	バッテリーの線
 Button hints	ボタンのヒント
 Background quality	背景の品質
 Auto lowers the wave resolution when frames are late. Text and icons always stay sharp.	「自動」は処理が遅れると波の解像度を下げます。文字とアイコンは常に鮮明です。

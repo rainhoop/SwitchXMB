@@ -80,7 +80,7 @@ class TextRenderer {
 
  private:
   static constexpr int kMaxFonts = 5;
-  static constexpr int kMaxStyles = 16;
+  static constexpr int kMaxStyles = 18;
   static constexpr int kMaxLines = 2048;
   static constexpr int kAtlasSize = 2048;
   static constexpr int kMaxGlyphSize = 192;

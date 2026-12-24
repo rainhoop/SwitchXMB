@@ -1,0 +1,9 @@
+# The status bar, run once for each look and once with little left.
+settle
+shot status
+battery 9
+wait 6
+shot status_low
+press left 4
+settle
+shot status_settings

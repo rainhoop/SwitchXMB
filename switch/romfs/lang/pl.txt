@@ -434,8 +434,9 @@ Screen burn-in reduction	Ochrona przed wypalaniem ekranu
 Dims the screen when the picture stands still.	Przyciemnia ekran, gdy obraz się nie zmienia.
 Status bar	Pasek stanu
 PS3 frame	Ramka PS3
-Plain	Zwykły
-Strip	Pas
+Large clock	Duży zegar
+Charge ring	Pierścień ładowania
+Charge line	Linia ładowania
 Button hints	Podpowiedzi przycisków
 Background quality	Jakość tła
 Auto lowers the wave resolution when frames are late. Text and icons always stay sharp.	Automatyczna zmniejsza rozdzielczość fal, gdy klatki się spóźniają. Tekst i ikony są zawsze ostre.

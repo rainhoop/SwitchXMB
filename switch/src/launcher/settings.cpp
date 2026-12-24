@@ -37,7 +37,7 @@ constexpr Field kFields[] = {
     {"system_font", &Settings::system_font, 0, 7},
     {"render_scale", &Settings::render_scale, 0, 100},
     {"antialias", &Settings::antialias, 0, 1},
-    {"status_bar", &Settings::status_style, 0, 2},
+    {"status_look", &Settings::status_style, 0, 3},
     {"battery_percent", &Settings::battery_percent, 0, 1},
     {"hints", &Settings::hints, 0, 1},
     {"startup_mode", &Settings::startup, 0, 2},

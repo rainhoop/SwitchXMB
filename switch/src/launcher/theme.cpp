@@ -75,7 +75,7 @@ constexpr std::initializer_list<const char*> kWaves{"ribbon", "silk",  "threads"
                                                     "none",   "tide",  "dunes",   "pulse",
                                                     "helix",  "bend",  "smoke",   "breeze"};
 constexpr std::initializer_list<const char*> kPanels{"glass", "classic"};
-constexpr std::initializer_list<const char*> kStatus{"frame", "plain", "strip"};
+constexpr std::initializer_list<const char*> kStatus{"frame", "clock", "ring", "line"};
 
 }  // namespace
 

@@ -113,8 +113,8 @@ constexpr std::array<wave_look, 12> kWaveLooks{{
     {1, -0.10f, 0.00f, 0.26f, 0.36f, 1.2f, 0.30f, 0.9f, 1.0f, 0.4f, 0.11f, 0.95f, 1.0f, 0.0f, 2, 0.35f},
 }};
 
-enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kClock, kLockClock, kStyleCount };
-constexpr std::array<int, kStyleCount> kStyleSize{34, 25, 25, 29, 46, 21, 150, 216};
+enum Style { kTitle, kSub, kCategory, kPanel, kBig, kSmall, kClock, kLockClock, kTime, kStyleCount };
+constexpr std::array<int, kStyleCount> kStyleSize{34, 25, 25, 29, 46, 21, 150, 216, 74};
 
 // ------------------------------------------------------------------ model
 struct Icon {
@@ -3451,8 +3451,9 @@ struct Launcher::Impl {
     out.push_back(choice("status", S("Строка состояния", "Status bar"), {}, dot,
                          &Settings::status_style,
                          {{0, S("Рамка, как на PS3", "PS3 frame")},
-                          {1, S("Без рамки", "Plain")},
-                          {2, S("Полоса", "Strip")}}));
+                          {1, S("Крупные часы", "Large clock")},
+                          {2, S("Кольцо заряда", "Charge ring")},
+                          {3, S("Линия заряда", "Charge line")}}));
     out.push_back(toggle("percent", S("Заряд в процентах", "Battery percentage"), {}, dot,
                          &Settings::battery_percent));
     out.push_back(toggle("hints", S("Подсказки кнопок", "Button hints"), {}, dot,
@@ -5051,6 +5052,49 @@ struct Launcher::Impl {
     const float out = smooth(lock_t);
     return {in * out, 34.0f * (1.0f - in) - 90.0f * (1.0f - out)};
   }
+  // "Thursday, 18 December", or without the day of the week. Valid until the next call.
+  std::array<char, 96> long_date_text{};
+  const char* long_date(bool weekday) {
+    static constexpr std::array<std::pair<const char*, const char*>, 12> kMonths{{
+        {"января", "January"}, {"февраля", "February"}, {"марта", "March"}, {"апреля", "April"},
+        {"мая", "May"}, {"июня", "June"}, {"июля", "July"}, {"августа", "August"},
+        {"сентября", "September"}, {"октября", "October"}, {"ноября", "November"}, {"декабря", "December"}}};
+    static constexpr std::array<std::pair<const char*, const char*>, 7> kDays{{
+        {"Воскресенье", "Sunday"}, {"Понедельник", "Monday"}, {"Вторник", "Tuesday"}, {"Среда", "Wednesday"},
+        {"Четверг", "Thursday"}, {"Пятница", "Friday"}, {"Суббота", "Saturday"}}};
+    const auto& month = kMonths[static_cast<std::size_t>(std::clamp(clock.tm_mon, 0, 11))];
+    const auto& day = kDays[static_cast<std::size_t>(std::clamp(clock.tm_wday, 0, 6))];
+    auto& date = long_date_text;
+    // Every language puts the parts in its own order.
+    std::size_t end = 0;
+    const auto add = [&](std::string_view part) {
+      const std::size_t length = std::min(part.size(), date.size() - 1 - end);
+      std::memcpy(date.data() + end, part.data(), length);
+      end += length;
+    };
+    char number[8];
+    std::snprintf(number, sizeof(number), "%d", clock.tm_mday);
+    for (std::string_view order = L("{day}, {date} {month}", "{day}, {month} {date}"); !order.empty();) {
+      const std::size_t close = order[0] == '{' ? order.find('}') : std::string_view::npos;
+      if (close == std::string_view::npos) {
+        add(order.substr(0, 1));
+        order.remove_prefix(1);
+        continue;
+      }
+      const std::string_view part = order.substr(1, close - 1);
+      if (part != "day" || weekday) add(part == "day" ? L(day.first, day.second) : part == "month" ? L(month.first, month.second) : number);
+      order.remove_prefix(close + 1);
+    }
+    std::size_t first = 0;
+    const auto idle = [&](std::size_t at) { return std::strchr(" ,()", date[at]) != nullptr; };
+    if (!weekday) {  // what stood between it and the date
+      while (first < end && idle(first)) ++first;
+      while (end > first && idle(end - 1)) --end;
+    }
+    date[end] = '\0';
+    return date.data() + first;
+  }
+
   void draw_lock() {
     const float a = smooth(lock_t);
     if (a <= 0.004f) return;
@@ -5085,40 +5129,10 @@ struct Launcher::Impl {
     horizontal_gradient(kLeft, kLeft + done, y, y + 2.0f, color{1.0f, 1.0f, 1.0f, 0.25f * line.alpha},
                         color{1.0f, 1.0f, 1.0f, 0.95f * line.alpha});
 
-    static constexpr std::array<std::pair<const char*, const char*>, 12> kMonths{{
-        {"января", "January"}, {"февраля", "February"}, {"марта", "March"}, {"апреля", "April"},
-        {"мая", "May"}, {"июня", "June"}, {"июля", "July"}, {"августа", "August"},
-        {"сентября", "September"}, {"октября", "October"}, {"ноября", "November"}, {"декабря", "December"}}};
-    static constexpr std::array<std::pair<const char*, const char*>, 7> kDays{{
-        {"Воскресенье", "Sunday"}, {"Понедельник", "Monday"}, {"Вторник", "Tuesday"}, {"Среда", "Wednesday"},
-        {"Четверг", "Thursday"}, {"Пятница", "Friday"}, {"Суббота", "Saturday"}}};
-    const auto& month = kMonths[static_cast<std::size_t>(std::clamp(clock.tm_mon, 0, 11))];
-    const auto& day = kDays[static_cast<std::size_t>(std::clamp(clock.tm_wday, 0, 6))];
-    char date[96];
-    // Every language puts the parts in its own order.
-    std::size_t end = 0;
-    const auto add = [&](std::string_view part) {
-      const std::size_t length = std::min(part.size(), sizeof(date) - 1 - end);
-      std::memcpy(date + end, part.data(), length);
-      end += length;
-    };
-    char number[8];
-    std::snprintf(number, sizeof(number), "%d", clock.tm_mday);
-    for (std::string_view order = L("{day}, {date} {month}", "{day}, {month} {date}"); !order.empty();) {
-      const std::size_t close = order[0] == '{' ? order.find('}') : std::string_view::npos;
-      if (close == std::string_view::npos) {
-        add(order.substr(0, 1));
-        order.remove_prefix(1);
-        continue;
-      }
-      const std::string_view part = order.substr(1, close - 1);
-      add(part == "day" ? L(day.first, day.second) : part == "month" ? L(month.first, month.second) : number);
-      order.remove_prefix(close + 1);
-    }
-    date[end] = '\0';
     const LockPart under = lock_part(2);
-    draw_text(kTitle, date, kLeft, 910.0f + under.shift, under.alpha);
+    draw_text(kTitle, long_date(true), kLeft, 910.0f + under.shift, under.alpha);
     if (device.battery >= 0) {
+      char date[96];
       std::snprintf(date, sizeof(date), device.charging ? L("Заряд %d%%, заряжается", "Battery %d%%, charging")
                                                         : L("Заряд %d%%", "Battery %d%%"), device.battery);
       draw_text(kPanel, date, kRight, 910.0f + under.shift, 0.85f * under.alpha, Align::right);
@@ -7689,7 +7703,7 @@ struct Launcher::Impl {
         const float right = panel_t > 0.5f ? kPanelX - 30.0f
                             : item.live    ? kValueX - 64.0f
                             : has_value    ? kValueX - 30.0f
-                            : beside_status ? 1316.0f
+                            : beside_status ? (settings.status_style == 1 ? 1230.0f : 1316.0f)
                             : !item.cover.empty() ? kCoverLeft - 40.0f
                             : item.title_id != 0 && (settings.big_cover != 0 || settings.game_video == 1)
                                 ? kCoverLeft - 40.0f
@@ -8031,32 +8045,153 @@ struct Launcher::Impl {
   }
 
   // ========================================================== status bar
+  color charge_color(float alpha) const {
+    return device.charging        ? color{0.55f, 1.0f, 0.6f, alpha}
+           : device.battery <= 15 ? color{1.0f, 0.42f, 0.36f, alpha}
+                                  : ink(alpha);
+  }
+  // Both end at `x` on the right.
+  void battery_sign(float x, float y, float alpha) {
+    xmb::render::rounded_rect_style shell;
+    shell.corner_radius = 4.0f * s;
+    shell.border_width = 2.0f * s;
+    shell.border_color = ink(alpha);
+    gfx->draw_rounded_rect(box(x - 40.0f, y - 10.0f, 36.0f, 20.0f), color{0, 0, 0, 0}, shell);
+    fill(x - 4.0f, y - 4.0f, 3.0f, 8.0f, ink(alpha));
+    fill(x - 36.5f, y - 6.5f, 29.0f * clamp01(static_cast<float>(device.battery) / 100.0f), 13.0f, charge_color(alpha));
+  }
+  void signal_sign(float x, float y, float alpha) {
+    for (int i = 0; i < 3; ++i) {
+      const float h = 8.0f + 6.0f * static_cast<float>(i);
+      fill(x - 22.0f + 9.0f * static_cast<float>(i), y + 10.0f - h, 6.0f, h,
+           ink(alpha * (i < device.signal ? 1.0f : 0.3f)));
+    }
+  }
+
+  // A line along `at`, 0..1, with soft edges: this mesh has no smoothing of its own.
+  template <int kSteps, typename At>
+  void soft_line(float w, color tone, At at) {
+    std::array<vertex, static_cast<std::size_t>(kSteps) * 18> mesh;
+    std::size_t n = 0;
+    const float edge = 0.8f / s;
+    const std::array<float, 4> across{-w * 0.5f - edge, -w * 0.5f + edge * 0.4f, w * 0.5f - edge * 0.4f, w * 0.5f + edge};
+    const auto put = [&](int step, std::size_t side) {
+      float x = 0.0f, y = 0.0f, nx = 0.0f, ny = 0.0f;
+      at(static_cast<float>(step) / static_cast<float>(kSteps), x, y, nx, ny);
+      color c = tone;
+      if (side == 0 || side == 3) c.a = 0.0f;
+      mesh[n++] = corner((x + nx * across[side]) * s, (y + ny * across[side]) * s, c);
+    };
+    for (int i = 0; i < kSteps; ++i) {
+      for (std::size_t side = 0; side < 3; ++side) {
+        put(i, side); put(i, side + 1); put(i + 1, side);
+        put(i + 1, side); put(i, side + 1); put(i + 1, side + 1);
+      }
+    }
+    gfx->draw_mesh(mesh);
+  }
+  // Turns are counted from the top, clockwise.
+  template <int kSteps>
+  void arc(float cx, float cy, float r, float w, float from, float to, color tone) {
+    soft_line<kSteps>(w, tone, [&](float t, float& x, float& y, float& nx, float& ny) {
+      const float a = mix(from, to, t) * 6.2831853f;
+      nx = std::sin(a);
+      ny = -std::cos(a);
+      x = cx + nx * r;
+      y = cy + ny * r;
+    });
+  }
+  void wifi_sign(float cx, float cy, float alpha) {
+    const float low = cy + 9.0f;
+    const auto lit = [&](int i) { return ink(alpha * (device.signal >= i ? 1.0f : 0.3f)); };
+    arc<12>(cx, low, 1.6f, 3.2f, 0.0f, 1.0f, lit(1));
+    arc<12>(cx, low, 11.0f, 3.0f, -0.125f, 0.125f, lit(2));
+    arc<16>(cx, low, 19.5f, 3.0f, -0.125f, 0.125f, lit(3));
+  }
+
+  // Without a frame: a large clock, a ring or a line that shows the charge.
+  void draw_open_status(int style, float alpha) {
+    constexpr float kRight = 1856.0f;
+    char text[24];
+    if (settings.clock_24h != 0) {
+      std::snprintf(text, sizeof(text), "%d:%02d", clock.tm_hour, clock.tm_min);
+    } else {
+      std::snprintf(text, sizeof(text), "%d:%02d %s", clock.tm_hour % 12 == 0 ? 12 : clock.tm_hour % 12, clock.tm_min,
+                    clock.tm_hour < 12 ? "AM" : "PM");
+    }
+    const std::string date = settings.date_format != 2 ? long_date(style == 1) : "";
+    const bool battery = device.battery >= 0, wifi = device.network == 1;
+    const float charge = clamp01(static_cast<float>(device.battery) / 100.0f);
+    if (style == 1) {
+      draw_text(kTime, text, kRight, 104.0f, alpha, Align::right);
+      constexpr float y = 140.0f;
+      float x = kRight;
+      if (battery) {
+        if (settings.battery_percent != 0) {
+          const std::string percent = std::to_string(device.battery) + "%";
+          draw_text(kSub, percent, x, y + 9.0f, alpha, Align::right);
+          x -= text_width(kSub, percent) + 10.0f;
+        }
+        battery_sign(x, y, alpha);
+        x -= 60.0f;
+      }
+      if (wifi) {
+        signal_sign(x, y, alpha);
+        x -= 46.0f;
+      }
+      draw_text(kSub, date, x, y + 9.0f, alpha, Align::right);
+      return;
+    }
+    if (style == 2) {
+      constexpr float cx = 1816.0f, cy = 100.0f, r = 37.0f;
+      if (battery) arc<72>(cx, cy, r, 6.0f, 0.0f, 1.0f, ink(alpha * 0.28f));
+      if (battery && charge > 0.0f) arc<72>(cx, cy, r, 6.0f, 0.0f, charge, charge_color(alpha));
+      const float minutes = static_cast<float>(clock.tm_min) / 60.0f;
+      const auto hand = [&](float turn, float length, float w) {
+        const float dx = std::sin(turn * 6.2831853f), dy = -std::cos(turn * 6.2831853f);
+        soft_line<1>(w, ink(alpha), [&](float t, float& x, float& y, float& nx, float& ny) {
+          x = cx + dx * mix(-2.5f, length, t);
+          y = cy + dy * mix(-2.5f, length, t);
+          nx = -dy;
+          ny = dx;
+        });
+      };
+      hand((static_cast<float>(clock.tm_hour % 12) + minutes) / 12.0f, 17.0f, 5.0f);
+      hand(minutes, 26.0f, 3.6f);
+      const float x = cx - r - 26.0f;
+      draw_text(kTitle, text, x, date.empty() ? cy + 12.0f : 96.0f, alpha, Align::right);
+      draw_text(kSub, date, x, 128.0f, alpha, Align::right);
+      if (wifi) wifi_sign(x - std::max(text_width(kTitle, text), text_width(kSub, date)) - 42.0f, cy, alpha);
+      return;
+    }
+    const float clock_w = text_width(kTitle, text), date_w = text_width(kSub, date);
+    const float whole = std::max(330.0f, clock_w + (date.empty() ? 0.0f : date_w + 32.0f) + (wifi ? 64.0f : 0.0f));
+    const float left = kRight - whole;
+    draw_text(kTitle, text, left, 94.0f, alpha);
+    // The date stands in the middle of what is free.
+    const float free = whole - clock_w - date_w - (wifi ? 32.0f : 0.0f);
+    draw_text(kSub, date, wifi ? left + clock_w + free * 0.5f : kRight - date_w, 93.0f, alpha);
+    if (wifi) wifi_sign(kRight - 15.0f, 83.0f, alpha);
+    if (!battery) return;
+    xmb::render::rounded_rect_style round;
+    round.corner_radius = 2.5f * s;
+    gfx->draw_rounded_rect(box(left, 112.0f, whole, 5.0f), ink(alpha * 0.28f), round);
+    gfx->draw_rounded_rect(box(left, 112.0f, std::max(5.0f, whole * charge), 5.0f), charge_color(alpha), round);
+  }
+
   void draw_status(float alpha) {
     if (alpha <= 0.004f) return;
-    const int style = settings.status_style;
+    if (settings.status_style != 0) return draw_open_status(settings.status_style, alpha);
     const float y = 111.0f;
-    if (glass() && style == 0) pane(1336.0f, 79.0f, 640.0f, 64.0f, 20.0f, alpha, 0.20f);
-    if (glass() && style == 2) pane(-60.0f, 79.0f, 2040.0f, 64.0f, 20.0f, alpha, 0.20f);
     if (glass()) {
-      // the pane has its own edges
-    } else if (style == 0) {
+      pane(1336.0f, 79.0f, 640.0f, 64.0f, 20.0f, alpha, 0.20f);  // it has its own edges
+    } else {
       xmb::render::rounded_rect_style frame;
       frame.corner_radius = 4.0f * s;
       frame.border_width = 2.0f * s;
       frame.border_color = color{1.0f, 1.0f, 1.0f, 0.42f * alpha};
       gfx->draw_rounded_rect(box(1336.0f, 83.0f, 640.0f, 56.0f),
                              color{1.0f, 1.0f, 1.0f, 0.05f * alpha}, frame);
-    } else if (style == 2) {
-      fill(0.0f, 83.0f, 1920.0f, 56.0f, color{1.0f, 1.0f, 1.0f, 0.07f * alpha});
-      fill(0.0f, 83.0f, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.22f * alpha});
-      fill(0.0f, 137.0f, 1920.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.22f * alpha});
-    }
-    if (style == 2) {
-      if (!columns.empty()) {
-        const Column& column = columns[static_cast<std::size_t>(category)];
-        draw_icon(column.icon, 150.0f, y, 50.0f, alpha);
-        draw_text(kPanel, column.label, 186.0f, y + 10.0f, alpha);
-      }
     }
     // Analogue clock face, then date and time to its left.
     const float cx = 1797.0f;
@@ -8107,26 +8242,10 @@ struct Launcher::Impl {
         draw_text(kSub, percent, x, y + 9.0f, alpha, Align::right);
         x -= text_width(kSub, percent) + 12.0f;
       }
-      xmb::render::rounded_rect_style shell;
-      shell.corner_radius = 4.0f * s;
-      shell.border_width = 2.0f * s;
-      shell.border_color = ink(alpha);
-      gfx->draw_rounded_rect(box(x - 40.0f, y - 10.0f, 36.0f, 20.0f), color{0, 0, 0, 0}, shell);
-      fill(x - 4.0f, y - 4.0f, 3.0f, 8.0f, ink(alpha));
-      const float level = clamp01(static_cast<float>(device.battery) / 100.0f);
-      const color charge = device.charging        ? color{0.55f, 1.0f, 0.6f, alpha}
-                           : device.battery <= 15 ? color{1.0f, 0.42f, 0.36f, alpha}
-                                                  : ink(alpha);
-      fill(x - 36.5f, y - 6.5f, 29.0f * level, 13.0f, charge);
+      battery_sign(x, y, alpha);
       x -= 62.0f;
     }
-    if (device.network == 1) {
-      for (int i = 0; i < 3; ++i) {
-        const float h = 8.0f + 6.0f * static_cast<float>(i);
-        fill(x - 22.0f + 9.0f * static_cast<float>(i), y + 10.0f - h, 6.0f, h,
-             ink(alpha * (i < device.signal ? 1.0f : 0.3f)));
-      }
-    }
+    if (device.network == 1) signal_sign(x, y, alpha);
   }
 
   // ============================================================== panels

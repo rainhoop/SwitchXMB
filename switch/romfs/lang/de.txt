@@ -434,8 +434,9 @@ Screen burn-in reduction	Einbrennschutz
 Dims the screen when the picture stands still.	Dunkelt den Bildschirm ab, wenn das Bild stillsteht.
 Status bar	Statusleiste
 PS3 frame	PS3-Rahmen
-Plain	Schlicht
-Strip	Streifen
+Large clock	Große Uhr
+Charge ring	Ladering
+Charge line	Ladelinie
 Button hints	Tastenhinweise
 Background quality	Hintergrundqualität
 Auto lowers the wave resolution when frames are late. Text and icons always stay sharp.	Automatisch senkt die Auflösung der Wellen, wenn Bilder zu spät kommen. Text und Symbole bleiben immer scharf.

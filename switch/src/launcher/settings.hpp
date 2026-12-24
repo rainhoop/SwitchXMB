@@ -23,7 +23,7 @@ struct Settings {
   // Display
   int render_scale = 0;    // 0 auto, else percent (100 / 75 / 50)
   int antialias = 1;
-  int status_style = 0;    // 0 frame, 1 plain, 2 strip
+  int status_style = 0;    // 0 frame, 1 large clock, 2 charge ring, 3 charge line
   int battery_percent = 1;
   int hints = 1;
   int startup = 1;         // 0 off, 1 short, 2 full with the warning

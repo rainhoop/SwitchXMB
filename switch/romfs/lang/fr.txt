@@ -434,8 +434,9 @@ Screen burn-in reduction	Réduction du marquage de l'écran
 Dims the screen when the picture stands still.	Assombrit l'écran quand l'image ne bouge pas.
 Status bar	Barre d'état
 PS3 frame	Cadre PS3
-Plain	Sans cadre
-Strip	Bande
+Large clock	Grande horloge
+Charge ring	Anneau de charge
+Charge line	Ligne de charge
 Button hints	Aide des boutons
 Background quality	Qualité du fond
 Auto lowers the wave resolution when frames are late. Text and icons always stay sharp.	En auto, la résolution des vagues baisse si des images arrivent en retard. Texte et icônes restent nets.

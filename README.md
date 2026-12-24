@@ -177,7 +177,7 @@ speed=100          0–200
 brightness=100     40–140
 sparks=1           0 or 1
 panels=glass       glass (with blur) or classic
-status=frame       frame, plain or strip
+status=frame       frame, clock, ring or line
 icons=color        the icons in icons/ have colours; without this line they are painted in ink
 icon_set=          folder of another theme to take icons from, or standard
 ```

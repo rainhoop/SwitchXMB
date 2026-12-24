@@ -79,7 +79,7 @@ if [ "${XMB_WITH_MEDIA:-0}" = 1 ]; then
   : >"$data/titles/0100000000010000/music.ogg"
   cp "$DIR/sdmc:/icons/4.png" "$data/content/Эмуляторы/Мой эмулятор/icon.png"
   : >"$data/content/Эмуляторы/Мой эмулятор/intro.mp4"
-  printf 'status_bar=2\nstartup_mode=0\nlanguage=2\n' >"$data/config.txt"
+  printf 'status_look=3\nstartup_mode=0\nlanguage=2\n' >"$data/config.txt"
 else  # the other scripts count the columns without these two
   printf 'photo_tab=0\nmusic_tab=0\n' >"$DIR/sdmc:/switch/SwitchXMB/config.txt"
 fi

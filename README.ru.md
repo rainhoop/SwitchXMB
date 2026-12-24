@@ -193,7 +193,7 @@ speed=100          0–200
 brightness=100     40–140
 sparks=1           0 или 1
 panels=glass       glass (с размытием) или classic
-status=frame       frame, plain или strip
+status=frame       frame, clock, ring или line
 icons=color        значки в папке icons/ цветные; без строки они красятся в ink
 icon_set=          папка другой темы, из которой взять значки, или standard
 ```

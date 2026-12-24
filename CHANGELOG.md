@@ -3,6 +3,12 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.3
+
+- Three new status bars without a frame: Large clock, Charge ring and Charge line. They replace "Plain" and "Strip";
+  the PS3 frame stays as it was
+- Settings → Menu Settings → Status bar. In a theme: `status=frame`, `clock`, `ring` or `line`
+
 ## 1.15.2
 
 - The suspended game or app stands out in every view: a mint frame that breathes slowly and a sign in the corner

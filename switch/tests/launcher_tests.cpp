@@ -335,12 +335,12 @@ int main() {
         "text settings survive a reload");
 
   // A damaged file must never break the start.
-  write(config, "color=999\nsort=abc\nstatus_style=-5\nnonsense\n=\nrender_scale=1\n");
+  write(config, "color=999\nsort=abc\nstatus_look=-5\nnonsense\n=\nrender_scale=1\n");
   Settings broken;
   load_settings(broken);
   check(broken.color >= -1 && broken.color <= 17, "colour is kept in range");
   check(broken.sort == 0, "non-numeric value falls back");
-  check(broken.status_style >= 0 && broken.status_style <= 2, "style is kept in range");
+  check(broken.status_style >= 0 && broken.status_style <= 3, "style is kept in range");
   check(broken.render_scale == 0 || broken.render_scale >= 50, "render scale is sane");
 
   Theme made;
