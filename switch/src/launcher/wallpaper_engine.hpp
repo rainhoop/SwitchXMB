@@ -7,7 +7,7 @@
 
 namespace xmb {
 
-// A folder of Wallpaper Engine copied to the card, as Steam keeps it.
+// A wallpaper in a folder of its own: project.json and its files.
 struct EngineWallpaper {
   enum class Kind { film, scene, missing, other };  // missing: its file is not there; other: web pages and programs
   Kind kind = Kind::other;

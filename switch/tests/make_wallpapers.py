@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Folders as Wallpaper Engine keeps them, made from nothing: make_wallpapers.py DIR"""
+"""Folders with wallpapers, made from nothing: make_wallpapers.py DIR"""
 import json
 import pathlib
 import struct
