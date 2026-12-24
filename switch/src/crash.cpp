@@ -28,7 +28,6 @@ std::atomic<std::size_t> g_free_heap{0};
 
 namespace {
 
-constexpr const char* kPath = "/switch/SwitchXMB/crash.txt";
 std::atomic<bool> g_failed{false};
 UEvent g_event;
 Thread g_guard;
@@ -70,12 +69,15 @@ void add_calls(u64 frame) {
 }
 
 void write_report() {
+  if (!log_file_open()) return;  // turned off in the settings
+  char path[FS_MAX_PATH] = "";
+  std::snprintf(path, sizeof(path), "/switch/SwitchXMB/logs/crash_%s.txt", log_stamp());
   FsFileSystem* card = fsdevGetDeviceFileSystem("sdmc");
   if (card == nullptr) return;
-  (void)fsFsDeleteFile(card, kPath);
+  (void)fsFsDeleteFile(card, path);
   FsFile file;
-  if (R_FAILED(fsFsCreateFile(card, kPath, static_cast<s64>(g_used), 0)) ||
-      R_FAILED(fsFsOpenFile(card, kPath, FsOpenMode_Write, &file))) {
+  if (R_FAILED(fsFsCreateFile(card, path, static_cast<s64>(g_used), 0)) ||
+      R_FAILED(fsFsOpenFile(card, path, FsOpenMode_Write, &file))) {
     return;
   }
   (void)fsFileWrite(&file, 0, g_text, g_used, FsWriteOption_Flush);

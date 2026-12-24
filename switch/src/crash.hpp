@@ -1,5 +1,5 @@
 #pragma once
-// When the program fails: writes /switch/SwitchXMB/crash.txt and ends the
+// When the program fails: writes /switch/SwitchXMB/logs/crash_<date>.txt and ends the
 // process quietly. The usual way ends in an error screen of the whole console;
 // this way the service of the HOME menu opens the menu again.
 

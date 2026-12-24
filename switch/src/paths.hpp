@@ -17,5 +17,9 @@ inline constexpr const char* kMusicDir = XMB_DATA_DIR "/music";
 inline constexpr const char* kContentDir = XMB_DATA_DIR "/content";
 inline constexpr const char* kThemeDir = XMB_DATA_DIR "/themes";
 inline constexpr const char* kPlaylistDir = XMB_DATA_DIR "/playlists";
+inline constexpr const char* kWallpaperDir = XMB_DATA_DIR "/wallpapers";
+inline constexpr const char* kStartupDir = XMB_DATA_DIR "/startup";
 inline constexpr const char* kThumbDir = XMB_DATA_DIR "/cache/thumbs";
+inline constexpr const char* kCoverDir = XMB_DATA_DIR "/cache/covers";
+inline constexpr const char* kSceneDir = XMB_DATA_DIR "/cache/scenes";
 }  // namespace xmb

@@ -777,3 +777,5 @@ Line	Ligne
 Tunnel	Tunnel
 Cascade	Cascade
 Parting	Séparation
+Logs	Journaux
+Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 20 starts are kept.	Notes sur le menu et ses plantages, dans /switch/SwitchXMB/logs. Les 20 derniers démarrages sont conservés.

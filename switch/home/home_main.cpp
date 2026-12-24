@@ -10,11 +10,13 @@
 #include "install.hpp"
 #include "jukebox.hpp"
 #include "log.hpp"
+#include "log_files.hpp"
 #include "supervisor.hpp"
 
 #include <switch.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -36,14 +38,26 @@ void __appExit(void);
 namespace {
 
 constexpr const char* kData = "sdmc:/switch/SwitchXMB/system";
-constexpr const char* kLog = "sdmc:/switch/SwitchXMB/home.log";
+constexpr const char* kLog = "sdmc:/switch/SwitchXMB/logs/home.log";
+constexpr const char* kLogBefore = "sdmc:/switch/SwitchXMB/logs/home-before.log";
+constexpr const char* kLogOnce = "sdmc:/switch/SwitchXMB/home.log";  // up to 1.15.3
+constexpr const char* kCardCheck = "sdmc:/switch/SwitchXMB/system/card.txt";
 constexpr const char* kStarts = "sdmc:/switch/SwitchXMB/system/starts.txt";
 constexpr const char* kMusic = "sdmc:/switch/SwitchXMB/system/music.txt";
 constexpr const char* kSelf = "sdmc:/atmosphere/contents/0100000000001000/exefs.nsp";
 
 Result g_applet = 0, g_ns = 0, g_account = 0, g_pm = 0, g_card = 0, g_psm = 0, g_time = 0;
 
+std::atomic<bool> g_logs{true};
+
+// Read again whenever a window closes: only the menu changes the setting.
+void check_logs() {
+  g_logs = xmb::logs_wanted();
+  if (g_logs) mkdir(xmb::kLogDir, 0777);
+}
+
 [[gnu::format(printf, 1, 2)]] void write_log(const char* format, ...) {
+  if (!g_logs) return;
   std::FILE* file = std::fopen(kLog, "a");
   if (file == nullptr) return;
   const u64 ms = armTicksToNs(armGetSystemTick()) / 1'000'000;
@@ -336,7 +350,7 @@ class Console final : public xmb::home::Host {
   static bool card_answers() {
     for (int attempt = 0; attempt < 10; ++attempt) {
       if (attempt > 0) svcSleepThread(300'000'000);
-      if (std::FILE* file = std::fopen(kLog, "a"); file != nullptr) {
+      if (std::FILE* file = std::fopen(kCardCheck, "w"); file != nullptr) {
         const bool written = std::fputc('\n', file) != EOF && std::fflush(file) == 0;
         if (std::fclose(file) == 0 && written) return true;
       }
@@ -394,6 +408,7 @@ class Console final : public xmb::home::Host {
     appletHolderClose(&applet_);
     applet_ = {};
     open_ = false;
+    check_logs();
   }
 
   std::uint32_t title_start(const xmb::home::Request& request) override {
@@ -707,8 +722,15 @@ int main() {
   mkdir("sdmc:/switch", 0777);
   mkdir("sdmc:/switch/SwitchXMB", 0777);
   mkdir(kData, 0777);
-  struct stat info {};
-  if (stat(kLog, &info) == 0 && info.st_size > 256 * 1024) std::remove(kLog);
+  check_logs();
+  if (g_logs) {
+    std::rename(kLogOnce, kLog);  // stays where it is when there is a new one
+    struct stat info {};
+    if (stat(kLog, &info) == 0 && info.st_size > 256 * 1024) {
+      std::remove(kLogBefore);
+      std::rename(kLog, kLogBefore);
+    }
+  }
   const u32 version = hosversionGet();
   write_log("---- SwitchXMB " XMB_VERSION " as the HOME menu, firmware %u.%u.%u", HOSVER_MAJOR(version),
             HOSVER_MINOR(version), HOSVER_MICRO(version));

@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.4
+
+- The logs have a folder of their own, `/switch/SwitchXMB/logs/`, with a file for each of the last 20 starts and for each
+  crash. Before, only the last two starts were kept
+- Settings → Menu Settings → Logs turns them off
+- Every folder for your files (`wallpapers`, `startup`, `themes`, `music` and the others) is made at the start
+
 ## 1.15.3
 
 - Three new status bars without a frame: Large clock, Charge ring and Charge line. They replace "Plain" and "Strip";

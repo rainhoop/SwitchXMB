@@ -20,7 +20,6 @@
 namespace xmb {
 namespace {
 
-constexpr const char* kCoverDir = XMB_DATA_DIR "/cache/covers";
 constexpr const char* kIndexFile = XMB_DATA_DIR "/cache/music.txt";
 constexpr const char* kIndexTemp = XMB_DATA_DIR "/cache/music.tmp";
 constexpr const char* kIndexHead = "SwitchXMB music 1";

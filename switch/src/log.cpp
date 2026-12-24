@@ -3,28 +3,33 @@
 #endif
 #include "log.hpp"
 
-#include "paths.hpp"
+#include "log_files.hpp"
 
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <condition_variable>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
 
-constexpr const char* kLogDir = xmb::kDataDir;
-constexpr const char* kLogPath = XMB_DATA_DIR "/log.txt";
-// The run before this one: the log that tells why it ended.
-constexpr const char* kLastPath = XMB_DATA_DIR "/log-before.txt";
+constexpr std::size_t kKeptLogs = 20;
+constexpr std::size_t kKeptCrashes = 10;
 
 FILE* g_log = nullptr;
+char g_stamp[32] = "";
+char g_path[128] = "";
+bool g_collect = false;  // guarded by g_log_mutex: lines go to the file
 std::mutex g_log_mutex;  // loader threads log too
 // The card may take its time: a thread of its own writes what has come together.
 std::mutex g_file_mutex;
@@ -44,6 +49,36 @@ void write_pending() {
   std::fwrite(lines.data(), 1, lines.size(), g_log);
   std::fflush(g_log);
 }
+
+// Dates in the names sort by age.
+void remove_oldest(std::vector<std::string>& names, std::size_t kept) {
+  if (names.size() <= kept) return;
+  std::sort(names.begin(), names.end());
+  for (std::size_t i = 0; i < names.size() - kept; ++i) {
+    std::remove((std::string(xmb::kLogDir) + "/" + names[i]).c_str());
+  }
+}
+
+void tidy() {
+  // Older versions kept them beside the settings.
+  for (const char* name : {"log.txt", "log-before.txt", "crash.txt"}) {
+    std::rename((std::string(xmb::kDataDir) + "/" + name).c_str(), (std::string(xmb::kLogDir) + "/" + name).c_str());
+  }
+  std::vector<std::string> logs, crashes;
+  DIR* folder = opendir(xmb::kLogDir);
+  if (folder == nullptr) return;
+  const std::string_view own = std::string_view(g_path).substr(std::strlen(xmb::kLogDir) + 1);
+  while (const dirent* entry = readdir(folder)) {
+    const std::string_view name = entry->d_name;
+    if (name == own) continue;  // the clock may have been set back
+    if (name.starts_with("menu_")) logs.emplace_back(name);
+    if (name.starts_with("crash_")) crashes.emplace_back(name);
+  }
+  closedir(folder);
+  remove_oldest(logs, kKeptLogs - 1);
+  remove_oldest(crashes, kKeptCrashes);
+}
+
 bool g_atexit_registered = false;
 char g_tail[3072] = "";
 std::size_t g_tail_used = 0;
@@ -66,13 +101,32 @@ void keep(const char* line) {
 
 void open_log() {
   mkdir("sdmc:/switch", 0777);
-  mkdir(kLogDir, 0777);
-  std::remove(kLastPath);
-  std::rename(kLogPath, kLastPath);
-  g_log = std::fopen(kLogPath, "w");
-  if (g_log != nullptr && !g_writer.joinable()) {
+  mkdir(xmb::kDataDir, 0777);
+  const std::time_t now = std::time(nullptr);
+  std::tm when{};
+  localtime_r(&now, &when);
+  std::strftime(g_stamp, sizeof(g_stamp), "%Y-%m-%d_%H-%M-%S", &when);
+  std::snprintf(g_path, sizeof(g_path), "%s/menu_%s.txt", xmb::kLogDir, g_stamp);
+  log_to_file(xmb::logs_wanted());
+}
+
+void log_to_file(bool on) {
+  {
+    const std::lock_guard lock(g_log_mutex);
+    if (on == g_collect) return;
+  }
+  if (!on) return close_log();
+  mkdir(xmb::kLogDir, 0777);
+  g_log = std::fopen(g_path, "a");
+  if (g_log == nullptr) return;
+  {
+    const std::lock_guard lock(g_log_mutex);
+    g_collect = true;
+  }
+  if (!g_writer.joinable()) {
     g_log_over = false;
     g_writer = std::thread([] {
+      tidy();
       std::unique_lock lock(g_log_mutex);
       while (!g_log_over) {
         g_log_wake.wait(lock, [] { return g_log_over || !g_pending.empty(); });
@@ -94,6 +148,7 @@ void close_log() {
   {
     const std::lock_guard lock(g_log_mutex);
     g_log_over = true;
+    g_collect = false;
   }
   g_log_wake.notify_all();
   if (g_writer.joinable()) g_writer.join();
@@ -119,6 +174,8 @@ void log_flush() {
 
 const char* log_tail() { return g_tail; }
 
+const char* log_stamp() { return g_stamp; }
+
 void log_line(const char* format, ...) {
   char buffer[1024];
 
@@ -133,7 +190,7 @@ void log_line(const char* format, ...) {
   std::fputc('\n', stdout);
   std::fflush(stdout);
 
-  if (g_log != nullptr) {
+  if (g_collect) {
     g_pending += buffer;
     g_pending += '\n';
     g_log_wake.notify_one();

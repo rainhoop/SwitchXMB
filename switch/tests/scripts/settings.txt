@@ -113,6 +113,18 @@ press down 2
 press a
 settle
 shot english
+press down 7
+settle
+expect settings/columns:logs
+press a
+press down
+press a
+settle
+shot logs_off
+press a
+press up
+press a
+settle
 press b
 settle
 press down 5

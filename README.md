@@ -96,8 +96,9 @@ player (L and R change the song, Y pauses). The console falls asleep by itself w
 after the time set in Sound Settings → Music with the screen off, where this can also be turned off. Without the
 replacement the player's options menu (X) has "Turn the screen off".
 
-The log of the service is `/switch/SwitchXMB/home.log`; the log of the previous start of the menu is `log-before.txt`
-and a crash report of the menu is `crash.txt`, in the same folder.
+The logs are in `/switch/SwitchXMB/logs/`: `menu_<date>_<time>.txt` for each of the last 20 starts of the menu,
+`crash_<date>_<time>.txt` for a crash of the menu and `home.log` of the service. Settings → Menu Settings → Logs turns them
+off.
 
 ## Updates
 
@@ -130,7 +131,7 @@ A touch chooses a row, a second one opens it, a long one shows its options.
 
 ## Your own files
 
-Everything is in `/switch/SwitchXMB/` on the SD card.
+Everything is in `/switch/SwitchXMB/` on the SD card. The folders are made at the first start.
 
 | Path | What for |
 |---|---|
@@ -144,7 +145,7 @@ Everything is in `/switch/SwitchXMB/` on the SD card.
 | `content/<Section>/` | Your own section of the menu: folders with `item.json` as in MaXMB |
 | `music/` (and `/music` in the root of the card) | The Music section. The cover comes from the file or from `cover.jpg` beside it |
 | `playlists/` | Playlists made in SwitchXMB, as `.m3u8` |
-| `log.txt` | Log of the last start |
+| `logs/` | Logs of the last 20 starts and crash reports |
 
 The ID of a game is in its options, under "Information".
 

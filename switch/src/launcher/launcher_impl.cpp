@@ -90,8 +90,6 @@ constexpr int kPanelRows = 12;
 constexpr int kGridColumns = 5;
 constexpr float kMiddleY = 540.0f;     // middle of the screen: the cover and the film
 constexpr float kCoverLeft = 1390.0f;  // large cover of the focused game
-constexpr const char* kWallpaperDir = XMB_DATA_DIR "/wallpapers";
-constexpr const char* kSceneDir = XMB_DATA_DIR "/cache/scenes";
 constexpr const char* kVideoTrial = XMB_DATA_DIR "/cache/video_chip.txt";
 
 // Shapes for shaders/silk.vert, in the order of Settings::waves.
@@ -363,7 +361,6 @@ std::string find_media(std::uint64_t id, std::initializer_list<const char*> name
 }
 
 // No game at all, 0, stands for the startup screen.
-constexpr const char* kStartupDir = XMB_DATA_DIR "/startup";
 std::string title_folder_of(std::uint64_t id) {
   if (id == 0) return kStartupDir;
   char folder[96];
@@ -1532,6 +1529,7 @@ struct Launcher::Impl {
   }
 
   void keep_settings() {
+    log_to_file(settings.logs != 0);
     chores.add([this, copy = settings] {
       if (!save_settings(copy)) save_failed = true;
     });
@@ -3611,6 +3609,10 @@ struct Launcher::Impl {
                          S("Плеер: песни из /music и /switch/SwitchXMB/music.",
                            "Player for the songs in /music and /switch/SwitchXMB/music."),
                          dot, &Settings::show_music));
+    out.push_back(toggle("logs", S("Журналы", "Logs"),
+                         S("Записи о работе меню и сбоях, в /switch/SwitchXMB/logs. Хранятся последние 20 запусков.",
+                           "Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 20 starts are kept."),
+                         dot, &Settings::logs));
     return out;
   }
 

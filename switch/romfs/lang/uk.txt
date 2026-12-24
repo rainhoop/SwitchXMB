@@ -777,3 +777,5 @@ Line	Лінія
 Tunnel	Тунель
 Cascade	Каскад
 Parting	Роз’їзд
+Logs	Журнали
+Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 20 starts are kept.	Записи про роботу меню та збої, у /switch/SwitchXMB/logs. Зберігаються останні 20 запусків.

@@ -1,12 +1,13 @@
 // libnx implementation of xmb::Platform.
 //
 // Services are opened once and stay open; every call logs its result code, so
-// a log.txt from a console shows exactly which request was refused.
+// a log from a console shows exactly which request was refused.
 
 #include "platform_switch.hpp"
 
 #include "artwork.hpp"
 #include "updates.hpp"
+#include "launcher/settings.hpp"
 #include "log.hpp"
 #include "launcher/text.hpp"
 #include "memory_stats.hpp"
@@ -149,11 +150,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       }
       setExit();
     }
-    for (const char* folder :
-         {"sdmc:/switch", kDataDir, XMB_DATA_DIR "/cache", kIconCacheDir, kNroCacheDir,
-          kUserCacheDir, kArtCacheDir, kTitleDir, kMusicDir, kPlaylistDir, kContentDir, kThemeDir}) {
-      mkdir(folder, 0777);
-    }
+    make_folders();
     open_audio();
     const AppletType type = appletGetAppletType();
     application_ = type == AppletType_Application || type == AppletType_SystemApplication;

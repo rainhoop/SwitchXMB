@@ -4,6 +4,8 @@
 #include "image_file.hpp"
 #include "image_texture.hpp"
 #include "launcher/flight.hpp"
+#include "log.hpp"
+#include "log_files.hpp"
 #include "launcher/library.hpp"
 #include "launcher/p3t.hpp"
 #include "launcher/scene.hpp"
@@ -24,10 +26,12 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <new>
 #include <sstream>
 #include <string>
+#include <vector>
 
 // The largest piece of memory our own code asks for.
 std::size_t g_largest = 0;
@@ -307,9 +311,72 @@ void test_flight() {
     check(ends, (name + " ends with the menu in its place").c_str());
   }
 }
+
+std::vector<std::string> names_in(const char* folder) {
+  std::vector<std::string> out;
+  for (const auto& entry : std::filesystem::directory_iterator(folder)) out.push_back(entry.path().filename().string());
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+void test_logs() {
+  using namespace xmb;
+  const std::string data = kDataDir, logs = kLogDir;
+  mkdir("sdmc:/switch", 0777);
+  mkdir(kDataDir, 0777);
+  std::filesystem::remove_all(logs);
+  std::remove((data + "/config.txt").c_str());
+  write(data + "/log.txt", "old");
+  write(data + "/crash.txt", "old crash");
+  mkdir(kLogDir, 0777);
+  for (int i = 10; i < 35; ++i) write(logs + "/menu_2020-01-01_00-00-" + std::to_string(i) + ".txt", "x");
+  for (int i = 10; i < 25; ++i) write(logs + "/crash_2020-01-01_00-00-" + std::to_string(i) + ".txt", "x");
+  write(logs + "/menu_2099-01-01_00-00-00.txt", "the clock was wrong");
+
+  open_log();
+  const std::string own = logs + "/menu_" + log_stamp() + ".txt";
+  log_line("first");
+  log_to_file(false);
+  log_line("hidden");
+  check(!log_file_open() && std::string(log_tail()).find("hidden") != std::string::npos, "turned off, the log stays in memory");
+  log_to_file(true);
+  log_to_file(true);
+  log_line("second");
+  close_log();
+  check(contents(own) == "first\nsecond\n", "the log goes on in the same file");
+  std::size_t menus = 0, crashes = 0;
+  const std::vector<std::string> names = names_in(kLogDir);
+  for (const std::string& name : names) {
+    menus += name.starts_with("menu_");
+    crashes += name.starts_with("crash_");
+  }
+  check(menus == 20 && crashes == 10, "the last 20 logs and 10 reports are kept");
+  check(std::find(names.begin(), names.end(), "menu_2020-01-01_00-00-10.txt") == names.end() &&
+            std::find(names.begin(), names.end(), "menu_2020-01-01_00-00-34.txt") != names.end(), "the oldest go first");
+  check(contents(logs + "/log.txt") == "old" && contents(logs + "/crash.txt") == "old crash" &&
+            contents(data + "/log.txt").empty(), "files of older versions move into the folder");
+
+  std::filesystem::remove_all(logs);
+  write(data + "/config.txt", "sort=1\nlogs=0\n");
+  open_log();
+  log_line("nothing");
+  close_log();
+  check(!std::filesystem::exists(logs), "turned off in the settings, no file and no folder");
+  std::remove((data + "/config.txt").c_str());
+
+  make_folders();
+  bool all = true;
+  for (const char* folder : {kWallpaperDir, kStartupDir, kThemeDir, kTitleDir, kMusicDir, kContentDir, kPlaylistDir,
+                             kSceneDir, kCoverDir, kThumbDir}) {
+    all = all && std::filesystem::is_directory(folder);
+  }
+  check(all, "every folder is made");
+}
+
 int main() {
   using namespace xmb;
   test_flight();
+  test_logs();
   mkdir("sdmc:/switch", 0777);
   mkdir(kLegacyDir, 0777);
   const std::string config = std::string(kDataDir) + "/config.txt";

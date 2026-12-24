@@ -59,6 +59,7 @@ struct Settings {
   // Optional columns
   int show_photo = 1;
   int show_music = 1;
+  int logs = 1;            // files in logs/, see log_files.hpp
   std::string steamgriddb_key;
   std::string active_user;
   std::string theme;       // folder of the chosen theme, "" = standard look
@@ -69,6 +70,9 @@ struct Settings {
   std::string update_later;   // updates that were put off
   std::string wallpaper;   // picture file, "" = background.png in the data folder
 };
+
+// Every folder the launcher reads or writes, so that files have a place to go.
+void make_folders();
 
 void load_settings(Settings& out);
 bool save_settings(const Settings& settings);
