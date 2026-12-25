@@ -1562,7 +1562,7 @@ struct Launcher::Impl {
     if (theme.path != settings.theme || other) timed("a new theme", [&] { load_current_theme(); });
     if (other) themes_known = false;
     if (other && !columns.empty()) refresh();
-    load_icons();
+    if (icons_read != settings.icons) load_icons();  // reads the card
     start_music();
     platform.set_volumes(settings.ui_volume, settings.music_volume);
     focus_done = false;  // artwork or game music may have been switched
@@ -1589,7 +1589,9 @@ struct Launcher::Impl {
   }
 
   // The icons come from the theme unless another set was chosen.
+  std::optional<std::string> icons_read;  // the choice they were loaded for
   void load_icons() {
+    icons_read = settings.icons;
     const std::string& wanted = settings.icons.empty() ? theme.icon_set : settings.icons;
     Theme from;
     if (wanted.empty()) {
@@ -2538,6 +2540,7 @@ struct Launcher::Impl {
                             "Videos, scenes and pictures from /switch/SwitchXMB/wallpapers, and album screenshots."),
                           dot, &Impl::picture_items);
     picture.open = [this, open = picture.open] {
+      read_wallpapers();
       Level level = open();
       level.mode = Mode::grid;
       level.cell_aspect = 16.0f / 9.0f;
@@ -2579,9 +2582,32 @@ struct Launcher::Impl {
     return ext == ".mp4" || ext == ".webm" || ext == ".mkv";
   }
 
+  // What lies on the card, read when the list opens. A choice builds the list again,
+  // and reading the folder in that frame stopped the menu for half a second (1.15.9).
+  struct CardWallpapers {
+    std::vector<EngineWallpaper> packages;
+    std::vector<std::string> films, pictures, own;  // names; own: next to the settings
+  } on_card;
+  void read_wallpapers() {
+    on_card = {};
+    on_card.packages = list_engine_wallpapers(kWallpaperDir);
+    for (DirEntry& entry : list_directory(kWallpaperDir)) {
+      if (entry.directory) continue;
+      const std::string ext = lower_extension(entry.name);
+      if (is_film(entry.name)) {
+        on_card.films.push_back(std::move(entry.name));
+      } else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg") {
+        on_card.pictures.push_back(std::move(entry.name));
+      }
+    }
+    for (const char* name : {"background.png", "background.jpg", "background.jpeg"}) {
+      if (file_exists(std::string(kDataDir) + "/" + name)) on_card.own.emplace_back(name);
+    }
+  }
+
   // Films and scenes in their folders, and films that lie there alone.
   void add_moving(std::vector<Item>& out) {
-    for (const EngineWallpaper& one : list_engine_wallpapers(kWallpaperDir)) {
+    for (const EngineWallpaper& one : on_card.packages) {
       const bool film = one.kind == EngineWallpaper::Kind::film;
       const std::string picture = !one.preview.empty() ? one.preview : film ? one.file : std::string{};
       const std::string made = film ? one.file : scene_picture(one.folder);
@@ -2595,10 +2621,9 @@ struct Launcher::Impl {
       item.star = settings.picture != 0 && settings.wallpaper == made;
       out.push_back(std::move(item));
     }
-    for (const DirEntry& entry : list_directory(kWallpaperDir)) {
-      if (entry.directory || !is_film(entry.name)) continue;
-      const std::string path = std::string(kWallpaperDir) + "/" + entry.name;
-      Item item = action(path.c_str(), entry.name.substr(0, entry.name.rfind('.')), S("Видео", "Video"),
+    for (const std::string& name : on_card.films) {
+      const std::string path = std::string(kWallpaperDir) + "/" + name;
+      Item item = action(path.c_str(), name.substr(0, name.rfind('.')), S("Видео", "Video"),
                          Icon{path, false, true, 16.0f / 9.0f},
                          [this, path] { use_engine({EngineWallpaper::Kind::film, path, {}, path, {}}); });
       item.star = settings.picture != 0 && settings.wallpaper == path;
@@ -2668,6 +2693,7 @@ struct Launcher::Impl {
 
   // The film behind the menu runs only where it can be seen: not under the lock
   // screen, a game's own picture or film, or while something starts.
+  int short_seconds = 0;     // of memory, while it plays
   int wall_refusals = 0;     // in a row
   double wall_since = 0.0;   // when it started
   void forget_wall() {
@@ -2748,14 +2774,9 @@ struct Launcher::Impl {
       item.star = settings.picture != 0 && settings.wallpaper == path;
       out.push_back(std::move(item));
     };
-    for (const char* name : {"background.png", "background.jpg", "background.jpeg"}) {
-      const std::string path = std::string(kDataDir) + "/" + name;
-      if (file_exists(path)) add(path, name, "/switch/SwitchXMB");
-    }
-    for (const DirEntry& entry : list_directory(kWallpaperDir)) {
-      const std::string ext = lower_extension(entry.name);
-      if (entry.directory || (ext != ".png" && ext != ".jpg" && ext != ".jpeg")) continue;
-      add(std::string(kWallpaperDir) + "/" + entry.name, entry.name, "/switch/SwitchXMB/wallpapers");
+    for (const std::string& name : on_card.own) add(std::string(kDataDir) + "/" + name, name, "/switch/SwitchXMB");
+    for (const std::string& name : on_card.pictures) {
+      add(std::string(kWallpaperDir) + "/" + name, name, "/switch/SwitchXMB/wallpapers");
     }
     for (std::size_t i = 0; i < std::min<std::size_t>(photos.size(), 60); ++i) {
       if (photos[i].video) continue;
@@ -3968,6 +3989,7 @@ struct Launcher::Impl {
     return at->second;
   }
   void themes_changed() {
+    icons_read.reset();
     themes_known = false;
     files_seen.clear();
   }
@@ -6648,9 +6670,9 @@ struct Launcher::Impl {
     if (status_timer <= 0.0f) {
       status_timer = 1.0f;
       clock = platform.local_time();
-      device = platform.status();
+      timed("status", [&] { device = platform.status(); });
     }
-    update_home();
+    timed("home", [&] { update_home(); });
     offer_update();
     update_release();
     update_closing(dt);
@@ -6735,7 +6757,7 @@ struct Launcher::Impl {
       scan_themes();
     }
     timed("unpacking", [&] { update_unpacking(); });
-    update_fitting();
+    timed("wallpaper", [&] { update_fitting(); });
     timed("artwork", [&] { update_artwork(); });
     timed("catalogue", [&] { update_catalogue(); });
     update_player(dt);
@@ -8949,6 +8971,24 @@ std::string Launcher::film_speed(bool& slow) {
   char text[96];
   std::snprintf(text, sizeof(text), ", film %d pictures of %.1f ms (decoding %.1f, fetching %.1f)", now.pictures, now.ms, now.decode, now.fetch);
   return text;
+}
+void Launcher::watch_memory(std::size_t free, std::size_t largest) {
+  Impl& d = *impl_;
+  if (d.wall.path().empty() || d.wall.leaving()) {  // a new film starts with a new count
+    d.short_seconds = 0;
+    return;
+  }
+  // What the driver needs next has to fit. It was refused nothing with 11 MB free
+  // (log of 1.14.1). Right after a change of films the memory is in pieces for a
+  // moment, so the pictures go first and the film only when that did not help.
+  if (free >= (12u << 20) && largest >= (3u << 20)) {
+    d.short_seconds = 0;
+  } else if (++d.short_seconds > 3 || free < (8u << 20)) {
+    d.short_seconds = 0;
+    rest_film();
+  } else {
+    low_memory();
+  }
 }
 void Launcher::rest_film() {
   if (!impl_->wall.path().empty()) VideoPlayer::give_way();

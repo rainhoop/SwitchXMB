@@ -43,6 +43,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <dirent.h>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -68,7 +69,15 @@ int g_backgrounds = 0;     // filled since "lose"
 std::size_t g_depth_limit = 0;
 std::size_t g_edge_limit = 0;
 }  // namespace
+// Folders the frame loop opened: reading the card there stops the menu.
+const std::thread::id g_frame_thread = std::this_thread::get_id();
+int g_folders = 0;
 extern "C" {
+DIR* __real_opendir(const char* path);
+DIR* __wrap_opendir(const char* path) {
+  if (std::this_thread::get_id() == g_frame_thread) ++g_folders;
+  return __real_opendir(path);
+}
 void __real_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
 void __wrap_glTexImage2D(GLenum target, GLint level, GLint inside, GLsizei width, GLsizei height, GLint border,
                          GLenum format, GLenum type, const void* pixels) {
@@ -768,6 +777,17 @@ int main(int argc, char** argv) {
       } else if (command == "short") {  // the memory runs out
         launcher.low_memory();
         launcher.rest_film();
+      } else if (command == "memory") {  // MB free, MB in one piece, for so many seconds
+        std::size_t free = 0, largest = 0;
+        int seconds = 0;
+        arguments >> free >> largest >> seconds;
+        for (; seconds > 0; --seconds) {
+          launcher.watch_memory(free << 20, largest << 20);
+          step(1.0);
+        }
+      } else if (command == "card") {  // "-": the frame loop has read no folder since "card"
+        if (rest == "-") check(g_folders == 0, where + "the menu does not wait for the card");
+        g_folders = 0;
       } else if (command == "plan") {  // seconds until the console sleeps
         arguments >> console.sleep_plan;
       } else if (command == "has") {

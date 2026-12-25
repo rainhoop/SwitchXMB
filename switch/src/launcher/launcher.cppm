@@ -65,6 +65,8 @@ class Launcher {
   void low_memory();
   std::string film_speed(bool& slow);  // of the film behind the menu since the last call, for the log
   void rest_film();  // the one behind the menu: its memory is needed
+  // Once a second, in bytes: makes room while a film plays behind the menu.
+  void watch_memory(std::size_t free, std::size_t largest);
 
  private:
   struct Impl;

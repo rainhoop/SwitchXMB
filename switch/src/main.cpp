@@ -244,7 +244,6 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
   int quiet_until = 0;
 
   int drawn = 0;
-  bool was_tight = false;
   bool driver_short = false;  // the graphics driver lives on the reserve
   bool asleep = false;
   bool resting = false;
@@ -355,18 +354,9 @@ void run(SDL_Window* window, SDL_GLContext context, Size size,
                driver ? " by the graphics driver" : "", heap.free >> 20, heap.largest >> 20);
       launcher.low_memory();
     }
-    // What the driver needs next has to fit while a film plays behind the menu.
-    // It was refused nothing with 11 MB free (log of 1.14.1).
-    // Pictures go before the film does.
     bool film_slow = false;
     const std::string film = launcher.film_speed(film_slow);
-    const bool tight = heap.largest < (3u << 20);
-    if (heap.free < (12u << 20) || (tight && was_tight)) {
-      launcher.rest_film();
-    } else if (tight && !film.empty()) {
-      launcher.low_memory();
-    }
-    was_tight = tight;
+    launcher.watch_memory(heap.free, heap.largest);
     if (const unsigned tries = g_refusal.tries.exchange(0); tries != 0) {
       log_line("[mem] the driver was refused %u KB: %d, tries %u, in vain %u, %zu MB free, the largest piece %zu MB",
                g_refusal.size.load() >> 10, g_refusal.code.load(), tries, g_refusal.lost.load(), heap.free >> 20, heap.largest >> 20);

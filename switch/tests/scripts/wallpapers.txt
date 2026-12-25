@@ -62,9 +62,11 @@ settle
 press down
 settle
 expect wallpapers/100
+card
 press a
 settle
 wait 2
+card -
 expect wall-plays
 shot engine_film
 press b
@@ -84,6 +86,13 @@ press a
 wait 3
 refute locked
 expect wall-plays
+# Pictures make room first; a short while of it does not stop the film
+memory 40 2 3
+expect wall-plays
+memory 40 20 1
+memory 10 20 3
+expect wall-plays
+memory 40 20 1
 # The film gives its memory back, keeps its last picture and tries again later
 short
 wait 1
@@ -92,6 +101,14 @@ shot engine_rests
 wait 2
 refute wall-
 wait 6
+expect wall-plays
+memory 40 2 4
+refute wall-
+wait 10
+expect wall-plays
+memory 6 20 1
+refute wall-
+wait 18
 expect wall-plays
 # off again
 press a

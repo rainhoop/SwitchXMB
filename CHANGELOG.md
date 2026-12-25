@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.10
+
+- Choosing a wallpaper no longer stops the menu for half a second: the folder on the card is read once, when the list
+  opens
+- A video wallpaper stops less often after several changes in a row. Pictures that are not on the screen give up their
+  memory first
+
 ## 1.15.9
 
 - Smooth wave edges come back. After a few refusals of memory the menu stopped trying; now it draws the waves in strips,
