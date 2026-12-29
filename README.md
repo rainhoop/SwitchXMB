@@ -1,15 +1,149 @@
-# SwitchXMB
+<div align="center">
 
-A launcher for Nintendo Switch in the style of the PlayStation 3 menu (XMB). A homebrew `.nro` in C++23 and
-OpenGL ES 3 by rainhoop. [Changes](CHANGELOG.md)
+![SwitchXMB: the PS3 menu on your Switch](docs/images/banner.jpg)
 
-![The main menu](docs/images/menu.png)
+[![Release](https://img.shields.io/github/v/release/rainhoop/SwitchXMB?style=flat-square&color=7b3fb8&label=release)](https://github.com/rainhoop/SwitchXMB/releases/latest)
+[![Licence](https://img.shields.io/badge/licence-GPL--3.0-7b3fb8?style=flat-square)](LICENSE)
+![Atmosphère](https://img.shields.io/badge/needs-Atmosph%C3%A8re-7b3fb8?style=flat-square)
 
-| A game with its cover | The player | The settings |
-|---|---|---|
-| ![A game](docs/images/game.png) | ![The player](docs/images/player.png) | ![The settings](docs/images/settings.png) |
+**[Download](https://github.com/rainhoop/SwitchXMB/releases/latest)** · [Install](#install) · [HOME menu](#in-place-of-the-home-menu) · [Controls](#controls) · [Guide](#guide) · [Changes](CHANGELOG.md) · [Report a problem](https://github.com/rainhoop/SwitchXMB/issues)
 
-## What it does
+</div>
+
+SwitchXMB is a launcher for Nintendo Switch in the style of the PlayStation 3 menu (XMB). One homebrew `.nro`, written in
+C++23 and OpenGL ES 3 by rainhoop.
+
+## A quick look
+
+<table>
+<tr><td width="50%"><img src="docs/images/game.jpg" alt="A game with its cover"></td><td width="50%"><img src="docs/images/carousel.jpg" alt="The carousel"></td></tr>
+<tr><td align="center"><b>Your games</b>, with covers, backgrounds and films</td><td align="center"><b>Seven views</b>: list, grids, carousel, shelf, names</td></tr>
+<tr><td width="50%"><img src="docs/images/consoles.jpg" alt="A tab for GameCube games"></td><td width="50%"><img src="docs/images/player.jpg" alt="The music player"></td></tr>
+<tr><td align="center"><b>28 consoles</b>, opened in emulators you installed</td><td align="center"><b>A music player</b> with playlists, queue and search</td></tr>
+<tr><td width="50%"><img src="docs/images/lock.jpg" alt="The lock screen"></td><td width="50%"><img src="docs/images/settings.jpg" alt="The settings"></td></tr>
+<tr><td align="center"><b>A lock screen</b> with the music that plays</td><td align="center"><b>The console's settings</b>, right in the menu</td></tr>
+</table>
+
+## Themes and waves
+
+![Six of the built-in themes](docs/images/themes.png)
+
+Nine built-in themes, eleven kinds of waves drawn for this project and eighteen colours. Icons of liquid glass let the waves
+through. PS3 themes from `.p3t` files work too, and a [catalogue](#guide) of them is part of the menu.
+
+## Highlights
+
+| | |
+|---|---|
+| **Games** | Pin, hide, sort, or put them into folders of your own. Play time, version and size of each game |
+| **Artwork** | Covers, backgrounds and films from Steam, Nintendo and SteamGridDB, with a preview and undo |
+| **Into a game and back** | Icons fly past, gather in a line or turn into a tunnel, each way with its own sounds |
+| **Startup films** | Thousands made for the Steam Deck: search, download, see at once |
+| **Photos and films** | The console's album by day, with sound and seeking |
+| **Settings** | Wi-Fi, Bluetooth, controllers, data, display, sound, time, sleep, profiles |
+| **Languages** | English, Russian, Spanish, French, German, Italian, Portuguese, Polish, Ukrainian, Japanese |
+
+## Install
+
+You need a console that already runs homebrew (Atmosphère).
+
+1. Download **[SwitchXMB.nro](https://github.com/rainhoop/SwitchXMB/releases/latest)** and copy it to `/switch/` on the SD card.
+2. Hold **R** while starting any game to open hbmenu.
+3. Choose **SwitchXMB**.
+
+It also works from the album, but the system limits that mode. Updates come through the menu: Settings → SwitchXMB Update.
+
+<details>
+<summary><b>Open SwitchXMB instead of hbmenu</b></summary>
+
+To open SwitchXMB instead of hbmenu, rename `/hbmenu.nro` to `/switch/hbmenu.nro` and copy `SwitchXMB.nro` as
+`/hbmenu.nro`. hbmenu stays in the Apps section. "Leave SwitchXMB" then opens SwitchXMB again, so leave with the HOME button.
+
+Settings and the key from the old folder `/switch/OpenXMB` are copied at the first start; the old folder is not changed.
+
+</details>
+
+<details>
+<summary><b>How updates work</b></summary>
+
+- **From the internet.** Settings → SwitchXMB Update → "Check for updates", then "Download and update". The file comes
+  from the Releases page of this project; its size and SHA-256 are checked. Once a day the menu looks by itself and only
+  tells about a new version; this can be turned off there.
+- **From the SD card.** Copy the new `.nro` to the root, `/switch` or `/switch/SwitchXMB`, with a name that begins with
+  `SwitchXMB`. The menu offers the update the next time it opens.
+
+Your settings stay. The previous version is kept in `/switch/SwitchXMB/`. If SwitchXMB is in place of the HOME menu, the
+service is updated as well and asks for a restart.
+
+</details>
+
+## In place of the HOME menu
+
+Settings → HOME Menu → **Put SwitchXMB in place of the HOME menu**. After a restart it opens right away and with the HOME
+button. The game is suspended meanwhile: A goes back to it, X can close it.
+
+> [!WARNING]
+> This is experimental and needs Atmosphère. **Back up the SD card first.** A modified system always carries the risk of a ban,
+> and replacing the menu does not reduce it.
+
+To get the standard menu back, use the same section of the settings. If the console does not reach the menu twice in a row,
+SwitchXMB removes the replacement itself.
+
+<details>
+<summary><b>What changes, which files it writes, removing it by hand</b></summary>
+
+While the replacement is installed:
+
+- there are no system settings, eShop or news: they are part of the standard menu;
+- homebrew from the Apps section runs in place of one of the installed games and gets its memory. The files of the game
+  are not changed: a loader is put into `atmosphere/contents/<game ID>` for the start and removed right after it. Another
+  game can be chosen for this in its own menu with X; it can be turned off in Settings → HOME Menu.
+
+It writes `atmosphere/contents/0100000000001000/exefs.nsp` (a service in place of qlaunch) and
+`atmosphere/contents/0100000000001013/exefs.nsp` (the loader). If another replacement is already there, it is kept
+beside them and comes back when SwitchXMB is removed.
+
+To remove it by hand: switch the console off and delete
+`atmosphere/contents/0100000000001000` on a computer.
+
+</details>
+
+<details>
+<summary><b>Music in games, the lock screen and the power button</b></summary>
+
+Music from the player goes on in games ("Music in games" in Sound Settings). After sleep a lock screen shows the
+time, date, battery and the suspended game; it can be used in games too. After 30 seconds without a button the console
+goes back to sleep.
+
+While a song plays, the power button turns only the screen off; pressing it again shows the lock screen with a small
+player (L and R change the song, Y pauses). The console falls asleep by itself when the music ends, at 10% of battery or
+after the time set in Sound Settings → Music with the screen off, where this can also be turned off. Without the
+replacement the player's options menu (X) has "Turn the screen off".
+
+</details>
+
+## Controls
+
+| Button | Action |
+|---|---|
+| D-pad, stick | Move |
+| A / B | Choose / back |
+| X or + | Options of the chosen row |
+| Y | Sort the games |
+| − | Game information |
+| L / R | Next section; 8 rows inside a folder |
+| ZL / ZR | 8 rows up / down |
+
+In the player: A pauses, L / R change the song, left / right seek, Y shuffles, − repeats, up adds to the favourites,
+down opens the queue, X the options, and B goes back to the list while the music plays on. Watching a film: A pauses,
+left / right seek, L / R open the neighbouring files, B closes.
+
+A touch chooses a row, a second one opens it, a long one shows its options.
+
+## Guide
+
+<details>
+<summary><b>Everything it does</b></summary>
 
 - **Games.** All installed games with their real names and icons, started with A. Pinning, hiding, your own folders,
   four sort orders, deleting. Seven folder views: a list, three grids, a carousel, a shelf and names only; each of
@@ -49,108 +183,10 @@ OpenGL ES 3 by rainhoop. [Changes](CHANGELOG.md)
   `switch/romfs/lang/*.txt` are welcome.
 - Eight fonts, gamepad and touch screen.
 
-## Installing
+</details>
 
-You need a console that already runs homebrew (Atmosphère).
-
-1. Download `SwitchXMB.nro` from [Releases](https://github.com/rainhoop/SwitchXMB/releases) and copy it to `/switch/`
-   on the SD card.
-2. Open hbmenu by **holding R while starting any game** and choose SwitchXMB. It also works from the album, but the
-   system limits that mode.
-
-To open SwitchXMB instead of hbmenu, rename `/hbmenu.nro` to `/switch/hbmenu.nro` and copy `SwitchXMB.nro` as
-`/hbmenu.nro`. hbmenu stays in the Apps section. "Leave SwitchXMB" then opens SwitchXMB again, so leave with the HOME button.
-
-Settings and the key from the old folder `/switch/OpenXMB` are copied at the first start; the old folder is not changed.
-
-## In place of the HOME menu
-
-Settings → HOME Menu → "Put SwitchXMB in place of the HOME menu". Needs Atmosphère. **This is experimental: back up the
-SD card first.** After a restart SwitchXMB opens right away and with the HOME button; the game is suspended meanwhile,
-A on it goes back, X can close it.
-
-While the replacement is installed:
-
-- there are no system settings, eShop or news: they are part of the standard menu;
-- homebrew from the Apps section runs in place of one of the installed games and gets its memory. The files of the game
-  are not changed: a loader is put into `atmosphere/contents/<game ID>` for the start and removed right after it. Another
-  game can be chosen for this in its own menu with X; it can be turned off in Settings → HOME Menu;
-- a modified system always carries the risk of a ban, and replacing the menu does not reduce it.
-
-It writes `atmosphere/contents/0100000000001000/exefs.nsp` (a service in place of qlaunch) and
-`atmosphere/contents/0100000000001013/exefs.nsp` (the loader). If another replacement is already there, it is kept
-beside them and comes back when SwitchXMB is removed.
-
-To get the standard menu back, use the same section of the settings. If the console does not reach the menu twice in a
-row, SwitchXMB removes the replacement itself. By hand: switch the console off and delete
-`atmosphere/contents/0100000000001000` on a computer.
-
-Music from the player goes on in games ("Music in games" in Sound Settings). After sleep a lock screen shows the
-time, date, battery and the suspended game; it can be used in games too. After 30 seconds without a button the console
-goes back to sleep.
-
-While a song plays, the power button turns only the screen off; pressing it again shows the lock screen with a small
-player (L and R change the song, Y pauses). The console falls asleep by itself when the music ends, at 10% of battery or
-after the time set in Sound Settings → Music with the screen off, where this can also be turned off. Without the
-replacement the player's options menu (X) has "Turn the screen off".
-
-The logs are in `/switch/SwitchXMB/logs/`: `menu.txt` of the menu, `crash.txt` with its
-crashes and `home.log` of the service. Settings → Menu Settings → Logs turns them
-off.
-
-## Updates
-
-- **From the internet.** Settings → SwitchXMB Update → "Check for updates", then "Download and update". The file comes
-  from the Releases page of this project; its size and SHA-256 are checked. Once a day the menu looks by itself and only
-  tells about a new version; this can be turned off there.
-- **From the SD card.** Copy the new `.nro` to the root, `/switch` or `/switch/SwitchXMB`, with a name that begins with
-  `SwitchXMB`. The menu offers the update the next time it opens.
-
-Your settings stay. The previous version is kept in `/switch/SwitchXMB/`. If SwitchXMB is in place of the HOME menu, the
-service is updated as well and asks for a restart.
-
-## Controls
-
-| Button | Action |
-|---|---|
-| D-pad, stick | Move |
-| A / B | Choose / back |
-| X or + | Options of the chosen row |
-| Y | Sort the games |
-| − | Game information |
-| L / R | Next section; 8 rows inside a folder |
-| ZL / ZR | 8 rows up / down |
-
-In the player: A pauses, L / R change the song, left / right seek, Y shuffles, − repeats, up adds to the favourites,
-down opens the queue, X the options, and B goes back to the list while the music plays on. Watching a film: A pauses,
-left / right seek, L / R open the neighbouring files, B closes.
-
-A touch chooses a row, a second one opens it, a long one shows its options.
-
-## Your own files
-
-Everything is in `/switch/SwitchXMB/` on the SD card. The folders are made at the first start.
-
-| Path | What for |
-|---|---|
-| `wallpapers/` | Pictures and videos (up to 2560×1440) for the background of the menu, and wallpaper folders with a `project.json` |
-| `themes/<Name>.p3t` | A PS3 theme, see below |
-| `themes/<Theme>/theme.txt` | Your own theme, see below |
-| `titles/<game ID>/icon.png` or `.jpg` | Cover of a game |
-| `titles/<game ID>/background.png` or `.jpg` | Background of a game |
-| `titles/<game ID>/video.mp4`, `.webm`, `.mkv` | Film of a game, best at 480p. The sound comes from the file or from `video.m4a` beside it |
-| `titles/<game ID>/music.ogg`, `.mp3`, `.flac`, `.wav` | Music of a game |
-| `content/<Section>/` | Your own section of the menu: folders with `item.json` as in MaXMB |
-| `music/` (and `/music` in the root of the card) | The Music section. The cover comes from the file or from `cover.jpg` beside it |
-| `playlists/` | Playlists made in SwitchXMB, as `.m3u8` |
-| `logs/` | Logs of the menu and the service, crash reports |
-
-The ID of a game is in its options, under "Information".
-
-What you choose in "Artwork" is kept beside these files as `picked_icon`, `picked_background` and `picked_video` and is
-used first. Your own files are not changed: "Standard" brings them back.
-
-## Games of older consoles
+<details>
+<summary><b>Games of other consoles: folders and emulators</b></summary>
 
 Off at first: Settings → Menu Settings → Games of older consoles. SwitchXMB brings neither games nor emulators; it shows
 the files you put on the card and opens them in an emulator you installed yourself.
@@ -192,7 +228,36 @@ A console gets a tab once it has games. X → Emulator chooses another one for t
 name of the game beside it or in `images/`, a box art RetroArch has downloaded, one SwitchXMB downloads by itself, or one from X → Artwork. Discs listed in an
 `.m3u` file are one game.
 
-## PS3 themes
+</details>
+
+<details>
+<summary><b>Your own files: covers, films, music, wallpapers</b></summary>
+
+Everything is in `/switch/SwitchXMB/` on the SD card. The folders are made at the first start.
+
+| Path | What for |
+|---|---|
+| `wallpapers/` | Pictures and videos (up to 2560×1440) for the background of the menu, and wallpaper folders with a `project.json` |
+| `themes/<Name>.p3t` | A PS3 theme, see below |
+| `themes/<Theme>/theme.txt` | Your own theme, see below |
+| `titles/<game ID>/icon.png` or `.jpg` | Cover of a game |
+| `titles/<game ID>/background.png` or `.jpg` | Background of a game |
+| `titles/<game ID>/video.mp4`, `.webm`, `.mkv` | Film of a game, best at 480p. The sound comes from the file or from `video.m4a` beside it |
+| `titles/<game ID>/music.ogg`, `.mp3`, `.flac`, `.wav` | Music of a game |
+| `content/<Section>/` | Your own section of the menu: folders with `item.json` as in MaXMB |
+| `music/` (and `/music` in the root of the card) | The Music section. The cover comes from the file or from `cover.jpg` beside it |
+| `playlists/` | Playlists made in SwitchXMB, as `.m3u8` |
+| `logs/` | Logs of the menu and the service, crash reports |
+
+The ID of a game is in its options, under "Information".
+
+What you choose in "Artwork" is kept beside these files as `picked_icon`, `picked_background` and `picked_video` and is
+used first. Your own files are not changed: "Standard" brings them back.
+
+</details>
+
+<details>
+<summary><b>PS3 themes</b></summary>
 
 Put a `.p3t` file into `/switch/SwitchXMB/themes/` and open Settings → Theme Settings → Theme. The file is unpacked once into a
 folder of the same name. You can also just leave it there: it is unpacked at the next start.
@@ -202,7 +267,10 @@ picture of the theme. Its font and pointer are not used. Dynamic themes made of 
 background. A theme with a real 3D scene shows that scene in motion; only figures moved by bones stand still. Themes
 unpacked by a version before 1.13 are unpacked again once. SwitchXMB contains no themes by Sony.
 
-## Your own theme
+</details>
+
+<details>
+<summary><b>Your own theme</b></summary>
 
 A folder in `/switch/SwitchXMB/themes/` with a file `theme.txt`. No line is required.
 
@@ -227,7 +295,10 @@ Leave the explanations on the right out of the real file. Beside it you can put 
 `preview.png` for the list of themes, a folder `icons/` (names as in `switch/romfs/icons/`) and a folder `sounds/`
 (`up`, `down`, `ok`, `cancel`, `notice`, `launch` as `.ogg` or `.wav`).
 
-## What goes to the internet
+</details>
+
+<details>
+<summary><b>What goes to the internet</b></summary>
 
 Once a day and with "Check for updates" the menu asks api.github.com about the latest release. The request holds
 nothing but the name and version of SwitchXMB. The daily check can be turned off: Settings → SwitchXMB Update.
@@ -244,7 +315,10 @@ store.steampowered.com, searching.nintendo-europe.com and, with your own key, st
 With the tabs of older consoles on, "Download covers" sends the names of the files that have no cover to steamgriddb.com
 (with your key) and asks thumbnails.libretro.com for the box art. It can be turned off beside the tabs.
 
-## Limits
+</details>
+
+<details>
+<summary><b>Limits</b></summary>
 
 - Without the HOME menu replacement SwitchXMB is an ordinary app: the HOME button opens the standard menu.
 - Firmware updates, setting up parental controls, data transfer and the eShop always stay in the standard HOME menu.
@@ -252,7 +326,10 @@ With the tabs of older consoles on, "Download covers" sends the names of the fil
 - Music plays while SwitchXMB is open. It stops when a game starts, unless SwitchXMB is in place of the HOME menu.
 - Films are decoded by the processor, on one core. Files larger than 1080p do not open.
 
-## Building
+</details>
+
+<details>
+<summary><b>Building</b></summary>
 
 You need devkitPro (devkitA64, libnx) and the packages `switch-mesa`, `switch-sdl2`, `switch-sdl2_image`,
 `switch-sdl2_mixer`, `switch-ffmpeg`, `switch-curl`, `switch-jansson`, `switch-freetype`, `switch-harfbuzz`,
@@ -265,6 +342,15 @@ docker exec switchxmb-test bash -lc 'cd /work && switch/tools/run_tests.sh'
 
 The result is `build-switch/SwitchXMB.nro`. `switch/tools/release.sh` prepares the files for the Releases page. The
 tests draw in software, without a console.
+
+</details>
+
+## Something does not work?
+
+[Open an issue](https://github.com/rainhoop/SwitchXMB/issues) and say which firmware, Atmosphère version and sysmodules you use. Please attach the logs:
+they are in `/switch/SwitchXMB/logs/`: `menu.txt` of the menu, `crash.txt` with its
+crashes and `home.log` of the service. Settings → Menu Settings → Logs turns them
+off.
 
 ## Licences
 

@@ -159,8 +159,9 @@ class FakeConsole final : public xmb::Platform {
       if (i >= 10) title.name += " " + std::to_string(i / 10 + 1);
       title.author = authors[i % (english ? 2 : 3)];
       title.version = "1." + std::to_string(i % 7) + ".0";
-      // One game without an icon checks the placeholder.
-      if (i != 6) title.icon = "sdmc:/icons/" + std::to_string(i % 8) + ".png";
+      // One game without an icon checks the placeholder. The pictures of README have ten covers.
+      static const bool covers = std::ifstream("sdmc:/icons/9.png").good();
+      if (i != 6 || covers) title.icon = "sdmc:/icons/" + std::to_string(i % (covers ? 10 : 8)) + ".png";
       title.play_seconds = static_cast<std::uint64_t>((i * 7919) % 300000);
       if (i % 5 != 4) title.last_played = 1797600000ULL - static_cast<std::uint64_t>(i) * 90000;
       title.launches = static_cast<std::uint32_t>(i % 5 != 4 ? i * 3 + 1 : 0);
