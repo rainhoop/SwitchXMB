@@ -5,51 +5,24 @@ The section of a version becomes the description of its release on GitHub. The m
 
 ## 1.16.5
 
-- Stick calibration is gone from the menu: the console refuses it to SwitchXMB (2202-0161), with the controllers
-  attached or not. The standard HOME menu still does it. Motion sensors are calibrated as before
+Everything new since 1.15.10.
 
-## 1.16.4
-
-- Games of older consoles are found wherever they lie on the SD card, not only in `/roms`. The whole card is searched the
-  first time and with "Look again"; after that only the folders that had games are read
-- Missing folders for consoles are made in `/roms` even if the folder itself was there already. The settings tell of archives
-  the emulator cannot open
+- Tabs of older consoles for your own game files, off at first: Settings, Menu Settings, "Games of older consoles". Games
+  in `/roms` or elsewhere on the SD card appear by console, with covers, backgrounds and films like other games
+- They open in an emulator you have installed: RetroArch, mGBA, melonDS or PPSSPP. SwitchXMB brings neither games nor
+  emulators
 - Covers of these games are downloaded by themselves: from SteamGridDB with your key, else from the box art of libretro.
   "Download covers" beside the tabs turns it off
-- PSP games open in PPSSPP itself too, not only in RetroArch
-- A refused stick calibration (2202-0161) says what can be done, and the launcher tries to close an unfinished one first
-
-## 1.16.3
-
-- The cover carousel is new: the chosen cover stands large in the middle with a thin light edge, the others face the screen
-  too and get smaller and darker to the sides. Covers that are not square keep their shape and stay solid behind a menu
-
-## 1.16.2
-
-- Tabs of older consoles, off at first: Settings, Menu Settings, "Games of older consoles". Your own game files in `/roms`
-  on the SD card appear by console, with covers, backgrounds and films like other games, and open in an emulator you have
-  installed: RetroArch, mGBA or melonDS. SwitchXMB brings neither games nor emulators
-- The log tells more when the calibration of a stick is refused (2202-0161, not solved yet)
-
-## 1.16.1
-
-- The menu shows the date and time set by hand at once
-- Calibration: the controller is made ready first, and its motion sensors are asked for in the right way
+- The cover carousel is new: the chosen cover stands large in the middle, the others get smaller and darker to the sides.
+  Covers that are not square keep their shape
+- Motion sensors of controllers can be calibrated: Settings, Controllers and Sensors. Sticks are still calibrated in the
+  standard HOME menu
+- Fixed: setting the date and time by hand (error 2116-0990)
+- Fixed: pressing HOME while homebrew keeps the SD card busy could restart the console into the standard HOME menu. The
+  menu gets more time, and if it still does not open, the game or homebrew comes back
+- Fixed: "All pictures" restarted the menu when the album held hundreds of screenshots
 - Three log files instead of one for every day and every crash: `menu.txt`, `home.log` and `crash.txt`. The old ones are
   removed
-
-## 1.16.0
-
-- Control sticks and motion sensors can be calibrated: Settings, Controllers and Sensors. The controller keeps the values,
-  and the factory ones can be brought back
-- Setting the date and time by hand works (error 2116-0990)
-- Homebrew that keeps the SD card busy no longer makes the console restart into the standard HOME menu when HOME is
-  pressed: the menu gets more time, and if it still does not open, the game or homebrew comes back
-
-## 1.15.11
-
-- "All pictures" no longer restarts the menu when the album holds hundreds of screenshots: every picture of the grid kept a
-  copy of the whole list, which took all the memory
 
 ## 1.15.10
 
