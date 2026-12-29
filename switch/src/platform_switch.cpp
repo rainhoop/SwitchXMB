@@ -1850,19 +1850,15 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   std::vector<SystemEntry> pads() const {
     std::vector<SystemEntry> out;
-    const auto add = [&](HidNpadIdType id, std::string name, const HidPowerInfo& power, const char* side, unsigned parts) {
+    const auto add = [&](HidNpadIdType id, std::string name, const HidPowerInfo& power, const char* side) {
       SystemEntry entry;
       entry.id = std::to_string(static_cast<int>(id)) + side;
       entry.name = std::move(name);
       if (id != HidNpadIdType_Handheld) entry.user = std::to_string(static_cast<int>(id) + 1);
       entry.value = static_cast<int>(std::min<u32>(power.battery_level, 4));
       entry.active = power.is_charging;
-      entry.parts = parts;
       out.push_back(std::move(entry));
     };
-    constexpr unsigned kLeft = 1U << static_cast<int>(CalibrationPart::left_stick);
-    constexpr unsigned kRight = 1U << static_cast<int>(CalibrationPart::right_stick);
-    constexpr unsigned kMotion = 1U << static_cast<int>(CalibrationPart::motion);
     const std::string left = xmb::tr("Joy-Con, левый", "Joy-Con, left");
     const std::string right = xmb::tr("Joy-Con, правый", "Joy-Con, right");
     for (const HidNpadIdType id : {HidNpadIdType_Handheld, HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3,
@@ -1872,16 +1868,16 @@ class SwitchPlatform final : public Platform, public HomeShell {
       HidPowerInfo one{}, two{};
       if (style & HidNpadStyleTag_NpadFullKey) {
         hidGetNpadPowerInfoSingle(id, &one);
-        add(id, "Pro Controller", one, "", kLeft | kRight | kMotion);
+        add(id, "Pro Controller", one, "");
       } else if (style & (HidNpadStyleTag_NpadHandheld | HidNpadStyleTag_NpadJoyDual)) {
         hidGetNpadPowerInfoSplit(id, &one, &two);
         const u32 device = hidGetNpadDeviceType(id);
-        if (device & (HidDeviceTypeBits_JoyLeft | HidDeviceTypeBits_HandheldLeft)) add(id, left, one, "l", kLeft | kMotion);
-        if (device & (HidDeviceTypeBits_JoyRight | HidDeviceTypeBits_HandheldRight)) add(id, right, two, "r", kRight | kMotion);
+        if (device & (HidDeviceTypeBits_JoyLeft | HidDeviceTypeBits_HandheldLeft)) add(id, left, one, "l");
+        if (device & (HidDeviceTypeBits_JoyRight | HidDeviceTypeBits_HandheldRight)) add(id, right, two, "r");
       } else if (style & (HidNpadStyleTag_NpadJoyLeft | HidNpadStyleTag_NpadJoyRight)) {
         const bool is_left = (style & HidNpadStyleTag_NpadJoyLeft) != 0;
         hidGetNpadPowerInfoSingle(id, &one);
-        add(id, is_left ? left : right, one, "", (is_left ? kLeft : kRight) | kMotion);
+        add(id, is_left ? left : right, one, "");
       }
     }
     return out;
@@ -1889,11 +1885,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   // ---- calibration: libnx has no calls for it, the numbers are of
   // switchbrew.org/wiki/HID_services (hid:sys).
-  struct StickOfPad {
-    HidsysUniquePadId pad;
-    s64 stick;  // AnalogStickPosition: 0 left, 1 right
-  };
-  static Result pad_of(const std::string& entry, CalibrationPart part, HidsysUniquePadId& out) {
+  static Result pad_of(const std::string& entry, HidsysUniquePadId& out) {
     char* side = nullptr;
     const auto id = static_cast<HidNpadIdType>(std::strtoul(entry.c_str(), &side, 10));
     std::array<HidsysUniquePadId, 8> pads{};
@@ -1907,8 +1899,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
       log_line("[xmb] part %d is of type %d, 0x%08x", static_cast<int>(i), static_cast<int>(type), result);
       if (R_FAILED(result)) return result;
       const bool left_only = type == HidsysUniquePadType_LeftController, right_only = type == HidsysUniquePadType_RightController;
-      if ((*side == 'l' || part == CalibrationPart::left_stick) && right_only) continue;
-      if ((*side == 'r' || part == CalibrationPart::right_stick) && left_only) continue;
+      if (*side == 'l' && right_only) continue;
+      if (*side == 'r' && left_only) continue;
       out = pads[static_cast<std::size_t>(i)];
       return 0;
     }
@@ -1944,68 +1936,31 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return code;
   }
 
-  // 2202-0161 is described nowhere: what the console says about the stick meanwhile.
-  static void describe_stick(const StickOfPad& stick) {
-    HidAnalogStickState at{};
-    u64 stage = 0;
-    u64 bus = 0;
-    u8 released = 0;
-    u8 edge = 0;
-    Service* hid = hidsysGetServiceSession();
-    const Result where = serviceDispatchInOut(hid, 825, stick, at), staged = serviceDispatchInOut(hid, 826, stick, stage);
-    const Result still = serviceDispatchInOut(hid, 828, stick, released), round = serviceDispatchInOut(hid, 829, stick, edge);
-    const Result by = serviceDispatchInOut(hid, 808, stick.pad, bus);
-    log_line("[xmb] stick %d: at %d %d (0x%x), stage %llu (0x%x), released %d (0x%x), edge %d (0x%x), connection %llu (0x%x)",
-             static_cast<int>(stick.stick), at.x, at.y, where, static_cast<unsigned long long>(stage), staged, released & 1, still,
-             edge & 1, round, static_cast<unsigned long long>(bus), by);
-  }
-
-  // Finds what is meant and sends it `sensor` or `stick`, a command without an answer.
-  Result calibration_send(const std::string& entry, CalibrationPart part, u32 sensor, u32 stick) {
-    Result result = pad_of(entry, part, calibrated_.pad);
+  Result calibration_send(const std::string& entry, u32 command) {
+    HidsysUniquePadId pad{};
+    Result result = pad_of(entry, pad);
     if (R_FAILED(result)) return result;
-    // ActivateUniquePad. Without it the sticks answered 2202-0161 (log of 1.16.0).
-    const struct {
+    const struct {  // ActivateUniquePad
       u64 owner;
       HidsysUniquePadId pad;
-    } wake{appletGetAppletResourceUserId(), calibrated_.pad};
+    } wake{appletGetAppletResourceUserId(), pad};
     log_line("[xmb] controller made ready -> 0x%08x",
              serviceDispatchIn(hidsysGetServiceSession(), 700, wake, .in_send_pid = true));
-    if (part == CalibrationPart::motion) {
-      result = sensor_of(calibrated_.pad, sensor_);
-      return R_FAILED(result) ? result : serviceDispatchIn(hidsysGetServiceSession(), sensor, sensor_);
-    }
-    calibrated_.stick = part == CalibrationPart::right_stick ? 1 : 0;
-    for (int attempt = 0;; ++attempt) {  // it may take the console a moment
-      result = serviceDispatchIn(hidsysGetServiceSession(), stick, calibrated_);
-      if (result != kSticksNotReady) return result;
-      if (attempt == 5) break;
-      svcSleepThread(30'000'000);
-    }
-    describe_stick(calibrated_);
-    // Every stick says "stage 6", finished: perhaps the last calibration was never
-    // closed. The log tells whether ending it helps.
-    Service* hid = hidsysGetServiceSession();
-    const Result closed = serviceDispatchIn(hid, 823, calibrated_);
-    svcSleepThread(100'000'000);
-    result = serviceDispatchIn(hid, stick, calibrated_);
-    log_line("[xmb] stick: closed 0x%x, again 0x%x", closed, result);
-    return result;
+    result = sensor_of(pad, sensor_);
+    return R_FAILED(result) ? result : serviceDispatchIn(hidsysGetServiceSession(), command, sensor_);
   }
-  static constexpr Result kSticksNotReady = MAKERESULT(202, 161);
 
-  std::string calibration_start(const std::string& pad, CalibrationPart part) override {
+  std::string calibration_start(const std::string& pad) override {
     calibration_stop();
     Result result = hidsysInitialize();
     if (R_FAILED(result)) return report("calibration", result);
-    result = calibration_send(pad, part, 803, 821);
+    result = calibration_send(pad, 803);
     if (R_FAILED(result)) {
       hidsysExit();
       return calibration_error("calibration", result);
     }
-    log_line("[xmb] calibration %d of controller %s", static_cast<int>(part), pad.c_str());
+    log_line("[xmb] motion calibration of controller %s", pad.c_str());
     calibrating_ = true;
-    calibrated_part_ = part;
     calibration_seen_ = false;
     calibration_stage_ = -1;
     calibration_since_ = armGetSystemTick();
@@ -2018,59 +1973,40 @@ class SwitchPlatform final : public Platform, public HomeShell {
       out.state = Calibration::State::failed;
       return out;
     }
-    const bool motion = calibrated_part_ == CalibrationPart::motion;
     s64 raw = 0;
-    const Result result = motion ? serviceDispatchInOut(hidsysGetServiceSession(), 811, sensor_, raw)
-                                 : serviceDispatchInOut(hidsysGetServiceSession(), 826, calibrated_, raw);
+    const Result result = serviceDispatchInOut(hidsysGetServiceSession(), 811, sensor_, raw);
     if (R_FAILED(result)) {
       out.state = Calibration::State::failed;
       out.error = calibration_error("calibration stage", result);
       return out;
     }
-    const int stage = static_cast<int>(static_cast<s32>(raw));
+    const int stage = static_cast<int>(static_cast<s32>(raw));  // 0 measuring, 1 saving, 2 done
     if (stage != std::exchange(calibration_stage_, stage)) log_line("[xmb] calibration stage %d", stage);
     // Right after the start the answer may still be that of the time before.
-    const int saving = motion ? 1 : 5;
-    if (stage < saving) calibration_seen_ = true;
+    if (stage < 1) calibration_seen_ = true;
     const bool stale = !calibration_seen_ && armTicksToNs(armGetSystemTick() - calibration_since_) < 1'000'000'000ULL;
-    if (stage < saving || stale) {
-      out.step = stale ? 0 : stage;
-    } else {
-      out.state = stage == saving ? Calibration::State::saving : Calibration::State::done;
-    }
-    if (!motion) {
-      HidAnalogStickState at{};
-      if (R_SUCCEEDED(serviceDispatchInOut(hidsysGetServiceSession(), 825, calibrated_, at))) {
-        out.located = true;
-        out.x = std::clamp(static_cast<float>(at.x) / static_cast<float>(JOYSTICK_MAX), -1.0f, 1.0f);
-        out.y = std::clamp(static_cast<float>(at.y) / static_cast<float>(JOYSTICK_MAX), -1.0f, 1.0f);
-      }
-    }
+    if (stage >= 1 && !stale) out.state = stage == 1 ? Calibration::State::saving : Calibration::State::done;
     return out;
   }
 
   void calibration_stop() override {
     if (!std::exchange(calibrating_, false)) return;
-    const bool motion = calibrated_part_ == CalibrationPart::motion;
-    if (calibration_stage_ < (motion ? 2 : 6)) {
-      (void)report("calibration cancelled", motion ? serviceDispatchIn(hidsysGetServiceSession(), 804, sensor_)
-                                                   : serviceDispatchIn(hidsysGetServiceSession(), 823, calibrated_));
+    if (calibration_stage_ < 2) {
+      (void)report("calibration cancelled", serviceDispatchIn(hidsysGetServiceSession(), 804, sensor_));
     }
     hidsysExit();
   }
 
-  std::string calibration_reset(const std::string& pad, CalibrationPart part) override {
+  std::string calibration_reset(const std::string& pad) override {
     calibration_stop();
     Result result = hidsysInitialize();
     if (R_FAILED(result)) return report("calibration reset", result);
-    result = calibration_send(pad, part, 802, 824);
+    result = calibration_send(pad, 802);
     hidsysExit();
     return calibration_error("calibration reset", result);
   }
 
-  StickOfPad calibrated_{};
   u32 sensor_ = 0;
-  CalibrationPart calibrated_part_ = CalibrationPart::left_stick;
   bool calibrating_ = false;
   bool calibration_seen_ = false;  // a stage before the last ones
   int calibration_stage_ = -1;

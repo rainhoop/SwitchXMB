@@ -259,7 +259,7 @@ Mii editor	Редактор Mii
 What is missing here	Чого тут бракує
 What only the standard HOME menu can do.	Що вміє лише стандартне меню HOME.
 Only in the standard HOME menu	Лише у стандартному меню HOME
-Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	Встановлення оновлення системи, увімкнення батьківського контролю, перенесення на іншу консоль, переміщення ігор між карткою та консоллю, калібрування стіків і руху, скидання до заводських налаштувань. Описаних і безпечних викликів для цього немає.
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, stick calibration, factory reset. There are no documented and safe calls for them.	Встановлення оновлення системи, увімкнення батьківського контролю, перенесення на іншу консоль, переміщення ігор між карткою та консоллю, калібрування стіків, скидання до заводських налаштувань. Описаних і безпечних викликів для цього немає.
 Connection status	Стан з'єднання
 Connection	З'єднання
 Cable	Кабель
@@ -781,12 +781,8 @@ Logs	Журнали
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files.	Записи про роботу меню та збої, у /switch/SwitchXMB/logs: три файли.
 Nickname	Ім'я профілю
 Close and continue	Закрити та продовжити
-Stick calibration	Калібрування стиків
-For a stick that drifts or does not reach the edge. The controller remembers it.	Якщо стик відхиляється сам або не доходить до краю. Запам'ятовує сам контролер.
 Motion sensor calibration	Калібрування датчиків руху
 Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Акселерометр і гіроскоп: якщо приціл в іграх рухається сам. Запам'ятовує сам контролер.
-: left stick	: лівий стик
-: right stick	: правий стик
 Calibrate	Відкалібрувати
 Back to factory values	Повернути заводські значення
 The factory values are back	Заводські значення повернуто
@@ -796,13 +792,7 @@ Put the controller on a level surface with the buttons up and do not touch it. M
 Begin	Почати
 Saving…	Збереження…
 Do not touch the controller. Measuring…	Не торкайтеся контролера. Триває вимірювання…
-Tilt the stick all the way to the right and let go	Нахиліть стик до упору праворуч і відпустіть
-Tilt the stick all the way down and let go	Нахиліть стик до упору вниз і відпустіть
-Tilt the stick all the way to the left and let go	Нахиліть стик до упору ліворуч і відпустіть
-Tilt the stick all the way up and let go	Нахиліть стик до упору вгору й відпустіть
-Move the stick around the edge a few times	Проведіть стиком по краю кілька разів
 The motion sensors are calibrated	Датчики руху відкалібровано
-The stick is calibrated	Стик відкалібровано
 the controller was not found	контролер не знайдено
 this controller cannot do it	цей контролер так не вміє
 Games of older consoles	Ігри старих консолей
@@ -820,7 +810,6 @@ Searches the whole card again.	Знову переглядає всю карту
 The first time the whole card is searched.	Першого разу переглядається вся карта.
 No games found	Ігор не знайдено
 Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp.	Архіви та образи .chd, .cue, .pbp мають лежати в папці з назвою консолі, наприклад /roms/psp.
-The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu.	Консоль відмовилася почати (2202-0161). Від'єднайте Joy-Con від консолі та спробуйте ще раз. Якщо не допоможе, стіки калібрує стандартне меню HOME: його можна повернути в налаштуваннях, розділ «Меню HOME».
 Archives	Архіви
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Розпакуйте їх: емулятор відкриває лише саму гру, наприклад .nds, .iso або .cso.
 Download covers	Завантажувати обкладинки

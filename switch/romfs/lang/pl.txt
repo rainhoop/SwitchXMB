@@ -259,7 +259,7 @@ Mii editor	Edytor Mii
 What is missing here	Czego tu brakuje
 What only the standard HOME menu can do.	Co potrafi tylko standardowe menu HOME.
 Only in the standard HOME menu	Tylko w standardowym menu HOME
-Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	Instalacja aktualizacji systemu, włączanie kontroli rodzicielskiej, przenoszenie na inną konsolę, przenoszenie gier między kartą a konsolą, kalibracja gałek i ruchu, reset do ustawień fabrycznych. Nie ma do tego udokumentowanych i bezpiecznych wywołań.
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, stick calibration, factory reset. There are no documented and safe calls for them.	Instalacja aktualizacji systemu, włączanie kontroli rodzicielskiej, przenoszenie na inną konsolę, przenoszenie gier między kartą a konsolą, kalibracja gałek, reset do ustawień fabrycznych. Nie ma do tego udokumentowanych i bezpiecznych wywołań.
 Connection status	Stan połączenia
 Connection	Połączenie
 Cable	Kabel
@@ -781,12 +781,8 @@ Logs	Dzienniki
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files.	Zapisy o pracy menu i jego awariach, w /switch/SwitchXMB/logs: trzy pliki.
 Nickname	Pseudonim
 Close and continue	Zamknij i kontynuuj
-Stick calibration	Kalibracja gałek
-For a stick that drifts or does not reach the edge. The controller remembers it.	Gdy gałka sama się przesuwa lub nie sięga krawędzi. Kontroler to zapamiętuje.
 Motion sensor calibration	Kalibracja czujników ruchu
 Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Akcelerometr i żyroskop, gdy celownik w grach sam się przesuwa. Kontroler to zapamiętuje.
-: left stick	: lewa gałka
-: right stick	: prawa gałka
 Calibrate	Kalibruj
 Back to factory values	Przywróć wartości fabryczne
 The factory values are back	Przywrócono wartości fabryczne
@@ -796,13 +792,7 @@ Put the controller on a level surface with the buttons up and do not touch it. M
 Begin	Rozpocznij
 Saving…	Zapisywanie…
 Do not touch the controller. Measuring…	Nie dotykaj kontrolera. Trwa pomiar…
-Tilt the stick all the way to the right and let go	Wychyl gałkę do końca w prawo i puść
-Tilt the stick all the way down and let go	Wychyl gałkę do końca w dół i puść
-Tilt the stick all the way to the left and let go	Wychyl gałkę do końca w lewo i puść
-Tilt the stick all the way up and let go	Wychyl gałkę do końca w górę i puść
-Move the stick around the edge a few times	Przesuń gałkę kilka razy wzdłuż krawędzi
 The motion sensors are calibrated	Czujniki ruchu są skalibrowane
-The stick is calibrated	Gałka jest skalibrowana
 the controller was not found	nie znaleziono kontrolera
 this controller cannot do it	ten kontroler tego nie potrafi
 Games of older consoles	Gry ze starszych konsol
@@ -820,7 +810,6 @@ Searches the whole card again.	Ponownie przeszukuje całą kartę.
 The first time the whole card is searched.	Za pierwszym razem przeszukiwana jest cała karta.
 No games found	Nie znaleziono gier
 Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp.	Archiwa oraz obrazy .chd, .cue, .pbp muszą być w folderze o nazwie konsoli, na przykład /roms/psp.
-The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu.	Konsola odmówiła rozpoczęcia (2202-0161). Odłącz Joy-Con od konsoli i spróbuj ponownie. Jeśli to nie pomoże, gałki skalibruje zwykłe menu HOME: przywróć je w ustawieniach, w „Menu HOME”.
 Archives	Archiwa
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Rozpakuj je: emulator otwiera tylko samą grę, na przykład .nds, .iso lub .cso.
 Download covers	Pobieraj okładki

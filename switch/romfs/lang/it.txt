@@ -259,7 +259,7 @@ Mii editor	Editor Mii
 What is missing here	Cosa manca qui
 What only the standard HOME menu can do.	Quello che può fare solo il menu HOME standard.
 Only in the standard HOME menu	Solo nel menu HOME standard
-Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	Installare aggiornamenti di sistema, attivare il filtro famiglia, trasferire a un'altra console, spostare giochi tra scheda e console, calibrare levette e movimento, ripristino di fabbrica. Non esistono chiamate documentate e sicure per farlo.
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, stick calibration, factory reset. There are no documented and safe calls for them.	Installare aggiornamenti di sistema, attivare il filtro famiglia, trasferire a un'altra console, spostare giochi tra scheda e console, calibrare levette, ripristino di fabbrica. Non esistono chiamate documentate e sicure per farlo.
 Connection status	Stato della connessione
 Connection	Connessione
 Cable	Cavo
@@ -781,12 +781,8 @@ Logs	Registri
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files.	Note sul menu e sui suoi arresti, in /switch/SwitchXMB/logs: tre file.
 Nickname	Nickname
 Close and continue	Chiudi e continua
-Stick calibration	Calibrazione delle levette
-For a stick that drifts or does not reach the edge. The controller remembers it.	Per una levetta che si sposta da sola o non arriva al bordo. Il controller lo ricorda.
 Motion sensor calibration	Calibrazione dei sensori di movimento
 Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Accelerometro e giroscopio, se nei giochi la mira si muove da sola. Il controller lo ricorda.
-: left stick	: levetta sinistra
-: right stick	: levetta destra
 Calibrate	Calibra
 Back to factory values	Torna ai valori di fabbrica
 The factory values are back	Valori di fabbrica ripristinati
@@ -796,13 +792,7 @@ Put the controller on a level surface with the buttons up and do not touch it. M
 Begin	Inizia
 Saving…	Salvataggio…
 Do not touch the controller. Measuring…	Non toccare il controller. Misurazione…
-Tilt the stick all the way to the right and let go	Inclina la levetta tutta a destra e rilasciala
-Tilt the stick all the way down and let go	Inclina la levetta tutta in basso e rilasciala
-Tilt the stick all the way to the left and let go	Inclina la levetta tutta a sinistra e rilasciala
-Tilt the stick all the way up and let go	Inclina la levetta tutta in alto e rilasciala
-Move the stick around the edge a few times	Muovi la levetta lungo il bordo alcune volte
 The motion sensors are calibrated	I sensori di movimento sono calibrati
-The stick is calibrated	La levetta è calibrata
 the controller was not found	il controller non è stato trovato
 this controller cannot do it	questo controller non può farlo
 Games of older consoles	Giochi di vecchie console
@@ -820,7 +810,6 @@ Searches the whole card again.	Cerca di nuovo in tutta la scheda.
 The first time the whole card is searched.	La prima volta viene esaminata tutta la scheda.
 No games found	Nessun gioco trovato
 Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp.	Gli archivi e le immagini .chd, .cue, .pbp devono stare in una cartella con il nome della console, ad esempio /roms/psp.
-The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu.	La console si è rifiutata di iniziare (2202-0161). Stacca il Joy-Con dalla console e riprova. Se non basta, il menu HOME originale calibra le levette: ripristinalo nelle impostazioni, in «Menu HOME».
 Archives	Archivi
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Estraili: l'emulatore apre solo il gioco stesso, ad esempio .nds, .iso o .cso.
 Download covers	Scarica le copertine

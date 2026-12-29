@@ -125,7 +125,6 @@ struct SystemEntry {
   bool active = false;       // connected, in use, charging
   bool known = true;         // headphones: paired before; nearby: saved
   bool secured = false;      // nearby: asks for a password
-  unsigned parts = 0;        // pads: what can be calibrated, 1 << CalibrationPart
   bool operator==(const SystemEntry&) const = default;
 };
 
@@ -143,15 +142,11 @@ enum class SystemCommand {
   clock,            // "18.12.2026 15:25"
 };
 
-// Of a controller, by the console itself: the values are kept in the controller.
-enum class CalibrationPart { left_stick, right_stick, motion };
-
+// Of the motion sensors of a controller, by the console itself: the values are kept in the controller.
+// It refuses the same for sticks (2202-0161), attached or not.
 struct Calibration {
   enum class State { working, saving, done, failed };
   State state = State::working;
-  int step = 0;                // sticks: 0 right, 1 down, 2 left, 3 up, 4 around the edge
-  float x = 0.0f, y = 0.0f;    // sticks: where it is, -1..1, up is positive
-  bool located = false;        // x and y are known
   std::string error;
 };
 
@@ -325,10 +320,10 @@ class Platform {
   virtual std::vector<SystemEntry> system_list(SystemList list) = 0;
   virtual std::string system_do(SystemCommand command, const std::string& id) = 0;
   // Main thread. `pad` = SystemEntry::id of SystemList::pads. One at a time.
-  virtual std::string calibration_start(const std::string& pad, CalibrationPart part) = 0;
+  virtual std::string calibration_start(const std::string& pad) = 0;
   virtual Calibration calibration() = 0;
   virtual void calibration_stop() = 0;  // also after it is done
-  virtual std::string calibration_reset(const std::string& pad, CalibrationPart part) = 0;
+  virtual std::string calibration_reset(const std::string& pad) = 0;
   virtual std::string set_nickname(const std::string& name) = 0;
   // Removes the game from the console. Saves stay.
   virtual std::string delete_title(std::uint64_t id) = 0;

@@ -259,7 +259,7 @@ Mii editor	Éditeur de Mii
 What is missing here	Ce qui manque ici
 What only the standard HOME menu can do.	Ce que seul le menu HOME standard sait faire.
 Only in the standard HOME menu	Seulement dans le menu HOME standard
-Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	Installer une mise à jour système, activer le contrôle parental, transférer vers une autre console, déplacer des jeux entre la carte et la console, calibrer les sticks et les capteurs, réinitialiser la console. Il n'existe pas de fonctions documentées et sûres pour cela.
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, stick calibration, factory reset. There are no documented and safe calls for them.	Installer une mise à jour système, activer le contrôle parental, transférer vers une autre console, déplacer des jeux entre la carte et la console, calibrer les sticks, réinitialiser la console. Il n'existe pas de fonctions documentées et sûres pour cela.
 Connection status	État de la connexion
 Connection	Connexion
 Cable	Câble
@@ -781,12 +781,8 @@ Logs	Journaux
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files.	Notes sur le menu et ses plantages, dans /switch/SwitchXMB/logs : trois fichiers.
 Nickname	Pseudo
 Close and continue	Fermer et continuer
-Stick calibration	Calibrage des sticks
-For a stick that drifts or does not reach the edge. The controller remembers it.	Pour un stick qui dérive ou n’atteint pas le bord. La manette le retient.
 Motion sensor calibration	Calibrage des capteurs de mouvement
 Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Accéléromètre et gyroscope, si la visée bouge toute seule dans les jeux. La manette le retient.
-: left stick	: stick gauche
-: right stick	: stick droit
 Calibrate	Calibrer
 Back to factory values	Revenir aux valeurs d’usine
 The factory values are back	Les valeurs d’usine sont rétablies
@@ -796,13 +792,7 @@ Put the controller on a level surface with the buttons up and do not touch it. M
 Begin	Commencer
 Saving…	Enregistrement…
 Do not touch the controller. Measuring…	Ne touchez pas la manette. Mesure en cours…
-Tilt the stick all the way to the right and let go	Inclinez le stick à fond vers la droite et relâchez-le
-Tilt the stick all the way down and let go	Inclinez le stick à fond vers le bas et relâchez-le
-Tilt the stick all the way to the left and let go	Inclinez le stick à fond vers la gauche et relâchez-le
-Tilt the stick all the way up and let go	Inclinez le stick à fond vers le haut et relâchez-le
-Move the stick around the edge a few times	Faites plusieurs fois le tour du bord avec le stick
 The motion sensors are calibrated	Les capteurs de mouvement sont calibrés
-The stick is calibrated	Le stick est calibré
 the controller was not found	la manette est introuvable
 this controller cannot do it	cette manette ne le permet pas
 Games of older consoles	Jeux d'anciennes consoles
@@ -820,7 +810,6 @@ Searches the whole card again.	Parcourt à nouveau toute la carte.
 The first time the whole card is searched.	La première fois, toute la carte est parcourue.
 No games found	Aucun jeu trouvé
 Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp.	Les archives et les images .chd, .cue, .pbp doivent être dans un dossier au nom de la console, par exemple /roms/psp.
-The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu.	La console a refusé de commencer (2202-0161). Détachez le Joy-Con de la console et réessayez. Si cela ne suffit pas, le menu HOME d'origine calibre les sticks : rétablissez-le dans les paramètres, « Menu HOME ».
 Archives	Archives
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Décompressez-les : l'émulateur n'ouvre que le jeu lui-même, par exemple .nds, .iso ou .cso.
 Download covers	Télécharger les jaquettes

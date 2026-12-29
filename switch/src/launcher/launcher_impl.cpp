@@ -197,14 +197,12 @@ struct Dialog {
   std::vector<std::pair<std::string, std::string>> rows;
   std::vector<std::pair<std::string, std::function<void()>>> buttons;
   int selected = 0;
-  std::optional<Calibration> stick;  // the picture of a stick in the middle
 };
 
 // The controller that is being calibrated, with its dialog open.
 struct Calibrating {
   std::string pad;
-  CalibrationPart part = CalibrationPart::left_stick;
-  float wait = 0.0f;     // before it begins: time to put the controller down
+  float wait = 3.0f;     // before it begins: time to put the controller down
   bool started = false;
   Calibration now;
 };
@@ -3065,10 +3063,10 @@ struct Launcher::Impl {
                          sys("xmb/info"), [this] {
       message(S("Только в стандартном меню HOME", "Only in the standard HOME menu"),
               S("Установка обновления прошивки, включение родительского контроля, перенос данных на другую консоль, "
-                "перемещение игр между картой и памятью, калибровка стиков и датчика движения, сброс консоли. "
+                "перемещение игр между картой и памятью, калибровка стиков, сброс консоли. "
                 "Открытых и безопасных вызовов для них нет.",
                 "Installing a system update, turning parental controls on, transfer to another console, moving games "
-                "between the card and the console, calibration of sticks and motion, factory reset. There are no "
+                "between the card and the console, stick calibration, factory reset. There are no "
                 "documented and safe calls for them."));
     }));
     return out;
@@ -3285,14 +3283,10 @@ struct Launcher::Impl {
                          S("Ставит прошивку контроллеров, которая хранится в консоли.",
                            "Installs the controller firmware stored in the console."),
                          sys("xmb/restart"), [this] { run_action(SystemAction::update_pads); }));
-    out.push_back(action("sticks", S("Калибровка стиков", "Stick calibration"),
-                         S("Если стик уводит в сторону или он не доходит до края. Запоминает сам контроллер.",
-                           "For a stick that drifts or does not reach the edge. The controller remembers it."),
-                         sys("ps3/menu_drivers"), [this] { calibration_panel(false); }));
     out.push_back(action("motion", S("Калибровка датчиков движения", "Motion sensor calibration"),
                          S("Акселерометр и гироскоп: если прицел в играх плывёт сам. Запоминает сам контроллер.",
                            "Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it."),
-                         sys("ps3/menu_drivers"), [this] { calibration_panel(true); }));
+                         sys("ps3/menu_drivers"), [this] { calibration_panel(); }));
     add_system(out, "vibration", S("Сила вибрации", "Vibration strength"), {}, SystemOption::vibration, percents());
     add_system(out, "wired-pads", S("Pro Controller по кабелю", "Pro Controller over its cable"),
                S("Подключённый по USB контроллер работает без радиосвязи.",
@@ -3308,77 +3302,51 @@ struct Launcher::Impl {
     return out;
   }
 
-  void calibration_panel(bool motion) {
+  void calibration_panel() {
     Panel panel;
-    panel.title = motion ? S("Калибровка датчиков движения", "Motion sensor calibration") : S("Калибровка стиков", "Stick calibration");
+    panel.title = S("Калибровка датчиков движения", "Motion sensor calibration");
     for (const SystemEntry& one : entries(SystemList::pads)) {
-      for (const CalibrationPart part : {CalibrationPart::left_stick, CalibrationPart::right_stick, CalibrationPart::motion}) {
-        if ((one.parts & (1U << static_cast<int>(part))) == 0 || (part == CalibrationPart::motion) != motion) continue;
-        Option row;
-        row.label = (one.user.empty() ? "" : one.user + ". ") + one.name;
-        if (!motion && (one.parts & 3U) == 3U) {  // two of them
-          row.label += part == CalibrationPart::left_stick ? S(": левый стик", ": left stick") : S(": правый стик", ": right stick");
-        }
-        row.more = [this, pad = one.id, part] {
-          Options what;
-          what.push_back({S("Откалибровать", "Calibrate"), [this, pad, part] { calibrate(pad, part); }});
-          what.push_back({S("Вернуть заводские значения", "Back to factory values"), [this, pad, part] {
-            const std::string error = platform.calibration_reset(pad, part);
-            if (!error.empty()) return calibration_failed(error);
-            show_notice(S("Заводские значения возвращены", "The factory values are back"));
-          }});
-          return what;
-        };
-        panel.options.push_back(std::move(row));
-      }
+      Option row;
+      row.label = (one.user.empty() ? "" : one.user + ". ") + one.name;
+      row.more = [this, pad = one.id] {
+        Options what;
+        what.push_back({S("Откалибровать", "Calibrate"), [this, pad] { calibrate(pad); }});
+        what.push_back({S("Вернуть заводские значения", "Back to factory values"), [this, pad] {
+          const std::string error = platform.calibration_reset(pad);
+          if (!error.empty()) return calibration_failed(error);
+          show_notice(S("Заводские значения возвращены", "The factory values are back"));
+        }});
+        return what;
+      };
+      panel.options.push_back(std::move(row));
     }
     if (panel.options.empty()) return show_notice(S("Контроллеры не найдены", "No controllers found"));
     open_panel(std::move(panel));
   }
 
   void calibration_failed(const std::string& error) {
-    if (error.find("2202-0161") != std::string::npos) {
-      return message(S("Калибровка не удалась", "The calibration failed"),
-                     S("Консоль отказалась начать калибровку стика (2202-0161). Отсоедините Joy-Con от консоли и попробуйте ещё раз. "
-                       "Если не поможет, стик калибрует стандартное меню HOME: его можно вернуть в Настройках, раздел «Меню HOME».",
-                       "The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, "
-                       "the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu."));
-    }
     message(S("Калибровка не удалась", "The calibration failed"), error);
   }
 
-  void calibrate(const std::string& pad, CalibrationPart part) {
-    if (part != CalibrationPart::motion) return calibration_begins(pad, part);
+  void calibrate(const std::string& pad) {
     Dialog box;
     box.text = S("Положите контроллер на ровную поверхность кнопками вверх и не трогайте его. Измерение начнётся через три "
                  "секунды после нажатия.",
                  "Put the controller on a level surface with the buttons up and do not touch it. Measuring begins three "
                  "seconds after the press.");
-    box.buttons.push_back({S("Начать", "Begin"), [this, pad, part] { calibration_begins(pad, part); }});
+    box.buttons.push_back({S("Начать", "Begin"), [this, pad] {
+      calibrating.emplace().pad = pad;
+      Dialog now;
+      now.text = calibration_text();
+      open_dialog(std::move(now));
+    }});
     box.buttons.push_back({S("Отмена", "Cancel"), {}});
-    open_dialog(std::move(box));
-  }
-
-  void calibration_begins(const std::string& pad, CalibrationPart part) {
-    calibrating = Calibrating{pad, part, part == CalibrationPart::motion ? 3.0f : 0.0f, false, {}};
-    Dialog box;
-    box.text = calibration_text();
-    if (part != CalibrationPart::motion) box.stick = Calibration{};
     open_dialog(std::move(box));
   }
 
   std::string calibration_text() const {
     if (calibrating->now.state == Calibration::State::saving) return S("Сохраняется…", "Saving…");
-    if (calibrating->part == CalibrationPart::motion) {
-      return S("Не трогайте контроллер. Идёт измерение…", "Do not touch the controller. Measuring…");
-    }
-    switch (calibrating->now.step) {
-      case 0: return S("Наклоните стик вправо до упора и отпустите", "Tilt the stick all the way to the right and let go");
-      case 1: return S("Наклоните стик вниз до упора и отпустите", "Tilt the stick all the way down and let go");
-      case 2: return S("Наклоните стик влево до упора и отпустите", "Tilt the stick all the way to the left and let go");
-      case 3: return S("Наклоните стик вверх до упора и отпустите", "Tilt the stick all the way up and let go");
-      default: return S("Проведите стиком по краю несколько полных кругов", "Move the stick around the edge a few times");
-    }
+    return S("Не трогайте контроллер. Идёт измерение…", "Do not touch the controller. Measuring…");
   }
 
   void update_calibration(float dt) {
@@ -3395,30 +3363,27 @@ struct Launcher::Impl {
     if (one.wait > 0.0f) return;
     if (!one.started) {
       one.started = true;
-      const std::string error = platform.calibration_start(one.pad, one.part);
+      const std::string error = platform.calibration_start(one.pad);
       if (!error.empty()) {
         calibrating.reset();
         return calibration_failed(error);
       }
     }
     const Calibration::State state = one.now.state;
-    const int step = one.now.step;
     one.now = platform.calibration();
-    if (dialog->stick) dialog->stick = one.now;
-    if (one.now.state == state && one.now.step == step) return;
+    if (one.now.state == state) return;
     if (one.now.state == Calibration::State::working || one.now.state == Calibration::State::saving) {
       dialog->text = calibration_text();
       platform.play(Sound::cursor);
       return;
     }
     const std::string error = one.now.error;
-    const bool done = one.now.state == Calibration::State::done, motion = one.part == CalibrationPart::motion;
+    const bool done = one.now.state == Calibration::State::done;
     platform.calibration_stop();
     calibrating.reset();
     if (!done) return calibration_failed(error);
     platform.play(Sound::ok);
-    message({}, motion ? S("Датчики движения откалиброваны", "The motion sensors are calibrated")
-                       : S("Стик откалиброван", "The stick is calibrated"));
+    message({}, S("Датчики движения откалиброваны", "The motion sensors are calibrated"));
   }
 
   std::vector<Item> amiibo_items() {
@@ -6603,7 +6568,7 @@ struct Launcher::Impl {
   }
 
   void press_dialog(Button button) {
-    if (calibrating && button != Button::b) return;  // the stick itself is moved now
+    if (calibrating && button != Button::b) return;  // only leaving it
     const int count = static_cast<int>(dialog->buttons.size());
     if (button == Button::left || button == Button::right) {
       const int next = std::clamp(dialog->selected + (button == Button::right ? 1 : -1), 0,
@@ -9042,20 +9007,6 @@ struct Launcher::Impl {
   }
 
   // ============================================================= dialogs
-  // Where the stick is, and the part of the edge it has to reach.
-  void draw_stick(const Calibration& now, float cx, float cy, float alpha) {
-    constexpr float kEdge = 170.0f;
-    const bool working = now.state == Calibration::State::working;
-    arc<96>(cx, cy, kEdge, 4.0f, 0.0f, 1.0f, ink(alpha * (working && now.step >= 4 ? 1.0f : 0.35f)));
-    if (working && now.step < 4) {
-      const float to = 0.25f * static_cast<float>(now.step + 1);
-      arc<32>(cx, cy, kEdge, 10.0f, to - 0.09f, to + 0.09f, ink(alpha));
-    }
-    float x = now.x, y = now.y;
-    if (const float far = std::hypot(x, y); far > 1.0f) { x /= far; y /= far; }
-    if (now.located) arc<32>(cx + x * kEdge, cy - y * kEdge, 11.0f, 22.0f, 0.0f, 1.0f, ink(alpha));
-  }
-
   void draw_dialog() {
     if (!dialog || dialog_t <= 0.004f) return;
     const float t = smooth(dialog_t);
@@ -9083,10 +9034,6 @@ struct Launcher::Impl {
     } else {
       const std::vector<std::string>& lines = wrap(kTitle, d.text, 1240.0f);
       float y = 552.0f - static_cast<float>(lines.size()) * 25.0f + (d.title.empty() ? 0.0f : 36.0f);
-      if (d.stick) {
-        draw_stick(*d.stick, 960.0f, 470.0f, t);
-        y = 750.0f;
-      }
       if (!d.title.empty()) {
         draw_text(kBig, fit(kBig, d.title, 1500.0f), 960.0f, y - 56.0f, t, Align::center);
       }

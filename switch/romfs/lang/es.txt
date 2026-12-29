@@ -259,7 +259,7 @@ Mii editor	Editor de Mii
 What is missing here	Qué falta aquí
 What only the standard HOME menu can do.	Lo que solo puede hacer el menú HOME estándar.
 Only in the standard HOME menu	Solo en el menú HOME estándar
-Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	Instalar actualizaciones del sistema, activar el control parental, transferir a otra consola, mover juegos entre la tarjeta y la consola, calibrar palancas y movimiento, restablecer de fábrica. No hay funciones documentadas y seguras para ello.
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, stick calibration, factory reset. There are no documented and safe calls for them.	Instalar actualizaciones del sistema, activar el control parental, transferir a otra consola, mover juegos entre la tarjeta y la consola, calibrar palancas, restablecer de fábrica. No hay funciones documentadas y seguras para ello.
 Connection status	Estado de la conexión
 Connection	Conexión
 Cable	Cable
@@ -781,12 +781,8 @@ Logs	Registros
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files.	Notas sobre el menú y sus fallos, en /switch/SwitchXMB/logs: tres archivos.
 Nickname	Apodo
 Close and continue	Cerrar y continuar
-Stick calibration	Calibrar los sticks
-For a stick that drifts or does not reach the edge. The controller remembers it.	Para un stick que se desvía o no llega al borde. El mando lo recuerda.
 Motion sensor calibration	Calibrar los sensores de movimiento
 Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Acelerómetro y giroscopio, si la mira se mueve sola en los juegos. El mando lo recuerda.
-: left stick	: stick izquierdo
-: right stick	: stick derecho
 Calibrate	Calibrar
 Back to factory values	Volver a los valores de fábrica
 The factory values are back	Se han restaurado los valores de fábrica
@@ -796,13 +792,7 @@ Put the controller on a level surface with the buttons up and do not touch it. M
 Begin	Empezar
 Saving…	Guardando…
 Do not touch the controller. Measuring…	No toques el mando. Midiendo…
-Tilt the stick all the way to the right and let go	Inclina el stick a tope hacia la derecha y suéltalo
-Tilt the stick all the way down and let go	Inclina el stick a tope hacia abajo y suéltalo
-Tilt the stick all the way to the left and let go	Inclina el stick a tope hacia la izquierda y suéltalo
-Tilt the stick all the way up and let go	Inclina el stick a tope hacia arriba y suéltalo
-Move the stick around the edge a few times	Mueve el stick por el borde varias veces
 The motion sensors are calibrated	Los sensores de movimiento están calibrados
-The stick is calibrated	El stick está calibrado
 the controller was not found	no se ha encontrado el mando
 this controller cannot do it	este mando no puede hacerlo
 Games of older consoles	Juegos de consolas antiguas
@@ -820,7 +810,6 @@ Searches the whole card again.	Busca de nuevo en toda la tarjeta.
 The first time the whole card is searched.	La primera vez se busca en toda la tarjeta.
 No games found	No se han encontrado juegos
 Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp.	Los archivos comprimidos y las imágenes .chd, .cue y .pbp deben estar en una carpeta con el nombre de la consola, por ejemplo /roms/psp.
-The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu.	La consola se ha negado a empezar (2202-0161). Separa el Joy-Con de la consola e inténtalo de nuevo. Si no ayuda, el menú HOME normal calibra los sticks: restáuralo en los ajustes, en «Menú HOME».
 Archives	Archivos comprimidos
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Descomprímelos: el emulador solo abre el propio juego, por ejemplo .nds, .iso o .cso.
 Download covers	Descargar carátulas

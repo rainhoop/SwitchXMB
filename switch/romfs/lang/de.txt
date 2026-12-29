@@ -259,7 +259,7 @@ Mii editor	Mii-Editor
 What is missing here	Was hier fehlt
 What only the standard HOME menu can do.	Was nur das Standard-HOME-Menü kann.
 Only in the standard HOME menu	Nur im Standard-HOME-Menü
-Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, calibration of sticks and motion, factory reset. There are no documented and safe calls for them.	System-Update installieren, Altersbeschränkungen einschalten, auf eine andere Konsole übertragen, Spiele zwischen Karte und Konsole verschieben, Sticks und Bewegung kalibrieren, Werkseinstellungen. Dafür gibt es keine dokumentierten und sicheren Aufrufe.
+Installing a system update, turning parental controls on, transfer to another console, moving games between the card and the console, stick calibration, factory reset. There are no documented and safe calls for them.	System-Update installieren, Altersbeschränkungen einschalten, auf eine andere Konsole übertragen, Spiele zwischen Karte und Konsole verschieben, Sticks kalibrieren, Werkseinstellungen. Dafür gibt es keine dokumentierten und sicheren Aufrufe.
 Connection status	Verbindungsstatus
 Connection	Verbindung
 Cable	Kabel
@@ -781,12 +781,8 @@ Logs	Protokolle
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files.	Notizen über das Menü und seine Abstürze, in /switch/SwitchXMB/logs: drei Dateien.
 Nickname	Spitzname
 Close and continue	Schließen und fortfahren
-Stick calibration	Stick-Kalibrierung
-For a stick that drifts or does not reach the edge. The controller remembers it.	Für einen Stick, der abdriftet oder den Rand nicht erreicht. Der Controller merkt es sich.
 Motion sensor calibration	Bewegungssensoren kalibrieren
 Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Beschleunigungssensor und Gyroskop, wenn das Zielen in Spielen von selbst wandert. Der Controller merkt es sich.
-: left stick	: linker Stick
-: right stick	: rechter Stick
 Calibrate	Kalibrieren
 Back to factory values	Zurück zu den Werkswerten
 The factory values are back	Die Werkswerte sind zurück
@@ -796,13 +792,7 @@ Put the controller on a level surface with the buttons up and do not touch it. M
 Begin	Beginnen
 Saving…	Speichern…
 Do not touch the controller. Measuring…	Berühre den Controller nicht. Messung läuft…
-Tilt the stick all the way to the right and let go	Drücke den Stick ganz nach rechts und lass ihn los
-Tilt the stick all the way down and let go	Drücke den Stick ganz nach unten und lass ihn los
-Tilt the stick all the way to the left and let go	Drücke den Stick ganz nach links und lass ihn los
-Tilt the stick all the way up and let go	Drücke den Stick ganz nach oben und lass ihn los
-Move the stick around the edge a few times	Führe den Stick einige Male am Rand entlang
 The motion sensors are calibrated	Die Bewegungssensoren sind kalibriert
-The stick is calibrated	Der Stick ist kalibriert
 the controller was not found	der Controller wurde nicht gefunden
 this controller cannot do it	dieser Controller kann das nicht
 Games of older consoles	Spiele älterer Konsolen
@@ -820,7 +810,6 @@ Searches the whole card again.	Durchsucht die ganze Karte erneut.
 The first time the whole card is searched.	Beim ersten Mal wird die ganze Karte durchsucht.
 No games found	Keine Spiele gefunden
 Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp.	Archive und Abbilder .chd, .cue, .pbp müssen in einem nach der Konsole benannten Ordner liegen, zum Beispiel /roms/psp.
-The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu.	Die Konsole hat den Start verweigert (2202-0161). Nimm den Joy-Con von der Konsole ab und versuche es erneut. Hilft das nicht, kalibriert das normale HOME-Menü die Sticks: Es lässt sich in den Einstellungen unter „HOME-Menü“ wiederherstellen.
 Archives	Archive
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Bitte entpacken: Der Emulator öffnet nur das Spiel selbst, etwa .nds, .iso oder .cso.
 Download covers	Cover herunterladen

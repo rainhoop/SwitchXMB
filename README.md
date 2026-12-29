@@ -35,7 +35,7 @@ OpenGL ES 3 by rainhoop. [Changes](CHANGELOG.md)
   icon, with a preview and undo. The film plays with sound on the right, in place of the cover; Y opens it full screen.
 - **Console settings** in the menu: Wi-Fi search and saved networks, Bluetooth search, controllers and sensors, data
   management (archive, delete, saves), notifications, display and TV, sound, time zone, sleep, name, language and
-  region. Installing firmware, setting up parental controls, calibration and resets stay in the standard menu.
+  region. Installing firmware, setting up parental controls, stick calibration and resets stay in the standard menu.
 - **Apps.** Every `.nro` on the card, the system album, the browser.
 - **Users.** Choosing the profile that counts the play time, creating and editing profiles.
 - **Power.** Sleep, restart and power off, with a confirmation, and a restart of SwitchXMB alone.

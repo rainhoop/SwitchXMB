@@ -3,6 +3,11 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.5
+
+- Stick calibration is gone from the menu: the console refuses it to SwitchXMB (2202-0161), with the controllers
+  attached or not. The standard HOME menu still does it. Motion sensors are calibrated as before
+
 ## 1.16.4
 
 - Games of older consoles are found wherever they lie on the SD card, not only in `/roms`. The whole card is searched the
