@@ -4709,13 +4709,16 @@ struct Launcher::Impl {
     return icon;
   }
 
-  Item photo_item(const std::vector<Photo>& list, int index) {
+  // `list` is one for the whole grid: a copy in every shot would take 85 MB for
+  // 500 of them, more than the menu has.
+  using Shots = std::shared_ptr<const std::vector<Photo>>;
+  Item photo_item(const Shots& list, int index) {
     Item item;
-    const Photo& photo = list[static_cast<std::size_t>(index)];
+    const Photo& photo = (*list)[static_cast<std::size_t>(index)];
     item.key = photo.path;
     item.title = photo_title(photo.path);
     item.icon = photo_icon(photo);
-    item.act = [this, list, index] { open_viewer(list, index); };
+    item.act = [this, list, index] { open_viewer(*list, index); };
     if (photo.video) return item;
     item.options = [this, path = photo.path] {
       Options rows;
@@ -4727,23 +4730,25 @@ struct Launcher::Impl {
   }
 
   // A grid of shots, opened from a row of the album.
-  Item shots_row(const std::string& key, std::string title, const std::vector<Photo>& list) {
+  Item shots_row(const std::string& key, std::string title, std::vector<Photo> found) {
+    const auto list = std::make_shared<const std::vector<Photo>>(std::move(found));
     Item item;
     item.key = key;
     item.title = std::move(title);
-    const auto films = std::count_if(list.begin(), list.end(), [](const Photo& one) { return one.video; });
-    const auto shots = static_cast<std::ptrdiff_t>(list.size()) - films;
+    const auto films = std::count_if(list->begin(), list->end(), [](const Photo& one) { return one.video; });
+    const auto shots = static_cast<std::ptrdiff_t>(list->size()) - films;
     if (shots > 0) item.sub = S("Снимков: ", "Pictures: ") + std::to_string(shots);
     if (films > 0) {
       item.sub += (shots > 0 ? "  ·  " : "") + S("Видео: ", "Videos: ") + std::to_string(films);
     }
-    item.icon = photo_icon(list.front());
+    item.icon = photo_icon(list->front());
     item.open = [this, list, key] {
       Level level;
       level.id = key;
       level.mode = Mode::grid;
       level.cell_aspect = 16.0f / 9.0f;
-      for (std::size_t i = 0; i < list.size(); ++i) {
+      level.items.reserve(list->size());
+      for (std::size_t i = 0; i < list->size(); ++i) {
         level.items.push_back(photo_item(list, static_cast<int>(i)));
       }
       return level;

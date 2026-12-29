@@ -1,0 +1,26 @@
+# 1000 screenshots: the grid opens without taking the memory of the console.
+settle
+press left 2
+settle
+expect photo:album
+press down
+settle
+expect photo:pictures
+heap
+press a
+settle
+wait 1
+heap - 40
+shot album_large
+press down 30
+settle
+shot album_large_below
+press a
+settle
+wait 0.5
+expect viewer=
+press b
+settle
+press b
+settle
+expect photo:pictures

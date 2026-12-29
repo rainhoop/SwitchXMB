@@ -3,6 +3,11 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.15.11
+
+- "All pictures" no longer restarts the menu when the album holds hundreds of screenshots: every picture of the grid kept a
+  copy of the whole list, which took all the memory
+
 ## 1.15.10
 
 - Choosing a wallpaper no longer stops the menu for half a second: the folder on the card is read once, when the list

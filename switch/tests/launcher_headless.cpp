@@ -28,6 +28,7 @@
 #include "launcher/platform.hpp"
 #include "log.hpp"
 
+#include <malloc.h>
 #include <GLES3/gl31.h>
 #include "jukebox.hpp"
 #include <cstdint>
@@ -785,6 +786,15 @@ int main(int argc, char** argv) {
           launcher.watch_memory(free << 20, largest << 20);
           step(1.0);
         }
+      } else if (command == "heap") {  // "- MB": since "heap" no more than that was taken
+        static std::size_t before = 0;
+        const std::size_t now = mallinfo2().uordblks + mallinfo2().hblkhd;
+        int limit = 0;
+        if (std::string sign; arguments >> sign >> limit) {
+          const int taken = (static_cast<int>(now >> 10) - static_cast<int>(before >> 10)) / 1024;
+          check(taken <= limit, where + "memory taken: " + std::to_string(taken) + " MB");
+        }
+        before = now;
       } else if (command == "card") {  // "-": the frame loop has read no folder since "card"
         if (rest == "-") check(g_folders == 0, where + "the menu does not wait for the card");
         g_folders = 0;

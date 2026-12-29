@@ -37,6 +37,13 @@ if [ "${XMB_WITH_MEDIA:-0}" = 1 ]; then
   mkdir -p "$DIR/sdmc:/nand/2026/12/16"
   convert -size 1280x720 "plasma:#31572c-#ecf39e" "$DIR/sdmc:/nand/2026/12/16/2026121608000000-ABC.jpg"
   cp "$album/18/2026121810000000-ABC.mp4" "$DIR/sdmc:/nand/2026/12/16/2026121609000000-ABC.mp4"
+  # an album of somebody who takes many screenshots
+  if [ "${XMB_SHOTS:-0}" -gt 0 ]; then
+    mkdir -p "$album/19"
+    for i in $(seq -f %06g "$XMB_SHOTS"); do
+      ln "$album/17/2026121710300000-ABC.jpg" "$album/19/20261219$i"00-0123456789ABCDEF0123456789ABCDEF.jpg
+    done
+  fi
   # song FILE FREQUENCY COVER TAG...
   song() {
     local file=$1 tone=$2 cover=$3 tags=() one
