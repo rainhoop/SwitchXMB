@@ -106,6 +106,8 @@ class Supervisor {
   std::uint64_t title_since_ = 0;
   bool switching_ = false;           // HOME pressed in a game, screen not ours yet
   std::uint64_t switching_since_ = 0;
+  int screen_asked_ = 0;             // how often, since HOME was pressed
+  bool screen_owed_ = false;         // the menu opened without the system saying that the screen is ours
 };
 
 }  // namespace xmb::home

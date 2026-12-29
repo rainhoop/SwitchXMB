@@ -8,6 +8,8 @@ The section of a version becomes the description of its release on GitHub. The m
 - The search for covers, backgrounds and films no longer takes a sequel or a spin-off for the game: "Minecraft" used to
   get the pictures of "Minecraft Dungeons II"
 - "Another game…" in the list of pictures: choose one of the similar games that were found, or type another name
+- As the HOME menu on firmware 23: when the console does not hand the screen over after the HOME button, the menu asks
+  again instead of staying dark. Written for the reports in issue 3, not confirmed on that firmware yet
 - As the HOME menu, `home.log` says more about the start and the end of a game, for the reports of games that do not open
 
 ## 1.16.7

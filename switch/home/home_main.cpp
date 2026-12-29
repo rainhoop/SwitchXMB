@@ -306,7 +306,7 @@ class Console final : public xmb::home::Host {
     u32 message = 0;
     while (R_SUCCEEDED(appletGetMessage(&message))) {
       switch (message) {
-        case 1: backdrop_.show(); event = Event::foreground; return true;
+        case 1: show_backdrop(); event = Event::foreground; return true;
         case 20: event = Event::home; return true;
         case 22: case 27: case 28: case 29: case 32:
           // 22 is the power button; the rest is the system: heat, empty battery, idle time, TV.
@@ -421,7 +421,7 @@ class Console final : public xmb::home::Host {
   std::uint32_t title_start(const xmb::home::Request& request) override {
     const std::uint32_t result = start_title(request);
     if (result != 0) give_back();
-    backdrop_.show();  // ready before HOME is pressed
+    show_backdrop();  // ready before HOME is pressed
     return result;
   }
 
@@ -545,11 +545,17 @@ class Console final : public xmb::home::Host {
     (void)appletRequestToGetForeground();
   }
 
+  // Firmware 23 did not hand the screen over in the reports so far. The black picture is one
+  // thing other HOME menus do not have, so there it stays away.
+  void show_backdrop() {
+    if (hosversionBefore(23, 0, 0)) backdrop_.show();
+  }
+
   void home_front() override {
     const std::uint64_t since = now_ms();
     const Result result = appletRequestToGetForeground();
     const std::uint64_t took = now_ms() - since;
-    backdrop_.show();
+    show_backdrop();
     if (R_FAILED(result) || took > 50) {
       write_log("asked for the screen -> 0x%x in %llu ms", result, static_cast<unsigned long long>(took));
     }

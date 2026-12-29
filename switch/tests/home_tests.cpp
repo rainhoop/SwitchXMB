@@ -366,7 +366,29 @@ void supervisor_tests() {
     r.world.took();
     r.world.clock += 2000;
     r.steps();
-    check(r.world.took() == "menu;", "the menu opens even when the system does not confirm the screen");
+    check(r.world.took() == "menu;home;", "the menu opens even when the system does not confirm the screen, and asks for it once more");
+    r.world.events.push_back(Event::foreground);
+    r.steps();
+    check(r.world.took().empty() && r.home.screen() == Run::Screen::menu, "a late answer changes nothing");
+  }
+  {
+    Run r;
+    r.up();
+    r.game();
+    r.world.events.push_back(Event::home);
+    r.steps();
+    r.world.took();
+    r.world.clock += 550;
+    r.steps();
+    check(r.world.took() == "home;", "no answer for half a second: the screen is asked for again");
+    r.steps();
+    check(r.world.took().empty(), "but not with every step");
+    r.world.clock += 500;
+    r.steps();
+    check(r.world.took() == "home;", "and a third time");
+    r.world.events.push_back(Event::foreground);
+    r.steps();
+    check(r.world.took() == "menu;", "the menu opens as soon as the answer comes");
   }
   {
     Run r;

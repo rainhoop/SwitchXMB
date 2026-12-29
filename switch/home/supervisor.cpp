@@ -22,6 +22,7 @@ constexpr std::uint64_t kMusicGap = 700;
 constexpr std::uint64_t kMenuHealthy = 60'000;
 constexpr std::uint64_t kTitleSettles = 1'500;  // suspending a game that is still starting breaks am
 constexpr std::uint64_t kSwitchWait = 1'500;
+constexpr std::uint64_t kAskAgain = 500;  // firmware 23 may not answer the first time
 constexpr std::uint32_t kScreenSettles = 300;
 constexpr std::uint64_t kBedWait = 5'000;  // for the lock screen, then the console sleeps anyway
 
@@ -142,7 +143,13 @@ void Supervisor::step() {
 
   if (switching_ && host_.now_ms() - switching_since_ >= kSwitchWait) {
     host_.log("home: the screen was not confirmed, going on");
+    screen_owed_ = true;
     start_menu();
+    host_.home_front();  // the menu is part of this program: it is seen only when this one is
+  } else if (switching_ && host_.now_ms() - switching_since_ >= kAskAgain * static_cast<std::uint64_t>(screen_asked_)) {
+    ++screen_asked_;
+    host_.log("home: no answer, asking for the screen again");
+    host_.home_front();
   }
 
   if (music_at_ != 0 && host_.now_ms() >= music_at_) {
@@ -334,6 +341,8 @@ void Supervisor::on_home() {
       note("home: pressed %llu ms after the start", host_.now_ms() - title_since_);
       switching_ = true;
       switching_since_ = host_.now_ms();
+      screen_asked_ = 1;
+      screen_owed_ = false;
       host_.home_front();
       return;
     case Screen::menu:
@@ -365,6 +374,7 @@ void Supervisor::on_event(Event event) {
   switch (event) {
     case Event::home: return on_home();
     case Event::foreground:
+      if (std::exchange(screen_owed_, false)) note("home: the screen came late, after %llu ms", host_.now_ms() - switching_since_);
       if (!switching_) return;
       note("home: the screen is free after %llu ms", host_.now_ms() - switching_since_);
       host_.pause(kScreenSettles);
