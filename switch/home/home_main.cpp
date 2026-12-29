@@ -10,6 +10,7 @@
 #include "install.hpp"
 #include "jukebox.hpp"
 #include "log.hpp"
+#include "clock_door.hpp"
 #include "log_files.hpp"
 #include "supervisor.hpp"
 
@@ -45,7 +46,7 @@ constexpr const char* kStarts = "sdmc:/switch/SwitchXMB/system/starts.txt";
 constexpr const char* kMusic = "sdmc:/switch/SwitchXMB/system/music.txt";
 constexpr const char* kSelf = "sdmc:/atmosphere/contents/0100000000001000/exefs.nsp";
 
-Result g_applet = 0, g_ns = 0, g_account = 0, g_pm = 0, g_card = 0, g_psm = 0, g_time = 0;
+Result g_applet = 0, g_ns = 0, g_account = 0, g_pm = 0, g_card = 0, g_psm = 0;
 
 std::atomic<bool> g_logs{true};
 
@@ -403,6 +404,13 @@ class Console final : public xmb::home::Host {
       const Result result = appletHolderRequestExitOrTerminate(&applet_, 2'000'000'000ULL);
       write_log("window closed -> 0x%x in %llu ms", result,
                 static_cast<unsigned long long>(now_ms() - since));
+    } else {
+      appletHolderJoin(&applet_);  // it is over: this only reads how it ended
+      if (const LibAppletExitReason how = appletHolderGetExitReason(&applet_); how != LibAppletExitReason_Normal) {
+        write_log("window ended by itself: %s", how == LibAppletExitReason_Canceled   ? "canceled"
+                                                : how == LibAppletExitReason_Abnormal ? "stopped by an error"
+                                                                                      : "unexpectedly");
+      }
     }
     appletHolderClose(&applet_);
     applet_ = {};
@@ -578,7 +586,8 @@ class Console final : public xmb::home::Host {
     Power out;
     u32 percent = 0;
     if (R_SUCCEEDED(g_psm) && R_SUCCEEDED(psmGetBatteryChargePercentage(&percent))) out.percent = static_cast<int>(percent);
-    if (R_FAILED(g_time) || R_FAILED(timeGetCurrentTime(TimeType_Default, &out.time))) out.time = 0;
+    const xmb::ClockDoor door(xmb::ClockDoor::kUser);
+    if (R_FAILED(door.result()) || R_FAILED(timeGetCurrentTime(TimeType_UserSystemClock, &out.time))) out.time = 0;
     return out;
   }
 
@@ -714,7 +723,6 @@ void __appInit(void) {
   g_account = accountInitialize(AccountServiceType_System);
   g_pm = pmshellInitialize();
   g_psm = psmInitialize();
-  g_time = timeInitialize();
 }
 
 void __appExit(void) {}

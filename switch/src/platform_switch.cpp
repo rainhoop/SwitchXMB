@@ -3,6 +3,8 @@
 // Services are opened once and stay open; every call logs its result code, so
 // a log from a console shows exactly which request was refused.
 
+#include "clock_door.hpp"
+#include "start_switch.hpp"
 #include "platform_switch.hpp"
 
 #include "artwork.hpp"
@@ -24,7 +26,6 @@ extern "C" {
 #include <switch.h>
 
 extern "C" u32 __nx_applet_exit_mode;
-extern "C" TimeServiceType __nx_time_service_type;
 extern "C" void __libnx_init_time(void);
 
 #include <dirent.h>
@@ -918,7 +919,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       case SystemOption::nfc: return report("nfc", setsysSetNfcEnableFlag(on));
       case SystemOption::auto_clock:
         // The setting is only read when the console starts; the running service is told too.
-        (void)with_clock([on] { return correct_clock(on); }, "auto clock now");
+        (void)with_clock(ClockDoor::kUser, [on] { return correct_clock(on); }, "auto clock now");
         __libnx_init_time();  // the clock of this program follows
         return report("auto clock", setsysSetUserSystemClockAutomaticCorrectionEnabled(on));
       case SystemOption::auto_download:
@@ -1045,7 +1046,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
         TimeLocationName name{};
         if (id.empty() || id.size() >= sizeof(name.name)) return "ENAMETOOLONG";
         id.copy(name.name, sizeof(name.name) - 1);
-        const std::string why = with_clock([&] { return timeSetDeviceLocationName(&name); }, "time zone");
+        const std::string why = with_clock(ClockDoor::kZone, [&] { return timeSetDeviceLocationName(&name); }, "time zone");
         __libnx_init_time();  // the clock of this program follows
         return why;
       }
@@ -1086,6 +1087,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   }
 
   std::tm local_time() override {
+    mend_clock();
     const std::time_t now = std::time(nullptr);
     std::tm out{};
     localtime_r(&now, &out);
@@ -1566,17 +1568,13 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   // Changing the clock takes another door of the time service than reading it.
   template <typename Change>
-  static std::string with_clock(Change change, const char* what) {
-    const TimeServiceType before = __nx_time_service_type;
-    timeExit();
-    __nx_time_service_type = TimeServiceType_Menu;
-    Result result = timeInitialize();
-    if (R_SUCCEEDED(result)) {
-      result = change();
-      timeExit();
+  static std::string with_clock(ClockDoor::Part part, Change change, const char* what) {
+    Result result = 0;
+    {
+      const ClockDoor door(part, -1, "time:a");
+      result = door.result();
+      if (R_SUCCEEDED(result)) result = change();
     }
-    __nx_time_service_type = before;
-    if (const Result back = timeInitialize(); R_FAILED(back)) log_line("[xmb] time -> 0x%08x", back);
     return report(what, result);
   }
 
@@ -1597,21 +1595,24 @@ class SwitchPlatform final : public Platform, public HomeShell {
                                   static_cast<u8>(hour), static_cast<u8>(minute), 0, 0};
     u64 moment = 0;
     s32 count = 0;
-    const Result result = timeToPosixTimeWithMyRule(&wanted, &moment, 1, &count);
+    Result result = 0;
+    {
+      const ClockDoor door(ClockDoor::kZone);
+      result = door.result();
+      if (R_SUCCEEDED(result)) result = timeToPosixTimeWithMyRule(&wanted, &moment, 1, &count);
+    }
     if (R_FAILED(result)) return report("clock", result);
     if (count < 1) return xmb::tr("такого времени нет", "there is no such time");
     // The clock of the user cannot be set (2116-0990): it shows the local one, or
     // the one of the network while the correction is on.
-    const std::string why = with_clock([moment] {
+    const std::string why = with_clock(ClockDoor::kLocal, [moment] {
       if (const Result off = correct_clock(false); R_FAILED(off)) log_line("[xmb] clock correction off -> 0x%08x", off);
       return timeSetCurrentTime(TimeType_LocalSystemClock, moment);
     }, "clock");
     // std::time() counts from the moment the program started: without this the
     // menu shows the old time until it is opened again.
     __libnx_init_time();
-    if (u64 now = 0; R_SUCCEEDED(timeGetCurrentTime(TimeType_Default, &now))) {
-      log_line("[xmb] the clock is %lld s away from what was asked", static_cast<long long>(now) - static_cast<long long>(moment));
-    }
+    log_line("[xmb] the clock is %lld s away from what was asked", static_cast<long long>(std::time(nullptr)) - static_cast<long long>(moment));
     return why;
   }
 
@@ -2062,6 +2063,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   static std::vector<SystemEntry> time_zones() {
     std::vector<SystemEntry> out;
+    const ClockDoor door(ClockDoor::kZone);
     TimeLocationName now{};
     (void)timeGetDeviceLocationName(&now);
     const std::string current = fixed_string(now.name);

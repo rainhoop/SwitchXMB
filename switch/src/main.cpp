@@ -9,6 +9,7 @@
 #include "lasting.hpp"
 #include "launcher/settings.hpp"
 #include "log.hpp"
+#include "start_switch.hpp"
 #include "memory_stats.hpp"
 #include "platform_switch.hpp"
 #include "text_renderer.hpp"
@@ -568,6 +569,7 @@ int main(int argc, char** argv) {
     }
   }
   stage("program running");
+  if (clock_trouble() != 0) log_line("[start] no room in the time service: 0x%08x, the date is wrong for now", clock_trouble());
   const bool home = opened_as_home_menu(argc, argv);
   if (home) {
     log_line("[xmb] running as the HOME menu");

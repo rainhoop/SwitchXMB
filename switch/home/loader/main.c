@@ -169,6 +169,27 @@ void __wrap_exit(void)
     diagAbortWithResult(MAKERESULT(Module_HomebrewLoader, 39));
 }
 
+// A line in the launcher's log before the end. Only when there is a log.
+void NX_NORETURN __real_diagAbortWithResult(Result res);
+void NX_NORETURN __wrap_diagAbortWithResult(Result res)
+{
+    static bool told = false;
+    if (!told) {
+        told = true;
+        if (fsdevGetDeviceFileSystem("sdmc") == NULL) fsdevMountSdmc();
+        int fd = open("sdmc:/switch/SwitchXMB/logs/menu.txt", O_WRONLY | O_APPEND);
+        if (fd >= 0) {
+            char line[120];
+            int size = snprintf(line, sizeof(line), "[loader] " VERSION " stopped: %04u-%04u, %llu MB of memory\n", 2000 + R_MODULE(res),
+                                R_DESCRIPTION(res), (unsigned long long)(g_heapSize >> 20));
+            write(fd, line, size);
+            close(fd);
+        }
+        fsdevUnmountAll();
+    }
+    __real_diagAbortWithResult(res);
+}
+
 static u64 calculateMaxHeapSize(void)
 {
     u64 size = 0;

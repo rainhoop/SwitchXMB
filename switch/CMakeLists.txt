@@ -31,6 +31,7 @@ add_executable(SwitchXMB
   src/main.cpp
   src/crash.cpp
   src/platform_switch.cpp
+  src/start_switch.cpp
   src/artwork.cpp
   src/updates.cpp
   src/ffmpeg_tables.c
@@ -49,6 +50,9 @@ target_link_libraries(SwitchXMB PRIVATE
 target_link_options(SwitchXMB PRIVATE -Wl,-wrap,fatalThrow -Wl,-wrap,abort)  # crash.cpp
 foreach(name _malloc_r _free_r _calloc_r _realloc_r _memalign_r nouveau_mm_allocate nouveau_bo_new)
   target_link_options(SwitchXMB PRIVATE "-Wl,-wrap,${name}")  # memory_switch.cpp
+endforeach()
+foreach(name timeInitialize __libnx_init_time timeGetCurrentTime diagAbortWithResult)
+  target_link_options(SwitchXMB PRIVATE "-Wl,-wrap,${name}")  # start_switch.cpp
 endforeach()
 target_link_options(SwitchXMB PRIVATE -Wl,-wrap,ff_nvtegra_start_frame)  # video_chip_switch.cpp
 set_target_properties(SwitchXMB PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -70,7 +74,7 @@ nx_create_exefs(xmb_home OUTPUT "${CMAKE_BINARY_DIR}/home.nsp"
 enable_language(ASM)
 add_executable(xmb_loader home/loader/main.c home/loader/trampoline.s)
 target_compile_definitions(xmb_loader PRIVATE VERSION="SwitchXMB ${XMB_VERSION}")
-target_link_options(xmb_loader PRIVATE -Wl,-wrap,exit)
+target_link_options(xmb_loader PRIVATE -Wl,-wrap,exit -Wl,-wrap,diagAbortWithResult)
 nx_create_exefs(xmb_loader OUTPUT "${CMAKE_BINARY_DIR}/loader.nsp"
   CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/home/loader/loader.json")
 
@@ -89,7 +93,7 @@ set(XMB_HOMEBREW_JSON "${XMB_HOMEBREW_WIDE}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/homebrew.json" CONTENT "${XMB_HOMEBREW_JSON}" @ONLY)
 add_executable(xmb_homebrew home/loader/main.c home/loader/trampoline.s)
 target_compile_definitions(xmb_homebrew PRIVATE VERSION="SwitchXMB ${XMB_VERSION}")
-target_link_options(xmb_homebrew PRIVATE -Wl,-wrap,exit)
+target_link_options(xmb_homebrew PRIVATE -Wl,-wrap,exit -Wl,-wrap,diagAbortWithResult)
 nx_create_exefs(xmb_homebrew OUTPUT "${CMAKE_BINARY_DIR}/homebrew.nsp"
   CONFIG "${CMAKE_BINARY_DIR}/homebrew.json")
 

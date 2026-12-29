@@ -3,6 +3,12 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.7
+
+- The HOME menu and the service behind it no longer keep the console's time service open. It has few places for all programs
+  together, and next to several sysmodules the menu could end before it began, and other homebrew with error 2345-0038
+- When the menu ends before it begins, `menu.txt` and `home.log` say why
+
 ## 1.16.6
 
 - More consoles in "Games of older consoles": Nintendo 3DS (Dekopon), PlayStation 2 (NetherSX2, ARMSX2-NX), GameCube and Wii
