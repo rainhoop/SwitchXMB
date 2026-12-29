@@ -31,6 +31,7 @@
 #include <fstream>
 #include <new>
 #include <sstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -400,7 +401,7 @@ void test_roms() {
   make_rom_folders(root);
   int consoles = 0;  // counted: on some disks "nds" and "NDS" are one
   for ([[maybe_unused]] const auto& one : std::filesystem::directory_iterator(root)) ++consoles;
-  check(consoles == 12 && std::filesystem::is_directory(root + "/psx") && !std::filesystem::exists(root + "/megadrive"),
+  check(consoles == static_cast<int>(rom_systems().size()) && std::filesystem::is_directory(root + "/psx") && !std::filesystem::exists(root + "/megadrive"),
         "roms: the folders of the user stay, the others are made");
   std::filesystem::create_directories(root + "/psp/PSP/GAME/Night Train");
   std::filesystem::create_directories(root + "/psx/a/b/c/d");
@@ -443,6 +444,47 @@ void test_roms() {
   for (const Rom& rom : all.roms) names += rom.name + "=" + rom_systems()[static_cast<std::size_t>(rom.system)].id + ";";
   check(names == "a=snes;B=snes;C (Japan)=snes;C (USA)=snes;Kay=nds;Disc=psx;Four=psx;three=psx;Two=psx;Kay=psp;Night Train=psp;One=psp;",
         ("roms: they stand beside those of /roms: " + names).c_str());
+  // Younger consoles
+  std::filesystem::remove_all(root);
+  std::filesystem::remove_all(card);
+  for (const char* folder : {"/wiiu/Kay World [ALZP01]/code", "/wiiu/Kay World [ALZP01]/content", "/arcade", "/gc", "/ps2"}) {
+    std::filesystem::create_directories(root + folder);
+  }
+  for (const char* file : {"/wiiu/Kay World [ALZP01]/code/red-pro2.rpx", "/wiiu/Kay World [ALZP01]/content/other.rpx", "/arcade/neogeo.zip",
+                           "/arcade/kay.zip", "/gc/Isle.iso", "/ps2/Harbor.iso"}) write(root + file, "x");
+  std::filesystem::create_directories(card + "/discs");
+  std::filesystem::create_directories(card + "/switch/cemu/mlc01/usr/title/code");
+  write(card + "/switch/cemu/mlc01/usr/title/code/wiiu.wua", "x");
+  const auto disc = [&](const char* file, std::size_t at, const std::string& mark) {
+    std::string all(0x8100, '\0');
+    all.replace(at, mark.size(), mark);
+    write(card + "/discs/" + file, all);
+  };
+  using namespace std::string_literals;
+  disc("a.iso", 0x18, "\x5D\x1C\x9E\xA3"s);
+  disc("b.iso", 0x1C, "\xC2\x33\x9F\x3D"s);
+  disc("c.iso", 0, "SEGA SEGASATURN");
+  disc("d.iso", 0, "SEGADISCSYSTEM");
+  disc("e.iso", 0x8008, "PLAYSTATION");
+  disc("f.iso", 0x8008, "PLAYSTATION");
+  const std::filesystem::path dvd = std::filesystem::temp_directory_path() / "xmb-dvd.iso";  // empty space takes no room there
+  std::filesystem::copy_file(card + "/discs/f.iso", dvd, std::filesystem::copy_options::overwrite_existing);
+  std::filesystem::resize_file(dvd, 1000ULL << 20);
+  std::filesystem::remove(card + "/discs/f.iso");
+  std::filesystem::create_symlink(dvd, card + "/discs/f.iso");
+  disc("g.rvz", 0, "RVZ\x01"s + std::string(0x44, '\0') + "\0\0\0\x02"s);
+  disc("h.rvz", 0, "RVZ\x01"s + std::string(0x44, '\0') + "\0\0\0\x01"s);
+  disc("i.rvz", 0, "nothing");
+  for (const char* file : {"k.cci", "l.wbfs", "m.wua", "n.a26", "o.zip"}) write(card + "/discs/" + file, "x");
+  const std::vector<std::string> discs = find_rom_places(card, root, stop);
+  check(discs == std::vector<std::string>{card + "/discs"}, "roms: titles installed in Cemu are not listed");
+  std::map<std::string, std::string> kinds;
+  for (const Rom& rom : scan_roms(root, "sdmc:/none", discs).roms) kinds[rom.name] = rom_systems()[static_cast<std::size_t>(rom.system)].id;
+  check(kinds == std::map<std::string, std::string>{{"Kay World", "wiiu"}, {"kay", "arcade"}, {"Isle", "gc"}, {"Harbor", "ps2"}, {"a", "wii"}, {"b", "gc"},
+                                                    {"c", "saturn"}, {"d", "segacd"}, {"e", "psx"}, {"f", "ps2"}, {"g", "wii"}, {"h", "gc"},
+                                                    {"k", "3ds"}, {"l", "wii"}, {"m", "wiiu"}, {"n", "atari2600"}},
+        "roms: discs and files of younger consoles are told apart");
+  std::filesystem::remove(dvd);
   stop = true;
   check(find_rom_places(card, root, stop).empty(), "roms: the search can be stopped");
   std::filesystem::remove_all(card);
@@ -470,7 +512,13 @@ void test_roms() {
   std::filesystem::remove_all("sdmc:/rom-boxes");
   std::set<std::string> icons;
   for (const RomSystem& system : rom_systems()) icons.insert(system.id);
-  check(icons.size() == rom_systems().size() && icons.size() == 12, "roms: every console once");
+  check(icons.size() == rom_systems().size() && icons.size() == 28, "roms: every console once");
+  for (const RomSystem& system : rom_systems()) {
+    const std::string types = system.extensions;
+    check(types.size() > 2 && types.front() == '|' && types.back() == '|' && !system.emulators.empty() &&
+              std::filesystem::exists(std::string("romfs:/icons/roms/") + system.id + ".png"),
+          (std::string("roms: types, emulators and an icon: ") + system.id).c_str());
+  }
 }
 
 int main() {

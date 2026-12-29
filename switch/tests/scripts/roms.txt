@@ -32,8 +32,18 @@ expect settings/columns/roms:rom-folders
 shot roms_on
 press a
 settle
-expect dialog
+expect settings/columns/roms/rom-folders:folder-nes
 shot roms_folders
+press down 9
+settle
+expect settings/columns/roms/rom-folders:folder-3ds
+shot roms_folders_3ds
+press a
+settle
+expect dialog
+shot roms_which
+press b
+settle
 press b
 settle
 press b

@@ -3,6 +3,15 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.6
+
+- More consoles in "Games of older consoles": Nintendo 3DS (Dekopon), PlayStation 2 (NetherSX2, ARMSX2-NX), GameCube and Wii
+  (Dolphin, Nezumiiruka), Wii U (Cemu), and with RetroArch Mega-CD, 32X, Saturn, PC Engine, Neo Geo Pocket, WonderSwan, Virtual
+  Boy, Atari 2600, Lynx, Jaguar and arcade
+- DraStic and NooDS open Nintendo DS games, Flycast opens Dreamcast games without RetroArch
+- "Where the games go" lists every console with its folder, types of files and emulator
+- Homebrew started in place of a game gets as much address space as with R held, which Cemu needs
+
 ## 1.16.5
 
 Everything new since 1.15.10.

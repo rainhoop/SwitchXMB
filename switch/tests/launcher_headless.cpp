@@ -178,6 +178,10 @@ class FakeConsole final : public xmb::Platform {
             {"sdmc:/switch/SwitchXMB (2).nro", "SwitchXMB", "rainhoop", new_version, ""}};
     if (std::ifstream("sdmc:/switch/mGBA.nro")) out.push_back({"sdmc:/switch/mGBA.nro", "mGBA", "endrift", "0.10", "", 50});
     if (std::ifstream("sdmc:/switch/ppsspp/PPSSPPSDL.nro")) out.push_back({"sdmc:/switch/ppsspp/PPSSPPSDL.nro", "PPSSPP", "Henrik", "1.17", "", 60});
+    for (const char* name : {"dekopon/dekopon", "nethersx2/NetherSX2", "dolphin/dolphin", "cemu/cemu"}) {
+      const std::string path = std::string("sdmc:/switch/") + name + ".nro";
+      if (std::ifstream(path)) out.push_back({path, path.substr(path.rfind('/') + 1), "test", "1.0", "", 40});
+    }
     return out;
   }
   std::string new_version = "1.0.0";  // an old copy

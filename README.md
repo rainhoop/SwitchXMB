@@ -162,12 +162,28 @@ the files you put on the card and opens them in an emulator you installed yourse
 | Nintendo 64 | `n64` | RetroArch: Mupen64Plus-Next |
 | Game Boy, Game Boy Color | `gb`, `gbc` | RetroArch: Gambatte, mGBA, SameBoy; mGBA |
 | Game Boy Advance | `gba` | mGBA; RetroArch: mGBA, VBA Next |
-| Nintendo DS | `nds` | melonDS; RetroArch: melonDS, DeSmuME |
+| Nintendo DS | `nds` | melonDS, DraStic, NooDS; RetroArch: melonDS, DeSmuME |
+| Nintendo 3DS | `3ds` | Dekopon |
+| GameCube, Wii | `gc`, `wii` | Dolphin (dolphin-nx), Nezumiiruka |
+| Wii U | `wiiu` | Cemu (Cemu-nx) |
+| Virtual Boy | `virtualboy` | RetroArch: Beetle VB |
 | Master System, Game Gear | `mastersystem`, `gamegear` | RetroArch: Genesis Plus GX, Gearsystem, PicoDrive |
 | Mega Drive | `megadrive` | RetroArch: Genesis Plus GX, PicoDrive |
-| Dreamcast | `dreamcast` | RetroArch: Flycast |
+| Mega-CD, 32X | `segacd`, `sega32x` | RetroArch: Genesis Plus GX (Mega-CD), PicoDrive |
+| Saturn | `saturn` | RetroArch: Yabause |
+| Dreamcast | `dreamcast` | Flycast; RetroArch: Flycast |
 | PlayStation | `psx` | RetroArch: PCSX ReARMed |
+| PlayStation 2 | `ps2` | NetherSX2, ARMSX2-NX (`armsx2nx.nro`) |
 | PSP | `psp` | PPSSPP; RetroArch: PPSSPP |
+| PC Engine | `pcengine` | RetroArch: Beetle PCE, Geargrafx |
+| Neo Geo Pocket, WonderSwan | `ngp`, `wonderswan` | RetroArch: Beetle NeoPop, RACE; Beetle WonderSwan |
+| Atari 2600, Lynx, Jaguar | `atari2600`, `atarilynx`, `atarijaguar` | RetroArch: Stella; Handy, Beetle Lynx; Virtual Jaguar |
+| Arcade | `arcade` | RetroArch: FinalBurn Neo, MAME 2003-Plus |
+
+"Where the games go" in the same settings shows the folder, the types of files and the emulator of each console. How well the
+younger consoles run depends on the emulator; some of them need a BIOS from your own console. A Wii U game may also be a folder with
+`code`, `content` and `meta`. A `.cia` for the 3DS is not
+listed: it is a package to install, not a game to open.
 
 Games elsewhere on the card are found too, except archives, `.chd`, `.cue` and `.pbp` files outside of a folder named after the
 console. The whole card is searched the first time and with "Look again".

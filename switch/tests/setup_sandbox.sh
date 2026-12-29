@@ -33,6 +33,15 @@ if [ "${XMB_WITH_ROMS:-0}" = 1 ]; then  # invented names, empty files
   : >"$DIR/sdmc:/switch/mGBA.nro"
   mkdir -p "$DIR/sdmc:/Games/My ones" "$DIR/sdmc:/switch/ppsspp"  # outside of /roms
   : >"$DIR/sdmc:/switch/ppsspp/PPSSPPSDL.nro"
+  if [ "${XMB_WITH_YOUNG:-0}" = 1 ]; then  # consoles of the 2000s
+    mkdir -p "$roms/3ds" "$roms/ps2" "$roms/gc" "$roms/wii" "$roms/wiiu/Tin Harbour/code"
+    for name in dekopon/dekopon nethersx2/NetherSX2 dolphin/dolphin cemu/cemu; do mkdir -p "$DIR/sdmc:/switch/${name%/*}"; : >"$DIR/sdmc:/switch/$name.nro"; done
+    : >"$roms/3ds/Paper Comet (Europe).cci"
+    : >"$roms/ps2/Glass Canyon (USA).iso"
+    : >"$roms/gc/Moth Parade (USA).rvz"
+    : >"$roms/wii/Kite Season (Europe).wbfs"
+    : >"$roms/wiiu/Tin Harbour/code/boat.rpx"
+  fi
   { head -c 32776 /dev/zero; printf 'PSP GAME            '; } >"$DIR/sdmc:/Games/My ones/Night Train (Europe).iso"
   for name in "Amber Valley (Europe).sfc" "Cloud Courier (USA).zip" "Dragon Orchard (Japan) [!].smc" "Harbor_Lights.sfc" \
               "Iron Comet (USA).sfc" "Iron Comet (Europe).sfc" "Last Lantern, The (USA).sfc" "readme.txt"; do : >"$roms/snes/$name"; done

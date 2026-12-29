@@ -80,6 +80,12 @@ string(REGEX REPLACE "(\"application_type\",[ \r\n\t]*\"value\": )2" "\\11" XMB_
 if(XMB_HOMEBREW_JSON STREQUAL XMB_LOADER_JSON)
   message(FATAL_ERROR "loader.json: application_type not found")
 endif()
+# 39 bits of addresses, as Atmosphere gives homebrew started with R. Cemu refuses to work with 36.
+string(REPLACE "\"address_space_type\": 1" "\"address_space_type\": 3" XMB_HOMEBREW_WIDE "${XMB_HOMEBREW_JSON}")
+if(XMB_HOMEBREW_WIDE STREQUAL XMB_HOMEBREW_JSON)
+  message(FATAL_ERROR "loader.json: address_space_type not found")
+endif()
+set(XMB_HOMEBREW_JSON "${XMB_HOMEBREW_WIDE}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/homebrew.json" CONTENT "${XMB_HOMEBREW_JSON}" @ONLY)
 add_executable(xmb_homebrew home/loader/main.c home/loader/trampoline.s)
 target_compile_definitions(xmb_homebrew PRIVATE VERSION="SwitchXMB ${XMB_VERSION}")

@@ -9,7 +9,7 @@
 
 namespace xmb {
 
-// Games of older consoles: in sdmc:/roms, one folder for each console, or where
+// Games of other consoles: in sdmc:/roms, one folder for each console, or where
 // the user keeps them. The menu shows them and hands the file to an emulator that is on the card; it brings
 // neither games nor emulators.
 struct RomEmulator {

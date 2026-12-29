@@ -1,0 +1,12 @@
+# Consoles of the 2000s: a tab of their own, the file goes to their emulator
+settle
+running 0
+wait 1
+settle
+press right 2
+settle
+expect roms-gc:
+shot home_roms_gc
+press a
+wait 3
+called app sdmc:/switch/dolphin/dolphin.nro with sdmc:/roms/gc/Moth Parade (USA).rvz in 01

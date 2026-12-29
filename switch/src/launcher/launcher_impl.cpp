@@ -1008,7 +1008,7 @@ struct Launcher::Impl {
       if (!rom.cover.empty() || own_icons.contains(rom.id) || rom_scan.no_cover.contains(rom.id)) continue;
       std::string file = rom.path.substr(rom.path.rfind('/') + 1);
       file.resize(std::min(file.rfind('.'), file.size()));
-      if (file.size() == 5 && (file[0] == 'E' || file[0] == 'e')) file = rom.name;  // EBOOT.PBP
+      if ((file.size() == 5 && (file[0] == 'E' || file[0] == 'e')) || rom.path.ends_with(".rpx")) file = rom.name;  // EBOOT.PBP
       wanted.push_back({rom.id, std::move(file), rom_systems()[static_cast<std::size_t>(rom.system)].thumbnails});
     }
     platform.cover_request(std::move(wanted));
@@ -5037,13 +5037,15 @@ struct Launcher::Impl {
     if (rom_key(id) == running_row()) return resume_title();
     const std::vector<Emulator> able = emulators(rom->system);
     if (!able.empty()) return launch_homebrew(able.front().path, able.front().bare ? rom->path.substr(rom->path.find('/')) : rom->path);
+    message(S("Нет эмулятора", "No emulator"), emulators_for(rom->system));
+  }
+  std::string emulators_for(int system) const {
     std::string known;
-    for (const RomEmulator& one : rom_systems()[static_cast<std::size_t>(rom->system)].emulators) {
+    for (const RomEmulator& one : rom_systems()[static_cast<std::size_t>(system)].emulators) {
       known += (known.empty() ? "" : ", ") + std::string(one.core ? "RetroArch · " : "") + one.label;
     }
-    message(S("Нет эмулятора", "No emulator"),
-            S("SwitchXMB открывает игру в эмуляторе, который вы установили сами. Для этой консоли подойдёт: ",
-              "SwitchXMB opens the game in an emulator you installed yourself. For this console it can be: ") + known);
+    return S("SwitchXMB открывает игру в эмуляторе, который вы установили сами. Для этой консоли подойдёт: ",
+             "SwitchXMB opens the game in an emulator you installed yourself. For this console it can be: ") + known;
   }
 
   Options rom_options(std::uint64_t id) {
@@ -5108,6 +5110,23 @@ struct Launcher::Impl {
     open_dialog(std::move(box));
   }
 
+  // Every console with its folder, the types of files and what opens them.
+  std::vector<Item> rom_folders() {
+    std::vector<Item> out;
+    for (int n = 0; n < static_cast<int>(rom_systems().size()); ++n) {
+      const RomSystem& one = rom_systems()[static_cast<std::size_t>(n)];
+      const std::string all = one.folders;
+      std::string sub = "/roms/" + all.substr(0, all.find('|')) + "  · ";
+      for (const char* c = one.extensions; c[1] != '\0'; ++c) sub += *c == '|' ? std::string(" .") : std::string(1, *c);
+      const std::vector<Emulator> able = emulators(n);
+      Item item = action((std::string("folder-") + one.id).c_str(), one.name, std::move(sub), rom_icon(n),
+                         [this, n] { message(rom_systems()[static_cast<std::size_t>(n)].name, emulators_for(n)); });
+      item.value = able.empty() ? S("Нет эмулятора", "No emulator") : able.front().label;
+      out.push_back(std::move(item));
+    }
+    return out;
+  }
+
   std::vector<Item> rom_settings() {
     const Icon dot = sys("ps3/menu_drivers");
     std::vector<Item> out;
@@ -5116,17 +5135,9 @@ struct Launcher::Impl {
                            "Every console you have games for gets a tab of its own."),
                          dot, &Settings::rom_tabs));
     if (settings.rom_tabs == 0) return out;
-    out.push_back(action("rom-folders", S("Куда класть игры", "Where the games go"),
+    out.push_back(folder("rom-folders", S("Куда класть игры", "Where the games go"),
                          S("В папку /roms на SD-карте, для каждой консоли своя.", "Into /roms on the SD card, a folder for each console."),
-                         sys("icon_files_folder"), [this] {
-      Dialog box;
-      box.icon = sys("icon_files_folder");
-      for (const RomSystem& one : rom_systems()) {
-        const std::string all = one.folders;
-        box.rows.push_back({one.name, "/roms/" + all.substr(0, all.find('|'))});
-      }
-      open_dialog(std::move(box));
-    }));
+                         sys("icon_files_folder"), &Impl::rom_folders));
     Item covers = action("rom-covers", S("Скачивать обложки", "Download covers"),
                          S("Для игр без обложки. Название файла отправляется на steamgriddb.com (нужен ключ) и thumbnails.libretro.com.",
                            "For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com."),
