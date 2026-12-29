@@ -781,3 +781,27 @@ Logs	ログ
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	メニューの動作と異常終了の記録です。/switch/SwitchXMB/logs に直近7日分を保存します。
 Nickname	ニックネーム
 Close and continue	終了して続ける
+Stick calibration	スティックの補正
+For a stick that drifts or does not reach the edge. The controller remembers it.	スティックが勝手に動く、または端まで届かないときに。補正値はコントローラーに保存されます。
+Motion sensor calibration	モーションセンサーの補正
+Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	ゲームで照準が勝手に動くときに、加速度センサーとジャイロを補正します。補正値はコントローラーに保存されます。
+: left stick	：左スティック
+: right stick	：右スティック
+Calibrate	補正する
+Back to factory values	出荷時の値に戻す
+The factory values are back	出荷時の値に戻しました
+No controllers found	コントローラーが見つかりません
+The calibration failed	補正できませんでした
+Put the controller on a level surface with the buttons up and do not touch it. Measuring begins three seconds after the press.	ボタンを上にしてコントローラーを平らな場所に置き、触らないでください。ボタンを押してから3秒後に測定を始めます。
+Begin	始める
+Saving…	保存中…
+Do not touch the controller. Measuring…	コントローラーに触らないでください。測定中…
+Tilt the stick all the way to the right and let go	スティックを右いっぱいに倒して離してください
+Tilt the stick all the way down and let go	スティックを下いっぱいに倒して離してください
+Tilt the stick all the way to the left and let go	スティックを左いっぱいに倒して離してください
+Tilt the stick all the way up and let go	スティックを上いっぱいに倒して離してください
+Move the stick around the edge a few times	スティックを端に沿って数回まわしてください
+The motion sensors are calibrated	モーションセンサーを補正しました
+The stick is calibrated	スティックを補正しました
+the controller was not found	コントローラーが見つかりません
+this controller cannot do it	このコントローラーでは使えません

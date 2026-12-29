@@ -781,3 +781,27 @@ Logs	Registros
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Notas sobre o menu e suas falhas, em /switch/SwitchXMB/logs. Os últimos 7 dias são mantidos.
 Nickname	Apelido
 Close and continue	Fechar e continuar
+Stick calibration	Calibrar os analógicos
+For a stick that drifts or does not reach the edge. The controller remembers it.	Para um analógico que se desvia ou não chega à borda. O controle guarda os valores.
+Motion sensor calibration	Calibrar os sensores de movimento
+Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Acelerômetro e giroscópio, se a mira se move sozinha nos jogos. O controle guarda os valores.
+: left stick	: analógico esquerdo
+: right stick	: analógico direito
+Calibrate	Calibrar
+Back to factory values	Voltar aos valores de fábrica
+The factory values are back	Os valores de fábrica foram restaurados
+No controllers found	Nenhum controle encontrado
+The calibration failed	A calibração falhou
+Put the controller on a level surface with the buttons up and do not touch it. Measuring begins three seconds after the press.	Coloque o controle em uma superfície plana com os botões para cima e não toque nele. A medição começa três segundos depois de apertar.
+Begin	Começar
+Saving…	Salvando…
+Do not touch the controller. Measuring…	Não toque no controle. Medindo…
+Tilt the stick all the way to the right and let go	Incline o analógico todo para a direita e solte
+Tilt the stick all the way down and let go	Incline o analógico todo para baixo e solte
+Tilt the stick all the way to the left and let go	Incline o analógico todo para a esquerda e solte
+Tilt the stick all the way up and let go	Incline o analógico todo para cima e solte
+Move the stick around the edge a few times	Mova o analógico pela borda algumas vezes
+The motion sensors are calibrated	Os sensores de movimento estão calibrados
+The stick is calibrated	O analógico está calibrado
+the controller was not found	o controle não foi encontrado
+this controller cannot do it	este controle não faz isso

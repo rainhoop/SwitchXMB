@@ -70,6 +70,7 @@ class Supervisor {
   void carry_out(const Request& request);
   void start_menu();
   void menu_missed(const char* why);
+  std::uint64_t patience() const;  // for the first sign of life of the menu
   void give_up(const char* why);
   void forget_title();
   void go_to_bed();

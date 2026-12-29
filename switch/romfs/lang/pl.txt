@@ -781,3 +781,27 @@ Logs	Dzienniki
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Zapisy o pracy menu i jego awariach, w /switch/SwitchXMB/logs. Zachowywane jest ostatnich 7 dni.
 Nickname	Pseudonim
 Close and continue	Zamknij i kontynuuj
+Stick calibration	Kalibracja gałek
+For a stick that drifts or does not reach the edge. The controller remembers it.	Gdy gałka sama się przesuwa lub nie sięga krawędzi. Kontroler to zapamiętuje.
+Motion sensor calibration	Kalibracja czujników ruchu
+Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Akcelerometr i żyroskop, gdy celownik w grach sam się przesuwa. Kontroler to zapamiętuje.
+: left stick	: lewa gałka
+: right stick	: prawa gałka
+Calibrate	Kalibruj
+Back to factory values	Przywróć wartości fabryczne
+The factory values are back	Przywrócono wartości fabryczne
+No controllers found	Nie znaleziono kontrolerów
+The calibration failed	Kalibracja się nie powiodła
+Put the controller on a level surface with the buttons up and do not touch it. Measuring begins three seconds after the press.	Połóż kontroler na płaskiej powierzchni przyciskami do góry i nie dotykaj go. Pomiar zacznie się trzy sekundy po naciśnięciu.
+Begin	Rozpocznij
+Saving…	Zapisywanie…
+Do not touch the controller. Measuring…	Nie dotykaj kontrolera. Trwa pomiar…
+Tilt the stick all the way to the right and let go	Wychyl gałkę do końca w prawo i puść
+Tilt the stick all the way down and let go	Wychyl gałkę do końca w dół i puść
+Tilt the stick all the way to the left and let go	Wychyl gałkę do końca w lewo i puść
+Tilt the stick all the way up and let go	Wychyl gałkę do końca w górę i puść
+Move the stick around the edge a few times	Przesuń gałkę kilka razy wzdłuż krawędzi
+The motion sensors are calibrated	Czujniki ruchu są skalibrowane
+The stick is calibrated	Gałka jest skalibrowana
+the controller was not found	nie znaleziono kontrolera
+this controller cannot do it	ten kontroler tego nie potrafi

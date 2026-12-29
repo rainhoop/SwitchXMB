@@ -11,6 +11,11 @@ constexpr int kFailedStarts = 2;           // then the standard menu returns
 constexpr int kMisses = 4;
 constexpr std::uint64_t kFirstMenuSilent = 25'000;  // right after the console starts
 constexpr std::uint64_t kMenuSilent = 12'000;
+constexpr std::uint64_t kMorePatience = 8'000;  // after every start that was given up
+// Homebrew that keeps the card busy slows reading the menu down to a crawl, and
+// a menu closed half read has to begin again. HOME leads back meanwhile.
+constexpr std::uint64_t kSilentBesideGame = 40'000;
+constexpr int kMissesBesideGame = 2;       // then the game comes back, the console is not restarted
 constexpr std::uint64_t kCloseWait = 6'000;   // a game may save before it goes
 constexpr std::uint64_t kKillWait = 3'000;
 constexpr std::uint64_t kMusicGap = 700;
@@ -108,12 +113,23 @@ void Supervisor::tell_power() {
   host_.applet_tell(status());
 }
 
+std::uint64_t Supervisor::patience() const {
+  if (first_) return kFirstMenuSilent;
+  if (title_ != 0 && closing_ == 0) return kSilentBesideGame;
+  return kMenuSilent + kMorePatience * static_cast<std::uint64_t>(misses_);
+}
+
 void Supervisor::menu_missed(const char* why) {
   ++misses_;
   char text[160];
   std::snprintf(text, sizeof(text), "menu: %s (%d in a row)", why, misses_);
   host_.log(text);
-  if (misses_ >= kMisses) {
+  if (misses_ >= kMissesBesideGame && title_ != 0 && closing_ == 0 && host_.title_running() && host_.title_front()) {
+    host_.log("menu: back to the game, which goes on");
+    misses_ = 0;
+    screen_ = Screen::title;
+    title_since_ = host_.now_ms();
+  } else if (misses_ >= kMisses) {
     give_up("the menu does not start");
   } else {
     host_.pause(500);
@@ -157,7 +173,7 @@ void Supervisor::step() {
   if (screen_ == Screen::menu || screen_ == Screen::window) {
     if (!host_.applet_running()) {
       applet_finished();
-    } else if (screen_ == Screen::menu && !ready_ && host_.now_ms() - menu_since_ >= (first_ ? kFirstMenuSilent : kMenuSilent)) {
+    } else if (screen_ == Screen::menu && !ready_ && host_.now_ms() - menu_since_ >= patience()) {
       host_.applet_stop();
       screen_ = Screen::nothing;
       menu_missed("no sign of life");

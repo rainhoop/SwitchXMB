@@ -3,6 +3,14 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.0
+
+- Control sticks and motion sensors can be calibrated: Settings, Controllers and Sensors. The controller keeps the values,
+  and the factory ones can be brought back
+- Setting the date and time by hand works (error 2116-0990)
+- Homebrew that keeps the SD card busy no longer makes the console restart into the standard HOME menu when HOME is
+  pressed: the menu gets more time, and if it still does not open, the game or homebrew comes back
+
 ## 1.15.11
 
 - "All pictures" no longer restarts the menu when the album holds hundreds of screenshots: every picture of the grid kept a

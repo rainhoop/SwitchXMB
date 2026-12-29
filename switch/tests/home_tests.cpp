@@ -505,6 +505,34 @@ void supervisor_tests() {
     }
     check(r.world.calls.find("restore") == std::string::npos, "a rare crash does not remove the replacement");
   }
+  {  // homebrew in the place of a game keeps the card busy: the menu comes slowly
+    Run r;
+    r.up();
+    r.game();
+    r.to_menu();
+    r.world.took();
+    r.world.events.push_back(Event::home);  // back to the game, then HOME again: a fresh menu
+    r.steps(2);
+    r.world.clock += 5'000;
+    r.world.events.push_back(Event::home);
+    r.steps(2);
+    r.world.events.push_back(Event::foreground);
+    r.steps(2);
+    r.world.took();
+    r.world.clock += 30'000;
+    r.steps(2);
+    check(r.world.took().empty(), "a menu beside a busy game gets more time");
+    r.world.clock += 11'000;
+    r.steps(2);
+    check(r.world.took() == "close window;menu;", "but not for ever: it is opened once more");
+    r.world.clock += 41'000;
+    r.steps(2);
+    check(r.world.took() == "close window;game;" && r.home.screen() == Run::Screen::title && r.world.title,
+          "then the game comes back, and the console is not restarted");
+    r.world.title = false;
+    r.steps(2);
+    check(r.world.took() == "forget game;home;menu;", "the menu opens when that game ends");
+  }
   {
     Run r;
     r.up();

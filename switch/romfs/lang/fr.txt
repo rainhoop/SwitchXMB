@@ -781,3 +781,27 @@ Logs	Journaux
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Notes sur le menu et ses plantages, dans /switch/SwitchXMB/logs. Les 7 derniers jours sont conservés.
 Nickname	Pseudo
 Close and continue	Fermer et continuer
+Stick calibration	Calibrage des sticks
+For a stick that drifts or does not reach the edge. The controller remembers it.	Pour un stick qui dérive ou n’atteint pas le bord. La manette le retient.
+Motion sensor calibration	Calibrage des capteurs de mouvement
+Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Accéléromètre et gyroscope, si la visée bouge toute seule dans les jeux. La manette le retient.
+: left stick	: stick gauche
+: right stick	: stick droit
+Calibrate	Calibrer
+Back to factory values	Revenir aux valeurs d’usine
+The factory values are back	Les valeurs d’usine sont rétablies
+No controllers found	Aucune manette trouvée
+The calibration failed	Le calibrage a échoué
+Put the controller on a level surface with the buttons up and do not touch it. Measuring begins three seconds after the press.	Posez la manette sur une surface plane, boutons vers le haut, et n’y touchez plus. La mesure commence trois secondes après l’appui.
+Begin	Commencer
+Saving…	Enregistrement…
+Do not touch the controller. Measuring…	Ne touchez pas la manette. Mesure en cours…
+Tilt the stick all the way to the right and let go	Inclinez le stick à fond vers la droite et relâchez-le
+Tilt the stick all the way down and let go	Inclinez le stick à fond vers le bas et relâchez-le
+Tilt the stick all the way to the left and let go	Inclinez le stick à fond vers la gauche et relâchez-le
+Tilt the stick all the way up and let go	Inclinez le stick à fond vers le haut et relâchez-le
+Move the stick around the edge a few times	Faites plusieurs fois le tour du bord avec le stick
+The motion sensors are calibrated	Les capteurs de mouvement sont calibrés
+The stick is calibrated	Le stick est calibré
+the controller was not found	la manette est introuvable
+this controller cannot do it	cette manette ne le permet pas

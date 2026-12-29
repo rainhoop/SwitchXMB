@@ -99,6 +99,77 @@ press down
 press a
 wait 0.3
 called update_pads
+# Calibration
+press down
+press a
+wait 0.4
+shot calibration-panel
+press down
+press a
+wait 0.4
+press a
+wait 0.6
+expect dialog
+called calibrate 0 1
+stage 0 0 0.75 0.05
+wait 0.3
+shot calibration-right
+press left
+press a
+wait 0.2
+expect dialog
+stage 0 4 -0.5 0.8
+wait 0.3
+shot calibration-around
+stage 1 0 0 0
+wait 0.2
+stage 2 0 0 0
+wait 0.4
+called calibration ends
+expect dialog
+shot calibration-done
+press a
+wait 0.5
+refute dialog
+press a
+wait 0.4
+press a
+wait 0.4
+press a
+wait 0.6
+called calibrate 0 0
+press b
+wait 0.5
+called calibration ends
+refute dialog
+press down
+press a
+wait 0.4
+press down
+press a
+wait 0.4
+press a
+wait 0.6
+expect dialog
+shot calibration-motion
+press a
+wait 1
+wait 3
+called calibrate 32l 2
+stage 3 0 0 0
+wait 0.5
+expect dialog
+shot calibration-failed
+press a
+wait 0.5
+press a
+wait 0.4
+press a
+wait 0.4
+press down
+press a
+wait 0.4
+called factory 0 2
 press b
 settle
 # Data: an archived game, a deleted save

@@ -781,3 +781,27 @@ Logs	Registri
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Note sul menu e sui suoi arresti, in /switch/SwitchXMB/logs. Si conservano gli ultimi 7 giorni.
 Nickname	Nickname
 Close and continue	Chiudi e continua
+Stick calibration	Calibrazione delle levette
+For a stick that drifts or does not reach the edge. The controller remembers it.	Per una levetta che si sposta da sola o non arriva al bordo. Il controller lo ricorda.
+Motion sensor calibration	Calibrazione dei sensori di movimento
+Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Accelerometro e giroscopio, se nei giochi la mira si muove da sola. Il controller lo ricorda.
+: left stick	: levetta sinistra
+: right stick	: levetta destra
+Calibrate	Calibra
+Back to factory values	Torna ai valori di fabbrica
+The factory values are back	Valori di fabbrica ripristinati
+No controllers found	Nessun controller trovato
+The calibration failed	La calibrazione non è riuscita
+Put the controller on a level surface with the buttons up and do not touch it. Measuring begins three seconds after the press.	Appoggia il controller su una superficie piana con i pulsanti verso l’alto e non toccarlo. La misurazione inizia tre secondi dopo la pressione.
+Begin	Inizia
+Saving…	Salvataggio…
+Do not touch the controller. Measuring…	Non toccare il controller. Misurazione…
+Tilt the stick all the way to the right and let go	Inclina la levetta tutta a destra e rilasciala
+Tilt the stick all the way down and let go	Inclina la levetta tutta in basso e rilasciala
+Tilt the stick all the way to the left and let go	Inclina la levetta tutta a sinistra e rilasciala
+Tilt the stick all the way up and let go	Inclina la levetta tutta in alto e rilasciala
+Move the stick around the edge a few times	Muovi la levetta lungo il bordo alcune volte
+The motion sensors are calibrated	I sensori di movimento sono calibrati
+The stick is calibrated	La levetta è calibrata
+the controller was not found	il controller non è stato trovato
+this controller cannot do it	questo controller non può farlo

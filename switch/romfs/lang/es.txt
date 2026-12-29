@@ -781,3 +781,27 @@ Logs	Registros
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Notas sobre el menú y sus fallos, en /switch/SwitchXMB/logs. Se guardan los últimos 7 días.
 Nickname	Apodo
 Close and continue	Cerrar y continuar
+Stick calibration	Calibrar los sticks
+For a stick that drifts or does not reach the edge. The controller remembers it.	Para un stick que se desvía o no llega al borde. El mando lo recuerda.
+Motion sensor calibration	Calibrar los sensores de movimiento
+Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Acelerómetro y giroscopio, si la mira se mueve sola en los juegos. El mando lo recuerda.
+: left stick	: stick izquierdo
+: right stick	: stick derecho
+Calibrate	Calibrar
+Back to factory values	Volver a los valores de fábrica
+The factory values are back	Se han restaurado los valores de fábrica
+No controllers found	No se han encontrado mandos
+The calibration failed	La calibración ha fallado
+Put the controller on a level surface with the buttons up and do not touch it. Measuring begins three seconds after the press.	Pon el mando sobre una superficie plana con los botones hacia arriba y no lo toques. La medición empieza tres segundos después de pulsar.
+Begin	Empezar
+Saving…	Guardando…
+Do not touch the controller. Measuring…	No toques el mando. Midiendo…
+Tilt the stick all the way to the right and let go	Inclina el stick a tope hacia la derecha y suéltalo
+Tilt the stick all the way down and let go	Inclina el stick a tope hacia abajo y suéltalo
+Tilt the stick all the way to the left and let go	Inclina el stick a tope hacia la izquierda y suéltalo
+Tilt the stick all the way up and let go	Inclina el stick a tope hacia arriba y suéltalo
+Move the stick around the edge a few times	Mueve el stick por el borde varias veces
+The motion sensors are calibrated	Los sensores de movimiento están calibrados
+The stick is calibrated	El stick está calibrado
+the controller was not found	no se ha encontrado el mando
+this controller cannot do it	este mando no puede hacerlo

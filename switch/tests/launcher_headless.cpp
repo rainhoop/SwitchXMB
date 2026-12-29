@@ -347,9 +347,11 @@ class FakeConsole final : public xmb::Platform {
       case xmb::SystemList::pads: {
         add("0", "Pro Controller").user = "1";
         out.back().value = 3;
+        out.back().parts = 7;
         xmb::SystemEntry& left = add("32l", "Joy-Con, левый");
         left.value = 4;
         left.active = true;
+        left.parts = 5;
         break;
       }
       case xmb::SystemList::software:
@@ -393,6 +395,21 @@ class FakeConsole final : public xmb::Platform {
     if (command == delete_save) deleted_ = id;
     if (command == time_zone) zone_ = id;
     return {};
+  }
+  std::string calibration_start(const std::string& pad, xmb::CalibrationPart part) override {
+    calls += "calibrate " + pad + " " + std::to_string(static_cast<int>(part)) + ";";
+    stage = {};
+    return error;
+  }
+  xmb::Calibration stage;
+  xmb::Calibration calibration() override {
+    stage.located = true;
+    return stage;
+  }
+  void calibration_stop() override { calls += "calibration ends;"; }
+  std::string calibration_reset(const std::string& pad, xmb::CalibrationPart part) override {
+    calls += "factory " + pad + " " + std::to_string(static_cast<int>(part)) + ";";
+    return error;
   }
   std::string set_nickname(const std::string& name) override {
     calls += "nickname " + name + ";";
@@ -786,6 +803,11 @@ int main(int argc, char** argv) {
           launcher.watch_memory(free << 20, largest << 20);
           step(1.0);
         }
+      } else if (command == "stage") {  // of the calibration: state, step, x, y
+        int state = 0;
+        arguments >> state >> console.stage.step >> console.stage.x >> console.stage.y;
+        console.stage.state = static_cast<xmb::Calibration::State>(state);
+        console.stage.error = state == 3 ? "2202-0001" : "";
       } else if (command == "heap") {  // "- MB": since "heap" no more than that was taken
         static std::size_t before = 0;
         const std::size_t now = mallinfo2().uordblks + mallinfo2().hblkhd;

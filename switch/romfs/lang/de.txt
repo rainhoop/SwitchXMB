@@ -781,3 +781,27 @@ Logs	Protokolle
 Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Notizen über das Menü und seine Abstürze, in /switch/SwitchXMB/logs. Die letzten 7 Tage bleiben erhalten.
 Nickname	Spitzname
 Close and continue	Schließen und fortfahren
+Stick calibration	Stick-Kalibrierung
+For a stick that drifts or does not reach the edge. The controller remembers it.	Für einen Stick, der abdriftet oder den Rand nicht erreicht. Der Controller merkt es sich.
+Motion sensor calibration	Bewegungssensoren kalibrieren
+Accelerometer and gyroscope, when the aim in games moves on its own. The controller remembers it.	Beschleunigungssensor und Gyroskop, wenn das Zielen in Spielen von selbst wandert. Der Controller merkt es sich.
+: left stick	: linker Stick
+: right stick	: rechter Stick
+Calibrate	Kalibrieren
+Back to factory values	Zurück zu den Werkswerten
+The factory values are back	Die Werkswerte sind zurück
+No controllers found	Keine Controller gefunden
+The calibration failed	Die Kalibrierung ist fehlgeschlagen
+Put the controller on a level surface with the buttons up and do not touch it. Measuring begins three seconds after the press.	Lege den Controller mit den Tasten nach oben auf eine ebene Fläche und berühre ihn nicht. Die Messung beginnt drei Sekunden nach dem Drücken.
+Begin	Beginnen
+Saving…	Speichern…
+Do not touch the controller. Measuring…	Berühre den Controller nicht. Messung läuft…
+Tilt the stick all the way to the right and let go	Drücke den Stick ganz nach rechts und lass ihn los
+Tilt the stick all the way down and let go	Drücke den Stick ganz nach unten und lass ihn los
+Tilt the stick all the way to the left and let go	Drücke den Stick ganz nach links und lass ihn los
+Tilt the stick all the way up and let go	Drücke den Stick ganz nach oben und lass ihn los
+Move the stick around the edge a few times	Führe den Stick einige Male am Rand entlang
+The motion sensors are calibrated	Die Bewegungssensoren sind kalibriert
+The stick is calibrated	Der Stick ist kalibriert
+the controller was not found	der Controller wurde nicht gefunden
+this controller cannot do it	dieser Controller kann das nicht
