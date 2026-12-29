@@ -814,3 +814,6 @@ Archives	Arquivos compactados
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Descompacte-os: o emulador só abre o próprio jogo, como .nds, .iso ou .cso.
 Download covers	Baixar capas
 For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	Para jogos sem capa. O nome do arquivo é enviado para steamgriddb.com (precisa de chave) e thumbnails.libretro.com.
+Another game…	Outro jogo…
+Another game	Outro jogo
+Nothing for this name. Similar games: see Another game	Nada para este nome. Jogos parecidos em "Outro jogo"

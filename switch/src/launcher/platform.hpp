@@ -157,7 +157,7 @@ struct ArtItem {
   std::string source;  // "Steam"
   std::string label;   // game or trailer name
   std::string thumb;   // local file
-  std::string url;     // what to download
+  std::string url;     // what to download; "" = no picture, only the name of a similar game
   std::string large;   // themes: the preview in full size, to download
   std::string id;      // themes: of the catalogue
   int total = 0;       // themes: how many there are in all; startup films: seconds

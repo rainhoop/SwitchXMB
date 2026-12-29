@@ -451,16 +451,41 @@ class Console final : public xmb::home::Host {
       (void)appletUnlockForeground();
       result = appletApplicationStart(&game_);
     }
+    log_resources("before the first picture");
     write_log("start game %016llx -> 0x%x", static_cast<unsigned long long>(request.title), result);
     if (R_FAILED(result)) {
       appletApplicationClose(&game_);  // a holder left open blocks the next start
       game_ = {};
       return result;
     }
-    (void)appletApplicationRequestForApplicationToGetForeground(&game_);
+    result = appletApplicationRequestForApplicationToGetForeground(&game_);
+    if (R_FAILED(result)) {
+      write_log("the screen for the game -> 0x%x, asking again", result);
+      (void)appletUnlockForeground();
+      result = appletApplicationRequestForApplicationToGetForeground(&game_);
+    }
+    write_log("the screen for the game -> 0x%x", result);
     seen_ = false;
+    looked_ = false;
     started_ = now_ms();
     return 0;
+  }
+
+  // What the games together may use and what is taken, as Atmosphere counts it.
+  static void log_resources(const char* when) {
+    if (R_FAILED(pmdmntInitialize())) return;
+    struct Usage { u64 used, limit; };
+    Usage memory{}, threads{};
+    const auto ask = [](LimitableResource what, Usage& out) {
+      const struct { u32 group, resource; } in{1, static_cast<u32>(what)};
+      return serviceDispatchInOut(pmdmntGetServiceSession(), 65001, in, out);
+    };
+    const Result first = ask(LimitableResource_Memory, memory);
+    const Result second = ask(LimitableResource_Threads, threads);
+    pmdmntExit();
+    write_log("%s: memory of games %llu of %llu MB (0x%x), threads %llu of %llu (0x%x)", when,
+              static_cast<unsigned long long>(memory.used >> 20), static_cast<unsigned long long>(memory.limit >> 20), first,
+              static_cast<unsigned long long>(threads.used), static_cast<unsigned long long>(threads.limit), second);
   }
 
   // The state event of a game also fires when it is suspended, so the process
@@ -470,6 +495,10 @@ class Console final : public xmb::home::Host {
     u64 process = 0;
     if (R_SUCCEEDED(pmshellGetApplicationProcessIdForShell(&process))) {
       seen_ = true;
+      if (!looked_ && now_ms() - started_ > 5'000) {  // once for every start
+        looked_ = true;
+        log_resources("5 s after the start");
+      }
       // Its code is in memory by now; from here on the game is itself again.
       if (borrowed_ && now_ms() - started_ > 5'000) give_back();
       return true;
@@ -497,6 +526,15 @@ class Console final : public xmb::home::Host {
       if (!wait_for_end(6'000)) {
         title_kill();
         (void)wait_for_end(3'000);
+      }
+    }
+    if (appletApplicationActive(&game_)) {
+      if (appletApplicationCheckFinished(&game_)) {
+        appletApplicationJoin(&game_);  // it is over: this only reads how it ended
+        const AppletApplicationExitReason how = appletApplicationGetExitReason(&game_);
+        if (how != AppletApplicationExitReason_Normal) write_log("how the game ended: %d", static_cast<int>(how));
+      } else {
+        write_log("the system does not call the game finished");
       }
     }
     if (asked_ != 0) write_log("closing took %llu ms", static_cast<unsigned long long>(now_ms() - asked_));
@@ -674,6 +712,7 @@ class Console final : public xmb::home::Host {
   bool open_ = false;
   AppletApplication game_{};
   bool seen_ = false;
+  bool looked_ = false;
   bool borrowed_ = false;  // homebrew runs in place of a game
   bool asleep_ = false;
   Power before_;

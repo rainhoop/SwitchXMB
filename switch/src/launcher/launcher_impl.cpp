@@ -671,6 +671,7 @@ struct Launcher::Impl {
     ArtKind kind = ArtKind::icon;
     std::string query;
     std::vector<ArtItem> found;
+    std::vector<std::string> games;  // similar names, offered when the right game was not found
     bool searching = false;
     int page = 1;          // startup films come in pages
     bool more = false;
@@ -4074,7 +4075,7 @@ struct Launcher::Impl {
     const Rom* rom = find_rom(id);
     if (title == nullptr && rom == nullptr && id != 0) return;
     const std::string name = title != nullptr ? title->name : rom != nullptr ? rom_name(rom->name + ".") : std::string{};
-    picker = Picker{id, kind, name, {}, true};
+    picker = Picker{id, kind, name, {}, {}, true};
     Level level;
     level.id = std::string("art-") + kind_name(kind);
     level.mode = Mode::grid;
@@ -4083,6 +4084,14 @@ struct Launcher::Impl {
     level.rebuild = [this] { return picker_items(); };
     open_level(std::move(level));
     search_art();
+  }
+  void search_for(const std::string& name) {
+    picker->query = name;
+    picker->page = 1;
+    picker->found.clear();
+    picker->games.clear();
+    search_art();
+    refresh();
   }
   void search_art() {
     picker->searching = true;
@@ -4102,11 +4111,7 @@ struct Launcher::Impl {
       const bool startup = picker->kind == ArtKind::startup;
       if (!platform.keyboard(startup ? S("Поиск по названию", "Search by name") : S("Название игры", "Game name"), text)) return;
       if (text.empty() && !startup) return;
-      picker->query = text;
-      picker->page = 1;
-      picker->found.clear();
-      search_art();
-      refresh();
+      search_for(text);
     };
     const auto options = [ask_name] {
       Options rows;
@@ -4126,6 +4131,20 @@ struct Launcher::Impl {
       remove_picked(id, kind);
       artwork_changed(id, S("Возвращён обычный вид", "Back to the standard look"));
     }));
+    if (id != 0) {
+      out.push_back(action("game", S("Другая игра…", "Another game…"), picker->query, sys("player/search"), [this, ask_name] {
+        if (!picker) return;
+        Panel panel;
+        panel.title = S("Другая игра", "Another game");
+        for (const std::string& name : picker->games) {
+          panel.options.push_back({name, [this, name] {
+            if (picker) search_for(name);
+          }});
+        }
+        panel.options.push_back({S("Искать по другому названию…", "Search for another name…"), ask_name});
+        open_panel(std::move(panel));
+      }));
+    }
     const auto local = [&](const std::string& path, std::string label, std::string from) {
       if (path.empty()) return;
       out.push_back(action(path.c_str(), std::move(label), std::move(from),
@@ -4593,6 +4612,12 @@ struct Launcher::Impl {
     if (picker) {
       const std::size_t before = picker->found.size();
       const bool searching = platform.art_results(picker->found);
+      std::erase_if(picker->found, [this](const ArtItem& item) {
+        if (!item.url.empty()) return false;
+        std::vector<std::string>& games = picker->games;
+        if (games.size() < 12 && std::find(games.begin(), games.end(), item.label) == games.end()) games.push_back(item.label);
+        return true;
+      });
       if (before != picker->found.size() || searching != picker->searching) {
         if (picker->searching && !searching) {
           picker->more = picker->found.size() >= static_cast<std::size_t>(picker->page * kStartupsPerPage * 2 / 3);
@@ -4609,6 +4634,9 @@ struct Launcher::Impl {
                         (download.percent > 0 ? " " + std::to_string(download.percent) + "%" : "…");
       } else if (picker->searching) {
         level->status = S("Поиск в интернете…", "Searching the internet…");
+      } else if (picker->found.empty() && !picker->games.empty()) {
+        level->status = S("Для этого названия ничего нет. Похожие игры — в «Другая игра»",
+                          "Nothing for this name. Similar games: see Another game");
       } else if (picker->found.empty()) {
         level->status = S("В интернете ничего не нашлось. X: искать по другому названию",
                           "Nothing found online. X: search for another name");

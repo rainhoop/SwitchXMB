@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.8
+
+- The search for covers, backgrounds and films no longer takes a sequel or a spin-off for the game: "Minecraft" used to
+  get the pictures of "Minecraft Dungeons II"
+- "Another game…" in the list of pictures: choose one of the similar games that were found, or type another name
+- As the HOME menu, `home.log` says more about the start and the end of a game, for the reports of games that do not open
+
 ## 1.16.7
 
 - The HOME menu and the service behind it no longer keep the console's time service open. It has few places for all programs

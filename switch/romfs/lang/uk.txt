@@ -814,3 +814,6 @@ Archives	Архіви
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Розпакуйте їх: емулятор відкриває лише саму гру, наприклад .nds, .iso або .cso.
 Download covers	Завантажувати обкладинки
 For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	Для ігор без обкладинки. Назва файлу надсилається на steamgriddb.com (потрібен ключ) і thumbnails.libretro.com.
+Another game…	Інша гра…
+Another game	Інша гра
+Nothing for this name. Similar games: see Another game	Для цієї назви нічого немає. Схожі ігри — в «Інша гра»

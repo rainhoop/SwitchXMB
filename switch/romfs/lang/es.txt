@@ -814,3 +814,6 @@ Archives	Archivos comprimidos
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Descomprímelos: el emulador solo abre el propio juego, por ejemplo .nds, .iso o .cso.
 Download covers	Descargar carátulas
 For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	Para los juegos sin carátula. El nombre del archivo se envía a steamgriddb.com (requiere clave) y thumbnails.libretro.com.
+Another game…	Otro juego…
+Another game	Otro juego
+Nothing for this name. Similar games: see Another game	Nada para este nombre. Hay juegos parecidos en «Otro juego»

@@ -473,6 +473,15 @@ class FakeConsole final : public xmb::Platform {
     calls += "search " + std::to_string(static_cast<int>(kind)) + " " + name + ";";
     pending_.clear();
     if (name == "nothing") return;
+    if (name == "Series") {  // only other games have a similar name
+      for (const char* other : {"Series Dungeons II", "Series Legends", "Series Legends"}) {
+        xmb::ArtItem item;
+        item.kind = kind;
+        item.label = other;
+        pending_.push_back(std::move(item));
+      }
+      return;
+    }
     static const char* sources[] = {"SteamGridDB", "Steam", "Nintendo"};
     for (int i = 0; i < 9; ++i) {
       xmb::ArtItem item;

@@ -814,3 +814,6 @@ Archives	圧縮ファイル
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	解凍してください。エミュレーターで開けるのは.nds、.iso、.csoなどのゲーム本体だけです。
 Download covers	カバーをダウンロード
 For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	カバーのないゲームが対象です。ファイル名がsteamgriddb.com（キーが必要）とthumbnails.libretro.comに送信されます。
+Another game…	別のゲーム…
+Another game	別のゲーム
+Nothing for this name. Similar games: see Another game	この名前では見つかりません。似たゲームは「別のゲーム」にあります

@@ -814,3 +814,6 @@ Archives	Archive
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Bitte entpacken: Der Emulator öffnet nur das Spiel selbst, etwa .nds, .iso oder .cso.
 Download covers	Cover herunterladen
 For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	Für Spiele ohne Cover. Der Dateiname wird an steamgriddb.com (Schlüssel nötig) und thumbnails.libretro.com gesendet.
+Another game…	Anderes Spiel…
+Another game	Anderes Spiel
+Nothing for this name. Similar games: see Another game	Nichts zu diesem Namen. Ähnliche Spiele unter „Anderes Spiel“

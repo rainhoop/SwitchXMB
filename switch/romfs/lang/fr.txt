@@ -814,3 +814,6 @@ Archives	Archives
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Décompressez-les : l'émulateur n'ouvre que le jeu lui-même, par exemple .nds, .iso ou .cso.
 Download covers	Télécharger les jaquettes
 For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	Pour les jeux sans jaquette. Le nom du fichier est envoyé à steamgriddb.com (clé requise) et thumbnails.libretro.com.
+Another game…	Autre jeu…
+Another game	Autre jeu
+Nothing for this name. Similar games: see Another game	Rien pour ce nom. Jeux proches dans « Autre jeu »

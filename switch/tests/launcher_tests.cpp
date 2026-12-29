@@ -4,6 +4,7 @@
 #include "image_file.hpp"
 #include "image_texture.hpp"
 #include "launcher/flight.hpp"
+#include "launcher/game_match.hpp"
 #include "log.hpp"
 #include "log_files.hpp"
 #include "launcher/library.hpp"
@@ -521,7 +522,26 @@ void test_roms() {
   }
 }
 
+void test_game_match() {
+  using xmb::GameMatch;
+  using xmb::match_games;
+  const auto is = [](const char* a, const char* b, GameMatch m) { return match_games(a, b) == m && match_games(b, a) == m; };
+  check(is("Minecraft", "Minecraft Dungeons II", GameMatch::related), "a game of the same series is not the game");
+  check(is("Minecraft", "Minecraft Legends", GameMatch::related), "nor is a spin-off");
+  check(is("Minecraft", "Minecraft: Nintendo Switch Edition", GameMatch::edition), "an edition is the game");
+  check(is("Hollow Knight", "HOLLOW KNIGHT™", GameMatch::same), "letters and marks do not matter");
+  check(is("The Witcher 3: Wild Hunt", "The Witcher III - Wild Hunt", GameMatch::same), "roman numbers are numbers");
+  check(is("Portal", "Portal 2", GameMatch::related), "a sequel is another game");
+  check(is("Mario Kart 8", "Mario Kart 8 Deluxe", GameMatch::edition), "Deluxe is an edition");
+  check(is("Skyrim Special Edition", "Skyrim Anniversary Edition", GameMatch::edition), "two editions of one game");
+  check(is("Assassin's Creed", "Assassin\xE2\x80\x99s Creed", GameMatch::same), "both apostrophes are the same");
+  check(is("Celeste", "Hades", GameMatch::other), "other names are other games");
+  check(is("The Witcher 3: Wild Hunt", "The Hunt", GameMatch::other), "a common The means nothing");
+  check(is("", "Hades", GameMatch::other), "no name fits nothing");
+}
+
 int main() {
+  test_game_match();
   using namespace xmb;
   test_flight();
   test_logs();

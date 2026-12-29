@@ -18,7 +18,7 @@ settle
 called search 0 
 expect art-icon:standard
 shot pick_cover
-press right 3
+press right 4
 settle
 press a
 wait 1.5
@@ -42,7 +42,7 @@ wait 0.4
 press down
 press a
 settle
-press right 2
+press right 3
 settle
 wait 1
 shot pick_background
@@ -66,7 +66,7 @@ wait 0.4
 press down 2
 press a
 settle
-press right
+press right 2
 press a
 wait 1.5
 called fetch
@@ -118,15 +118,36 @@ wait 0.4
 type again
 press a
 settle
-press right 3
+press right 4
 fail 2
 press a
 wait 1
 settle
 expect art-icon
 fail -
-# back to the standard look
+# only similar names: they are offered, one of them is searched
 press left 3
+settle
+expect art-icon:game
+press x
+wait 0.4
+type Series
+press a
+settle
+called search 0 Series
+shot pick_similar
+expect art-icon:game
+press a
+wait 0.4
+expect panel=Series Dungeons II
+shot pick_similar_list
+press down
+press a
+settle
+called search 0 Series Legends
+expect art-icon:game
+# back to the standard look
+press left
 press a
 settle
 refute art-icon

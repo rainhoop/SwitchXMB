@@ -1,5 +1,7 @@
 #include "artwork.hpp"
 
+#include "launcher/game_match.hpp"
+
 #include "launcher/roms.hpp"
 #include "log.hpp"
 #include "paths.hpp"
@@ -70,28 +72,6 @@ std::string clean_name(std::string name) {
     }
   }
   return name;
-}
-
-// Letters and digits only, lower case; other scripts stay as they are.
-std::string plain(std::string_view name) {
-  std::string out;
-  for (const char c : name) {
-    if (c >= 'A' && c <= 'Z') {
-      out += static_cast<char>(c + 32);
-    } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c & 0x80) != 0) {
-      out += c;
-    }
-  }
-  return out;
-}
-
-// 0 = same game, 1 = one name contains the other, 2 = something else.
-int distance(const std::string& wanted, const std::string& found) {
-  const std::string a = plain(wanted);
-  const std::string b = plain(clean_name(found));
-  if (a.empty() || b.empty()) return 2;
-  if (a == b) return 0;
-  return a.find(b) != std::string::npos || b.find(a) != std::string::npos ? 1 : 2;
 }
 
 std::string extension_of(const std::string& url) {
@@ -282,6 +262,14 @@ struct ArtService::Impl {
     out.push_back(std::move(item));
   }
 
+  // Another game the user may have meant: no picture, only its name.
+  static void suggest(ArtKind kind, const std::string& name, Candidates& out) {
+    ArtItem item;
+    item.kind = kind;
+    item.label = clean_name(name);
+    if (!item.label.empty() && name.find("Soundtrack") == std::string::npos) out.push_back(std::move(item));
+  }
+
   void from_steamgriddb(ArtKind kind, const std::string& name, Candidates& out) {
     const std::string bearer = current_key();
     if (bearer.empty() || kind == ArtKind::video) return;
@@ -293,14 +281,16 @@ struct ArtService::Impl {
     {
       const Json json(body);
       const json_t* data = json_object_get(json.root, "data");
-      int best = 3;
+      GameMatch best = GameMatch::related;  // the art of another game is worse than none
       for (std::size_t i = 0; i < json_array_size(data); ++i) {
         const json_t* entry = json_array_get(data, i);
-        const int d = distance(name, text_of(entry, "name"));
-        if (d >= best) continue;
-        best = d;
+        const std::string found_name = text_of(entry, "name");
+        const GameMatch fit = match_games(name, found_name);
+        if (fit == GameMatch::related) suggest(kind, found_name, out);
+        if (fit >= best) continue;
+        best = fit;
         game = json_integer_value(json_object_get(entry, "id"));
-        title = text_of(entry, "name");
+        title = found_name;
       }
     }
     if (game == 0) return;
@@ -332,14 +322,16 @@ struct ArtService::Impl {
     {
       const Json json(body);
       const json_t* items = json_object_get(json.root, "items");
-      int best = 2;  // an unrelated game is worse than nothing
+      GameMatch best = GameMatch::related;
       for (std::size_t i = 0; i < json_array_size(items); ++i) {
         const json_t* entry = json_array_get(items, i);
-        const int d = distance(name, text_of(entry, "name"));
-        if (d >= best) continue;
-        best = d;
+        const std::string found_name = text_of(entry, "name");
+        const GameMatch fit = match_games(name, found_name);
+        if (fit == GameMatch::related) suggest(kind, found_name, out);
+        if (fit >= best) continue;
+        best = fit;
         app = json_integer_value(json_object_get(entry, "id"));
-        title = text_of(entry, "name");
+        title = found_name;
       }
     }
     if (app == 0) return;
@@ -373,7 +365,7 @@ struct ArtService::Impl {
   void from_nintendo(ArtKind kind, const std::string& name, Candidates& out) {
     if (kind == ArtKind::video) return;
     std::string body;
-    if (!get("https://searching.nintendo-europe.com/en/select?rows=6&start=0&wt=json"
+    if (!get("https://searching.nintendo-europe.com/en/select?rows=12&start=0&wt=json"
              "&fq=type%3AGAME%20AND%20system_type%3Anintendoswitch*&q=" + encode(name),
              body, kMaxText)) {
       return;
@@ -383,7 +375,10 @@ struct ArtService::Impl {
     for (std::size_t i = 0; i < json_array_size(docs); ++i) {
       const json_t* entry = json_array_get(docs, i);
       const std::string title = text_of(entry, "title");
-      if (distance(name, title) > 1) continue;
+      if (const GameMatch fit = match_games(name, title); fit >= GameMatch::related) {
+        if (fit == GameMatch::related) suggest(kind, title, out);
+        continue;
+      }
       const auto offer = [&](const char* field) {
         std::string small = text_of(entry, field);
         if (small.starts_with("//")) small = "https:" + small;
@@ -582,7 +577,12 @@ struct ArtService::Impl {
     std::set<std::string> seen;
     for (ArtItem& item : collect(job.kind, job.name)) {
       if (abandoned()) return;
-      if (!seen.insert(item.url).second) continue;
+      if (!seen.insert(item.url.empty() ? "game " + item.label : item.url).second) continue;
+      if (item.url.empty()) {
+        const std::lock_guard lock(mutex);
+        if (job.turn == turn) found.push_back(std::move(item));
+        continue;
+      }
       const std::string path = thumb_path(item.thumb);
       std::string bytes;
       if (!exists(path) && (!get(item.thumb, bytes, kMaxImage) || !looks_like_image(bytes) ||
@@ -705,7 +705,7 @@ struct ArtService::Impl {
     if (!tried.insert(job.id).second) return;
     for (const ArtItem& item : collect(ArtKind::background, job.name, job.everywhere)) {
       if (stopping) return;
-      if (save_picture(item.url, job.stem).empty()) continue;
+      if (item.url.empty() || save_picture(item.url, job.stem).empty()) continue;
       arrived = job.id;
       return;
     }
@@ -758,8 +758,9 @@ struct ArtService::Impl {
     const std::string name = rom_search_name(game.file);
     Candidates found;
     from_steamgriddb(ArtKind::icon, name, found);
+    std::erase_if(found, [](const ArtItem& item) { return item.url.empty(); });
     for (std::size_t n = 0; n < found.size() && n < 2 && path.empty() && !stopping; ++n) {
-      if (distance(name, found[n].label) == 0) path = save_picture(found[n].url, stem);  // a wrong one is worse than none
+      if (!found[n].url.empty() && match_games(name, found[n].label) == GameMatch::same) path = save_picture(found[n].url, stem);  // a wrong one is worse than none
     }
     for (std::size_t at = 0; at < game.boxes.size() && path.empty() && !stopping;) {
       const std::size_t end = std::min(game.boxes.find('|', at), game.boxes.size());

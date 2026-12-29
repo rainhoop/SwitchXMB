@@ -814,3 +814,6 @@ Archives	Archiwa
 Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Rozpakuj je: emulator otwiera tylko samą grę, na przykład .nds, .iso lub .cso.
 Download covers	Pobieraj okładki
 For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	Dla gier bez okładki. Nazwa pliku jest wysyłana do steamgriddb.com (wymaga klucza) i thumbnails.libretro.com.
+Another game…	Inna gra…
+Another game	Inna gra
+Nothing for this name. Similar games: see Another game	Nic dla tej nazwy. Podobne gry są w „Inna gra”
