@@ -6866,9 +6866,9 @@ struct Launcher::Impl {
         reach_y = shape.row * 0.5f;
       } else if (level.mode == Mode::cover) {
         const float d = static_cast<float>(i) - level.position;
-        cx = 960.0f + (std::abs(d) < 0.5f ? 0.0f : (d > 0 ? 270.0f : -270.0f) + d * 110.0f);
+        cx = flow_spot(d).x + (std::abs(d) < 0.5f ? 0.0f : d > 0.0f ? 30.0f : -30.0f);  // the part that is seen
         cy = 480.0f;
-        reach_x = std::abs(d) < 0.5f ? 210.0f : 60.0f;
+        reach_x = std::abs(d) < 0.5f ? 220.0f : 160.0f;
         reach_y = 240.0f;
       } else if (level.mode == Mode::shelf) {
         const ShelfSpot spot = shelf_spot(static_cast<float>(i) - level.position);
@@ -8404,44 +8404,54 @@ struct Launcher::Impl {
     put_back();
   }
 
-  // Perspective covers: vertical slices keep the texture straight without
-  // needing a depth buffer or a separate shader.
-  void draw_cover(const texture* image, float cx, float cy, float size, float turn, float alpha) {
-    constexpr int kSlices = 10;
-    std::array<vertex, kSlices * 6 * 2> mesh{};
+  // A cover that faces the screen, with its reflection. `light` darkens it; a
+  // picture of another shape keeps its own. The reflection goes `from` .. `to` of
+  // the width: what a nearer cover hides must not shine through.
+  void draw_cover(const texture* image, float cx, float cy, float size, float light, float alpha, float from = 0.0f, float to = 1.0f) {
+    float w = size;
+    float h = size;
+    if (image != nullptr && image->width() > 0 && image->height() > 0) {
+      const float shape = static_cast<float>(image->width()) / static_cast<float>(image->height());
+      (shape > 1.0f ? h : w) = shape > 1.0f ? size / shape : size * shape;
+    }
+    std::array<vertex, 12> mesh{};
     std::size_t at = 0;
-    const float angle = turn * 1.05f;
-    const float half = size * 0.5f;
-    const auto project = [&](float u, float v, float& x, float& y) {
-      const float lx = (u - 0.5f) * size;
-      const float z = lx * std::sin(angle);
-      const float k = 1400.0f / (1400.0f + z + std::abs(turn) * 150.0f);
-      x = (cx + lx * std::cos(angle) * k) * s;
-      y = (cy + half + (v - 1.0f) * size * k + (k - 1.0f) * half * 0.9f) * s;
-    };
-    const auto put = [&](float u, float v, float tex_v, float a) {
+    const float left = cx - w * 0.5f;
+    const float bottom = cy + size * 0.5f;  // all stand on one floor
+    const auto put = [&](float u, float y, float tex_v, float a) {
       vertex out;
-      project(u, v, out.x, out.y);
+      out.x = (left + u * w) * s;
+      out.y = y * s;
       out.u = u;
       out.v = tex_v;
+      out.r = out.g = out.b = light;
       out.a = a;
       mesh[at++] = out;
     };
-    for (int n = 0; n < kSlices; ++n) {
-      const float u0 = static_cast<float>(n) / kSlices;
-      const float u1 = static_cast<float>(n + 1) / kSlices;
-      put(u0, 0.0f, 0.0f, alpha); put(u0, 1.0f, 1.0f, alpha); put(u1, 0.0f, 0.0f, alpha);
-      put(u1, 0.0f, 0.0f, alpha); put(u0, 1.0f, 1.0f, alpha); put(u1, 1.0f, 1.0f, alpha);
-      // Reflection: the lower 40 % of the cover, fading to nothing.
-      const float r = alpha * 0.28f;
-      put(u0, 1.01f, 1.0f, r); put(u0, 1.41f, 0.6f, 0.0f); put(u1, 1.01f, 1.0f, r);
-      put(u1, 1.01f, 1.0f, r); put(u0, 1.41f, 0.6f, 0.0f); put(u1, 1.41f, 0.6f, 0.0f);
-    }
+    const auto strip = [&](float u0, float u1, float y0, float v0, float a0, float y1, float v1, float a1) {
+      put(u0, y0, v0, a0); put(u0, y1, v1, a1); put(u1, y0, v0, a0);
+      put(u1, y0, v0, a0); put(u0, y1, v1, a1); put(u1, y1, v1, a1);
+    };
+    strip(0.0f, 1.0f, bottom - h, 0.0f, alpha, bottom, 1.0f, alpha);
+    if (to > from) strip(from, to, bottom + 5.0f, 1.0f, alpha * 0.26f, bottom + 5.0f + h * 0.32f, 0.68f, 0.0f);
     xmb::render::triangle_draw draw;
     draw.vertices = mesh;
     draw.image = image;
     draw.depth = false;
     gfx->draw_textured_triangles({&draw, 1});
+  }
+
+  // Where a cover of the carousel stands, `d` places from the chosen one.
+  struct FlowSpot {
+    float x, size, light;
+  };
+  static FlowSpot flow_spot(float d) {
+    const float far = std::abs(d);
+    const float one = std::min(far, 1.0f);
+    const float more = std::max(far - 1.0f, 0.0f);
+    const float away = 372.0f * one + 322.0f * more;
+    return {960.0f + (d < 0.0f ? -away : away), std::max(440.0f - 42.0f * one - 38.0f * more, 200.0f),
+            std::max(mix(1.0f, 0.62f, one) - 0.22f * more, 0.14f)};
   }
 
   void draw_coverflow(Level& level, float relative, float alpha) {
@@ -8451,44 +8461,50 @@ struct Launcher::Impl {
     const int center = static_cast<int>(std::lround(level.position));
     const int chosen = chosen_row(level);
     const int last = static_cast<int>(level.items.size()) - 1;
-    for (int ring = 7; ring >= 0; --ring) {
+    for (int ring = 4; ring >= 0; --ring) {
       for (const int side : {-1, 1}) {
         if (ring == 0 && side == 1) continue;
         const int i = center + side * ring;
         if (i < 0 || i > last) continue;
         const float d = static_cast<float>(i) - level.position;
-        const float turn = std::clamp(d, -1.0f, 1.0f);
-        const float x = 960.0f + turn * 270.0f + d * 110.0f;
-        const float size = mix(400.0f, 330.0f, std::abs(turn));
-        const float shown = live * dim * clamp01(7.0f - std::abs(d));
+        const auto [x, size, lit] = flow_spot(d);
+        const float light = lit * dim;  // darker behind a menu, never see-through
+        const float middle = smooth(1.0f - std::abs(d) * 2.0f);
+        const float shown = live * clamp01(4.0f - std::abs(d));
         const Item& item = level.items[static_cast<std::size_t>(i)];
         const TextureStore::Entry* entry = textures.get(item.icon.path, 512);
-        const float y = 490.0f + std::abs(turn) * 18.0f;
+        const float y = 700.0f - size * 0.5f;
         if (!(i == chosen && goes_to_centre() ? part_to_centre(x, y, size) : part(flight::beside(i - chosen), x, y))) continue;
         if (entry == nullptr) {  // loading, or a game without an icon
-          draw_cover(nullptr, x, y, size, turn, shown * 0.18f);
+          draw_cover(nullptr, x, y, size, light * 0.3f, shown, 0.0f, 0.0f);
           entry = textures.get(icon_path("categories/icon_category_game"));
-          if (entry != nullptr) draw_cover(&entry->texture, x, y, size, turn, shown * 0.6f);
+          if (entry != nullptr) draw_glyph(icon_path("categories/icon_category_game"), x, y, size * 0.5f, shown * light * 0.6f);
           continue;
         }
-        draw_cover(&entry->texture, x, y, size, turn, shown * entry->fade);
+        const float shape = static_cast<float>(entry->texture.width()) / static_cast<float>(std::max(entry->texture.height(), 1));
+        const float w = shape > 1.0f ? size : size * shape;
+        const float h = shape > 1.0f ? size / shape : size;
+        soft_shadow(x, y + (size - h) * 0.5f, w, h, shown * entry->fade);
+        if (middle > 0.0f) {  // a thin light edge around the chosen one
+          gfx->draw_rounded_rect(box(x - w * 0.5f - 3.0f, y + size * 0.5f - h - 3.0f, w + 6.0f, h + 6.0f),
+                                 color{1.0f, 1.0f, 1.0f, 0.85f * middle * dim * shown * entry->fade}, {});
+        }
+        const FlowSpot nearer = flow_spot(d > 0.0f ? d - 1.0f : d + 1.0f);
+        const float hidden = std::abs(d) < 0.5f ? 0.0f : std::clamp((nearer.size * 0.5f + w * 0.5f - std::abs(x - nearer.x)) / w, 0.0f, 1.0f);
+        draw_cover(&entry->texture, x, y, size, light, shown * entry->fade, d > 0.0f ? hidden : 0.0f, d > 0.0f ? 1.0f : 1.0f - hidden);
         if (i == level.selected) {
-          draw_film(x, y, size, size, 0.0f, shown * film_of(item, false) * smooth(1.0f - std::abs(turn) * 8.0f));
+          draw_film(x, y, size, size, 0.0f, shown * film_of(item, false) * smooth(1.0f - std::abs(d) * 8.0f));
         }
-        // A turned cover has the sign at its middle, on its lower edge.
-        if (item.running) {
-          const float flat = smooth(1.0f - std::abs(turn) * 4.0f);
-          draw_running(x, y, size, shown * flat);
-          running_sign(x, y + size * 0.42f, 56.0f, shown * (1.0f - flat));
-        }
+        if (item.running) draw_running(x, y, size, shown * light);
       }
     }
     const Item& item = level.items[static_cast<std::size_t>(level.selected)];
     put_back();
     if (!part(flight::kBar, 960.0f, 900.0f)) return;
-    draw_text(kBig, fit(kBig, item.title, 1500.0f), 960.0f, 900.0f, live * dim, Align::center,
+    fill(60.0f, 846.0f, 1800.0f, 2.0f, color{1.0f, 1.0f, 1.0f, 0.38f * live * dim});
+    draw_text(kBig, fit(kBig, item.title, 1500.0f), 960.0f, 912.0f, live * dim, Align::center,
               0.8f * (1.0f - panel_t));
-    draw_text(kSub, fit(kSub, item.sub, 1300.0f), 960.0f, 946.0f, live * dim * 0.85f, Align::center);
+    draw_text(kSub, fit(kSub, item.sub, 1300.0f), 960.0f, 956.0f, live * dim * 0.85f, Align::center);
     put_back();
   }
 
@@ -9067,7 +9083,7 @@ struct Launcher::Impl {
       const float a = t * entry->fade;
       soft_shadow(cx, cy, iw * k, ih * k, a);
       if (std::abs(iw / ih - 1.0f) < 0.02f) {
-        draw_cover(&entry->texture, cx, cy, kSize, 0.0f, a);
+        draw_cover(&entry->texture, cx, cy, kSize, 1.0f, a);
       } else {  // not square: as it is
         gfx->draw_rounded_image(entry->texture, box(cx - iw * k * 0.5f, cy - ih * k * 0.5f, iw * k, ih * k),
                                 color{1.0f, 1.0f, 1.0f, a}, 4.0f * s);

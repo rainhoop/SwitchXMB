@@ -3,6 +3,11 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.3
+
+- The cover carousel is new: the chosen cover stands large in the middle with a thin light edge, the others face the screen
+  too and get smaller and darker to the sides. Covers that are not square keep their shape and stay solid behind a menu
+
 ## 1.16.2
 
 - Tabs of older consoles, off at first: Settings, Menu Settings, "Games of older consoles". Your own game files in `/roms`
