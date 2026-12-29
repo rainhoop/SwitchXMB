@@ -12,10 +12,11 @@ namespace xmb {
 // Pictures and trailers for games from several sites, on one worker thread.
 //   SteamGridDB   heroes, grids; needs the user's API key
 //   Steam store   library art, screenshots, trailers; no key
+//   libretro      box art of older consoles; no key, only for roms
 //   Nintendo      store art of the European eShop; no key
 //   Themezer      catalogue of PS3 themes; no key, only when it is opened
 // Only the game name leaves the console, and only when the user opens the
-// picker or has switched automatic backgrounds on.
+// picker or has switched automatic backgrounds or the tabs of older consoles on.
 class ArtService {
  public:
   ArtService();
@@ -44,6 +45,11 @@ class ArtService {
   // Finds one background for a game and stores it as `stem` + extension.
   void request(std::uint64_t id, const std::string& name, const std::string& stem, bool everywhere);
   std::uint64_t poll();
+
+  // Covers of roms, when there is nothing else to do: SteamGridDB, then libretro. The first
+  // trouble with the network ends it until the next call.
+  void covers(std::vector<CoverWanted> list);
+  bool cover(std::uint64_t& id, std::string& path);
 
  private:
   struct Impl;

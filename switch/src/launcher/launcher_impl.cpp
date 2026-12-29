@@ -26,6 +26,7 @@ module;
 #include <chrono>
 #include <array>
 #include <atomic>
+#include <fstream>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
@@ -479,6 +480,8 @@ struct Launcher::Impl {
   std::thread rom_loader;
   bool roms_started = false;
   bool roms_ready = false;
+  bool covers_due = false;  // of what was found
+  std::atomic<bool> roms_stop{false};
   std::unordered_map<std::uint64_t, std::string> own_icons;
   bool photos_ready = false;
   bool titles_ready = false;
@@ -999,16 +1002,68 @@ struct Launcher::Impl {
   }
 
   // Only for those who switched the tabs on.
-  void start_roms() {
+  // Asks for the covers that are neither on the card nor chosen by the user.
+  void ask_covers() {
+    if (settings.rom_tabs == 0 || settings.rom_covers == 0 || !roms_ready || !rom_scan.complete) return;
+    std::vector<CoverWanted> wanted;
+    for (const Rom& rom : rom_scan.roms) {
+      if (!rom.cover.empty() || own_icons.contains(rom.id) || rom_scan.no_cover.contains(rom.id)) continue;
+      std::string file = rom.path.substr(rom.path.rfind('/') + 1);
+      file.resize(std::min(file.rfind('.'), file.size()));
+      if (file.size() == 5 && (file[0] == 'E' || file[0] == 'e')) file = rom.name;  // EBOOT.PBP
+      wanted.push_back({rom.id, std::move(file), rom_systems()[static_cast<std::size_t>(rom.system)].thumbnails});
+    }
+    platform.cover_request(std::move(wanted));
+  }
+  void take_covers() {
+    if (covers_due && titles_ready) {  // the covers the user chose are known by then
+      covers_due = false;
+      ask_covers();
+    }
+    std::uint64_t id = 0;
+    std::string path;
+    bool came = false;
+    while (platform.cover_poll(id, path)) {
+      const auto at = rom_at.find(id);
+      if (at == rom_at.end()) continue;
+      rom_scan.roms[at->second].cover = path;
+      came = true;
+    }
+    if (came) refresh();
+  }
+
+  // The whole card is searched the first time and when asked to: `again`.
+  void start_roms(bool again = false) {
     if (roms_started || settings.rom_tabs == 0) return;
     roms_started = true;
     if (rom_loader.joinable()) rom_loader.join();
-    rom_loader = std::thread([this] {
+    rom_loader = std::thread([this, again] {
       platform.prepare_worker();
       RomScan all;
       try {
         make_rom_folders(kRomDir);
-        all = scan_roms(kRomDir, kRetroArchDir);
+        if (again) std::remove((std::string(kBoxDir) + "/none.txt").c_str());
+        std::vector<std::string> places;
+        bool searched = false;
+        if (std::ifstream file(kRomPlaces); file) {
+          searched = true;
+          for (std::string line; std::getline(file, line);) {
+            if (!line.empty()) places.push_back(line);
+          }
+        }
+        all = scan_roms(kRomDir, kRetroArchDir, places);
+        add_saved_covers(all, kBoxDir);
+        if (again || !searched) {
+          all.complete = false;
+          post(inbox.roms, std::move(all));
+          places = find_rom_places("sdmc:", kRomDir, roms_stop);
+          if (roms_stop) return;  // the next start looks again
+          std::ofstream file(kRomPlaces, std::ios::trunc);
+          for (const std::string& place : places) file << place << '\n';
+          file.close();
+          all = scan_roms(kRomDir, kRetroArchDir, places);
+          add_saved_covers(all, kBoxDir);
+        }
       } catch (const std::bad_alloc&) {
         log_line("[xmb] no memory for the roms");
       }
@@ -1163,7 +1218,7 @@ struct Launcher::Impl {
       }
       take(inbox.sections, sections);
       if (take(inbox.roms, rom_scan)) {
-        roms_ready = true;
+        roms_ready = covers_due = true;
         rom_at.clear();
         for (std::size_t i = 0; i < rom_scan.roms.size(); ++i) rom_at[rom_scan.roms[i].id] = i;
       }
@@ -1276,10 +1331,11 @@ struct Launcher::Impl {
     const std::string& app = running_app();
     const std::size_t line = app.find('\n');
     if (line == std::string::npos) return nullptr;
-    const std::string_view file = std::string_view(app).substr(line + 1);
+    const auto bare = [](std::string_view path) { return path.starts_with("sdmc:") ? path.substr(5) : path; };
+    const std::string_view file = bare(std::string_view(app).substr(line + 1));
     const bool cut = app.size() == sizeof(home::Status::app) - 1;
     for (const Rom& rom : rom_scan.roms) {
-      if (cut ? rom.path.starts_with(file) : rom.path == file) return &rom;
+      if (cut ? bare(rom.path).starts_with(file) : bare(rom.path) == file) return &rom;
     }
     return nullptr;
   }
@@ -3281,6 +3337,13 @@ struct Launcher::Impl {
   }
 
   void calibration_failed(const std::string& error) {
+    if (error.find("2202-0161") != std::string::npos) {
+      return message(S("Калибровка не удалась", "The calibration failed"),
+                     S("Консоль отказалась начать калибровку стика (2202-0161). Отсоедините Joy-Con от консоли и попробуйте ещё раз. "
+                       "Если не поможет, стик калибрует стандартное меню HOME: его можно вернуть в Настройках, раздел «Меню HOME».",
+                       "The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, "
+                       "the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu."));
+    }
     message(S("Калибровка не удалась", "The calibration failed"), error);
   }
 
@@ -4938,6 +5001,7 @@ struct Launcher::Impl {
     std::string name;   // for the settings
     std::string label;
     std::string path;
+    bool bare = false;  // see RomEmulator
   };
   std::vector<Emulator> emulators(int system) const {
     std::vector<Emulator> out;
@@ -4952,8 +5016,8 @@ struct Launcher::Impl {
       for (const HomebrewInfo& app : homebrew) {
         std::string name = app.path.substr(app.path.rfind('/') + 1);
         for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (name != file) continue;
-        out.push_back({file, one.label, app.path});
+        if (!name.starts_with(one.id)) continue;
+        out.push_back({file, one.label, app.path, one.bare});
         break;
       }
     }
@@ -5007,7 +5071,7 @@ struct Launcher::Impl {
     if (rom == nullptr) return;
     if (rom_key(id) == running_row()) return resume_title();
     const std::vector<Emulator> able = emulators(rom->system);
-    if (!able.empty()) return launch_homebrew(able.front().path, rom->path);
+    if (!able.empty()) return launch_homebrew(able.front().path, able.front().bare ? rom->path.substr(rom->path.find('/')) : rom->path);
     std::string known;
     for (const RomEmulator& one : rom_systems()[static_cast<std::size_t>(rom->system)].emulators) {
       known += (known.empty() ? "" : ", ") + std::string(one.core ? "RetroArch · " : "") + one.label;
@@ -5066,7 +5130,8 @@ struct Launcher::Impl {
     char text[24];
     std::snprintf(text, sizeof(text), "%016llX", static_cast<unsigned long long>(rom.id));
     const std::vector<Emulator> able = emulators(rom.system);
-    const auto started = app_starts.find(rom.path);
+    auto started = app_starts.find(rom.path);
+    if (started == app_starts.end()) started = app_starts.find(rom.path.substr(rom.path.find('/')));
     Dialog box;
     box.icon = rom_cover(rom);
     box.rows = {{S("Название", "Title"), rom.name},
@@ -5097,18 +5162,43 @@ struct Launcher::Impl {
       }
       open_dialog(std::move(box));
     }));
-    if (!roms_ready) {
-      out.push_back(action("rom-wait", S("Поиск игр…", "Looking for games…"), {}, sys("xmb/info"), {}));
+    Item covers = action("rom-covers", S("Скачивать обложки", "Download covers"),
+                         S("Для игр без обложки. Название файла отправляется на steamgriddb.com (нужен ключ) и thumbnails.libretro.com.",
+                           "For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com."),
+                         dot, [this] {
+      settings.rom_covers = settings.rom_covers == 0 ? 1 : 0;
+      settings_changed();
+      settings.rom_covers != 0 ? ask_covers() : platform.cover_request({});
+    });
+    covers.value = settings.rom_covers != 0 ? S("Вкл.", "On") : S("Выкл.", "Off");
+    out.push_back(std::move(covers));
+    if (!roms_ready || !rom_scan.complete) {
+      out.push_back(action("rom-wait", S("Поиск игр…", "Looking for games…"),
+                           S("Первый раз лаунчер просматривает всю карту.", "The first time the whole card is searched."), sys("xmb/info"), {}));
       return out;
     }
     out.push_back(action("rom-again", S("Обновить список", "Look again"),
-                         S("Ищет игры, которые появились на карте, пока меню открыто.",
-                           "Finds games that came to the card while the menu was open."),
+                         S("Заново просматривает всю карту памяти.", "Searches the whole card again."),
                          sys("xmb/restart"), [this] {
       roms_started = roms_ready = false;
-      start_roms();
+      start_roms(true);
       refresh();
     }));
+    if (rom_scan.archives > 0) {
+      Item packed = action("rom-packed", S("Архивы", "Archives"),
+                           S("Распакуйте их: эмулятор откроет только саму игру, например .nds, .iso или .cso.",
+                             "Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso."),
+                           sys("xmb/info"), {});
+      packed.value = std::to_string(rom_scan.archives);
+      out.push_back(std::move(packed));
+    }
+    if (rom_scan.roms.empty()) {
+      out.push_back(action("rom-none", S("Игр не найдено", "No games found"),
+                           S("Архивы и образы .chd, .cue, .pbp должны лежать в папке с названием консоли, например /roms/psp.",
+                             "Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp."),
+                           sys("xmb/info"), {}));
+      out.back().value = fit(kSub, rom_scan.other, 420.0f);
+    }
     for (int n = 0; n < static_cast<int>(rom_systems().size()); ++n) {
       const auto count = std::count_if(rom_scan.roms.begin(), rom_scan.roms.end(), [n](const Rom& one) { return one.system == n; });
       if (count == 0) continue;
@@ -7340,6 +7430,7 @@ struct Launcher::Impl {
       focus_done = true;
       if (playing.empty()) platform.music_stop();
     }
+    take_covers();
     const std::uint64_t arrived = platform.art_poll();
     if (arrived != 0 && arrived == focus_id && settings.game_art != 0) art_path = cached_art(arrived);
 
@@ -9400,6 +9491,7 @@ void Launcher::shutdown() {
   d.music_halt = true;
   if (d.loader.joinable()) d.loader.join();
   if (d.music_loader.joinable()) d.music_loader.join();
+  d.roms_stop = true;
   if (d.rom_loader.joinable()) d.rom_loader.join();
   if (d.unpacker.joinable()) d.unpacker.join();
   if (d.fitter.joinable()) d.fitter.join();

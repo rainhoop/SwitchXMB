@@ -177,6 +177,7 @@ class FakeConsole final : public xmb::Platform {
             {"sdmc:/switch/tool/tool.nro", "Example Tool", "Abel", "1.2", "", 200},
             {"sdmc:/switch/SwitchXMB (2).nro", "SwitchXMB", "rainhoop", new_version, ""}};
     if (std::ifstream("sdmc:/switch/mGBA.nro")) out.push_back({"sdmc:/switch/mGBA.nro", "mGBA", "endrift", "0.10", "", 50});
+    if (std::ifstream("sdmc:/switch/ppsspp/PPSSPPSDL.nro")) out.push_back({"sdmc:/switch/ppsspp/PPSSPPSDL.nro", "PPSSPP", "Henrik", "1.17", "", 60});
     return out;
   }
   std::string new_version = "1.0.0";  // an old copy
@@ -555,6 +556,20 @@ class FakeConsole final : public xmb::Platform {
     calls += "request " + name + (all ? " everywhere;" : ";");
   }
   std::uint64_t art_poll() override { return 0; }
+  // "Download" gives the first one asked for a picture of the sandbox.
+  std::vector<xmb::CoverWanted> covers_wanted;
+  void cover_request(std::vector<xmb::CoverWanted> list) override {
+    calls += "covers " + std::to_string(list.size()) + ";";
+    covers_wanted = std::move(list);
+    if (!covers_wanted.empty()) covers_wanted.resize(1);
+  }
+  bool cover_poll(std::uint64_t& id, std::string& path) override {
+    if (covers_wanted.empty()) return false;
+    id = covers_wanted.front().id;
+    path = "sdmc:/icons/3.png";
+    covers_wanted.clear();
+    return true;
+  }
 
   int sounds = 0;
   // The sound card: takes 1/60 s of sound.

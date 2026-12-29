@@ -1,5 +1,6 @@
 #include "artwork.hpp"
 
+#include "launcher/roms.hpp"
 #include "log.hpp"
 #include "paths.hpp"
 
@@ -16,6 +17,8 @@
 #include <deque>
 #include <mutex>
 #include <new>
+#include <optional>
+#include <iterator>
 #include <set>
 #include <string>
 #include <string_view>
@@ -168,6 +171,12 @@ struct ArtService::Impl {
   std::atomic<int> percent{0};
   std::atomic<std::uint64_t> arrived{0};
   std::set<std::uint64_t> tried;
+  std::deque<CoverWanted> covers;                             // still to be found
+  std::deque<std::pair<std::uint64_t, std::string>> boxes;    // found
+  std::atomic<int> boxes_found{0};
+  bool trouble = false;    // of the network, worker thread only
+  std::string box_folder;  // whose list `box_list` is, worker thread only
+  std::string box_list;
 
   std::atomic<bool> halt{false};  // the download of a theme was called off
   bool whole = false;             // one file that shows its own progress, worker thread only
@@ -242,6 +251,7 @@ struct ArtService::Impl {
     curl_slist_free_all(headers);
     curl_easy_cleanup(handle);
     if (result != CURLE_OK || status != 200) {
+      if (result != CURLE_OK || (status != 404 && status != 401)) trouble = true;  // 401: a wrong key
       if (!abandoned()) {
         log_line("[art] %s: %s, HTTP %ld", url.substr(0, url.find('?')).c_str(),
                  curl_easy_strerror(result), status);
@@ -701,15 +711,111 @@ struct ArtService::Impl {
     }
   }
 
+  // ------------------------------------------------------ covers of roms
+  // The names of a folder of thumbnails.libretro.com, kept on the card.
+  bool load_boxes(const std::string& folder) {
+    if (box_folder == folder) return true;
+    const std::string path = std::string(kBoxDir) + "/" + folder + ".txt";
+    box_folder.clear();
+    box_list.clear();
+    if (std::FILE* file = std::fopen(path.c_str(), "rb"); file != nullptr) {
+      char part[8192];
+      for (std::size_t got = 0; (got = std::fread(part, 1, sizeof(part), file)) > 0;) box_list.append(part, got);
+      std::fclose(file);
+    }
+    if (box_list.empty()) {
+      std::string page;
+      if (!get("https://thumbnails.libretro.com/" + encode(folder) + "/Named_Boxarts/", page, kMaxText)) return false;
+      constexpr std::string_view kLink = "<a href=\"";
+      for (std::size_t at = 0; (at = page.find(kLink, at)) != std::string::npos;) {
+        at += kLink.size();
+        const std::size_t end = page.find('"', at);
+        if (end == std::string::npos) break;
+        const std::string_view link = std::string_view(page).substr(at, end - at);
+        at = end;
+        if (!link.ends_with(".png")) continue;
+        for (std::size_t n = 0; n + 4 < link.size(); ++n) {
+          if (link[n] == '%' && n + 2 < link.size()) {
+            box_list += static_cast<char>(std::strtoul(std::string(link.substr(n + 1, 2)).c_str(), nullptr, 16));
+            n += 2;
+          } else {
+            box_list += link[n];
+          }
+        }
+        box_list += '\n';
+      }
+      if (!box_list.empty()) write_whole(path, box_list);
+    }
+    box_folder = folder;
+    return true;
+  }
+
+  void do_cover(const CoverWanted& game) {
+    char stem[128];
+    std::snprintf(stem, sizeof(stem), "%s/%016llx", kBoxDir, static_cast<unsigned long long>(game.id));
+    trouble = false;
+    std::string path;
+    const std::string name = rom_search_name(game.file);
+    Candidates found;
+    from_steamgriddb(ArtKind::icon, name, found);
+    for (std::size_t n = 0; n < found.size() && n < 2 && path.empty() && !stopping; ++n) {
+      if (distance(name, found[n].label) == 0) path = save_picture(found[n].url, stem);  // a wrong one is worse than none
+    }
+    for (std::size_t at = 0; at < game.boxes.size() && path.empty() && !stopping;) {
+      const std::size_t end = std::min(game.boxes.find('|', at), game.boxes.size());
+      const std::string folder = game.boxes.substr(at, end - at);
+      at = end + 1;
+      if (!load_boxes(folder)) continue;
+      // The list names files the site does not have, so the next ones count as well.
+      const std::vector<std::string> same = boxes_for(box_list, game.file);
+      for (std::size_t n = 0; n < same.size() && n < 4 && path.empty() && !stopping && !trouble; ++n) {
+        path = save_picture("https://thumbnails.libretro.com/" + encode(folder) + "/Named_Boxarts/" + encode(same[n]) + ".png", stem);
+      }
+    }
+    if (stopping) return;
+    if (!path.empty()) {
+      const std::lock_guard lock(mutex);
+      boxes.emplace_back(game.id, std::move(path));
+      boxes_found = static_cast<int>(boxes.size());
+    } else if (trouble) {
+      log_line("[art] covers of roms: the network is in trouble, later again");
+      const std::lock_guard lock(mutex);
+      covers.clear();
+    } else if (std::FILE* file = std::fopen((std::string(kBoxDir) + "/none.txt").c_str(), "a"); file != nullptr) {
+      std::fprintf(file, "%016llx\n", static_cast<unsigned long long>(game.id));
+      std::fclose(file);
+    }
+  }
+
   void run() {
     while (true) {
       Job job;
+      std::optional<CoverWanted> game;
       {
         std::unique_lock lock(mutex);
-        wake.wait(lock, [this] { return stopping || !jobs.empty(); });
+        wake.wait(lock, [this] { return stopping || !jobs.empty() || !covers.empty(); });
         if (stopping) return;
-        job = std::move(jobs.front());
-        jobs.pop_front();
+        if (jobs.empty()) {
+          game = std::move(covers.front());
+          covers.pop_front();
+        } else {
+          job = std::move(jobs.front());
+          jobs.pop_front();
+        }
+      }
+      if (game) {
+        is_search = false;
+        try {
+          do_cover(*game);
+        } catch (const std::bad_alloc&) {
+          log_line("[art] no memory for a cover");
+        }
+        const std::lock_guard lock(mutex);
+        if (covers.empty()) {  // done: a list takes up to a megabyte
+          box_folder.clear();
+          box_list = {};
+        }
+        continue;
       }
       is_search = job.work == Work::search;
       working = job.turn;
@@ -865,5 +971,24 @@ void ArtService::request(std::uint64_t id, const std::string& name, const std::s
 }
 
 std::uint64_t ArtService::poll() { return impl_->arrived.exchange(0); }
+
+void ArtService::covers(std::vector<CoverWanted> list) {
+  {
+    const std::lock_guard lock(impl_->mutex);
+    impl_->covers.assign(std::make_move_iterator(list.begin()), std::make_move_iterator(list.end()));
+  }
+  impl_->wake.notify_one();
+}
+
+bool ArtService::cover(std::uint64_t& id, std::string& path) {
+  if (impl_->boxes_found == 0) return false;
+  const std::lock_guard lock(impl_->mutex);
+  if (impl_->boxes.empty()) return false;
+  id = impl_->boxes.front().first;
+  path = std::move(impl_->boxes.front().second);
+  impl_->boxes.pop_front();
+  impl_->boxes_found = static_cast<int>(impl_->boxes.size());
+  return true;
+}
 
 }  // namespace xmb

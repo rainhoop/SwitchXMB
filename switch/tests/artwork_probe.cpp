@@ -1,5 +1,6 @@
 // Asks the real picture sites, to see that they still answer the way
 // artwork.cpp expects: artwork_probe "Hollow Knight" [icon|background|video|theme|startup] [--get]
+//   artwork_probe "Kay (USA)" box "Nintendo - Nintendo DS"   a cover of a rom
 // Run in a folder that contains sdmc:/switch/SwitchXMB/cache.
 #include "artwork.hpp"
 
@@ -20,6 +21,15 @@ int main(int argc, char** argv) {
   xmb::ArtService service;
   if (const char* key = std::getenv("SGDB_KEY")) service.set_key(key);
   service.start({});
+  if (type == "box") {
+    service.covers({{0xE000000000000001ULL, argv[1], argc > 3 ? argv[3] : ""}});
+    std::uint64_t id = 0;
+    std::string path;
+    for (int n = 0; n < 600 && !service.cover(id, path); ++n) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::printf("%s\n", path.empty() ? "none" : path.c_str());
+    service.stop();
+    return path.empty() ? 1 : 0;
+  }
   if (kind == xmb::ArtKind::theme) {
     xmb::ThemeQuery query;
     query.text = argv[1];

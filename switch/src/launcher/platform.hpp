@@ -251,6 +251,13 @@ struct HomeMenu {
 // The user closed a system window: nothing happened and nothing to report.
 inline constexpr const char* kCancelled = "cancelled";
 
+// A cover of a game of an older console, see ArtService::covers().
+struct CoverWanted {
+  std::uint64_t id = 0;
+  std::string file;   // without its type
+  std::string boxes;  // "a|b", folders of libretro
+};
+
 class Platform {
  public:
   virtual ~Platform() = default;
@@ -360,6 +367,9 @@ class Platform {
   virtual void art_request(std::uint64_t id, const std::string& name, const std::string& stem,
                            bool everywhere) = 0;
   virtual std::uint64_t art_poll() = 0;
+  // Covers of roms, one after another when nothing else is downloaded. The list replaces the one before.
+  virtual void cover_request(std::vector<CoverWanted> list) = 0;
+  virtual bool cover_poll(std::uint64_t& id, std::string& path) = 0;  // false = none came
 };
 
 }  // namespace xmb

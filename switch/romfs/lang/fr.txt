@@ -816,4 +816,12 @@ Where the games go	Où mettre les jeux
 Into /roms on the SD card, a folder for each console.	Dans /roms sur la carte SD, un dossier par console.
 Looking for games…	Recherche de jeux…
 Look again	Chercher à nouveau
-Finds games that came to the card while the menu was open.	Trouve les jeux copiés sur la carte pendant que le menu était ouvert.
+Searches the whole card again.	Parcourt à nouveau toute la carte.
+The first time the whole card is searched.	La première fois, toute la carte est parcourue.
+No games found	Aucun jeu trouvé
+Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp.	Les archives et les images .chd, .cue, .pbp doivent être dans un dossier au nom de la console, par exemple /roms/psp.
+The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu.	La console a refusé de commencer (2202-0161). Détachez le Joy-Con de la console et réessayez. Si cela ne suffit pas, le menu HOME d'origine calibre les sticks : rétablissez-le dans les paramètres, « Menu HOME ».
+Archives	Archives
+Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Décompressez-les : l'émulateur n'ouvre que le jeu lui-même, par exemple .nds, .iso ou .cso.
+Download covers	Télécharger les jaquettes
+For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	Pour les jeux sans jaquette. Le nom du fichier est envoyé à steamgriddb.com (clé requise) et thumbnails.libretro.com.

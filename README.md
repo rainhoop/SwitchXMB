@@ -167,10 +167,13 @@ the files you put on the card and opens them in an emulator you installed yourse
 | Mega Drive | `megadrive` | RetroArch: Genesis Plus GX, PicoDrive |
 | Dreamcast | `dreamcast` | RetroArch: Flycast |
 | PlayStation | `psx` | RetroArch: PCSX ReARMed |
-| PSP | `psp` | RetroArch: PPSSPP |
+| PSP | `psp` | PPSSPP; RetroArch: PPSSPP |
+
+Games elsewhere on the card are found too, except archives, `.chd`, `.cue` and `.pbp` files outside of a folder named after the
+console. The whole card is searched the first time and with "Look again".
 
 A console gets a tab once it has games. X → Emulator chooses another one for the whole console. A cover is a picture with the
-name of the game beside it or in `images/`, a box art RetroArch has downloaded, or one from X → Artwork. Discs listed in an
+name of the game beside it or in `images/`, a box art RetroArch has downloaded, one SwitchXMB downloads by itself, or one from X → Artwork. Discs listed in an
 `.m3u` file are one game.
 
 ## PS3 themes
@@ -221,6 +224,9 @@ belong to their authors; 18+ themes are not shown.
 
 The name of a game is sent only when you open "Artwork" or turn on "Download backgrounds". It goes to
 store.steampowered.com, searching.nintendo-europe.com and, with your own key, steamgriddb.com.
+
+With the tabs of older consoles on, "Download covers" sends the names of the files that have no cover to steamgriddb.com
+(with your key) and asks thumbnails.libretro.com for the box art. It can be turned off beside the tabs.
 
 ## Limits
 

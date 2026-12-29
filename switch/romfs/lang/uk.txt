@@ -816,4 +816,12 @@ Where the games go	Куди класти ігри
 Into /roms on the SD card, a folder for each console.	У папку /roms на SD-карті, для кожної консолі окрема.
 Looking for games…	Пошук ігор…
 Look again	Оновити список
-Finds games that came to the card while the menu was open.	Шукає ігри, що з'явилися на карті, поки меню відкрите.
+Searches the whole card again.	Знову переглядає всю карту.
+The first time the whole card is searched.	Першого разу переглядається вся карта.
+No games found	Ігор не знайдено
+Archives and .chd, .cue, .pbp images must be in a folder named after the console, such as /roms/psp.	Архіви та образи .chd, .cue, .pbp мають лежати в папці з назвою консолі, наприклад /roms/psp.
+The console refused to begin (2202-0161). Take the Joy-Con off the console and try again. If that does not help, the standard HOME menu calibrates sticks: restore it in Settings → HOME Menu.	Консоль відмовилася почати (2202-0161). Від'єднайте Joy-Con від консолі та спробуйте ще раз. Якщо не допоможе, стіки калібрує стандартне меню HOME: його можна повернути в налаштуваннях, розділ «Меню HOME».
+Archives	Архіви
+Unpack them: the emulator opens only the game itself, such as .nds, .iso or .cso.	Розпакуйте їх: емулятор відкриває лише саму гру, наприклад .nds, .iso або .cso.
+Download covers	Завантажувати обкладинки
+For games without one. The name of the file is sent to steamgriddb.com (needs a key) and thumbnails.libretro.com.	Для ігор без обкладинки. Назва файлу надсилається на steamgriddb.com (потрібен ключ) і thumbnails.libretro.com.

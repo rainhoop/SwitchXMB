@@ -1298,6 +1298,11 @@ class SwitchPlatform final : public Platform, public HomeShell {
     art_.request(id, name, stem, everywhere);
   }
   std::uint64_t art_poll() override { return art_.poll(); }
+  void cover_request(std::vector<CoverWanted> list) override {
+    if (!list.empty()) start_art();
+    art_.covers(std::move(list));
+  }
+  bool cover_poll(std::uint64_t& id, std::string& path) override { return art_.cover(id, path); }
 
  private:
   struct Known {
@@ -1973,10 +1978,19 @@ class SwitchPlatform final : public Platform, public HomeShell {
     calibrated_.stick = part == CalibrationPart::right_stick ? 1 : 0;
     for (int attempt = 0;; ++attempt) {  // it may take the console a moment
       result = serviceDispatchIn(hidsysGetServiceSession(), stick, calibrated_);
-      if (result == kSticksNotReady && attempt == 5) describe_stick(calibrated_);
-      if (result != kSticksNotReady || attempt == 5) return result;
+      if (result != kSticksNotReady) return result;
+      if (attempt == 5) break;
       svcSleepThread(30'000'000);
     }
+    describe_stick(calibrated_);
+    // Every stick says "stage 6", finished: perhaps the last calibration was never
+    // closed. The log tells whether ending it helps.
+    Service* hid = hidsysGetServiceSession();
+    const Result closed = serviceDispatchIn(hid, 823, calibrated_);
+    svcSleepThread(100'000'000);
+    result = serviceDispatchIn(hid, stick, calibrated_);
+    log_line("[xmb] stick: closed 0x%x, again 0x%x", closed, result);
+    return result;
   }
   static constexpr Result kSticksNotReady = MAKERESULT(202, 161);
 

@@ -3,6 +3,17 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.4
+
+- Games of older consoles are found wherever they lie on the SD card, not only in `/roms`. The whole card is searched the
+  first time and with "Look again"; after that only the folders that had games are read
+- Missing folders for consoles are made in `/roms` even if the folder itself was there already. The settings tell of archives
+  the emulator cannot open
+- Covers of these games are downloaded by themselves: from SteamGridDB with your key, else from the box art of libretro.
+  "Download covers" beside the tabs turns it off
+- PSP games open in PPSSPP itself too, not only in RetroArch
+- A refused stick calibration (2202-0161) says what can be done, and the launcher tries to close an unfinished one first
+
 ## 1.16.3
 
 - The cover carousel is new: the chosen cover stands large in the middle with a thin light edge, the others face the screen

@@ -31,6 +31,9 @@ if [ "${XMB_WITH_ROMS:-0}" = 1 ]; then  # invented names, empty files
   mkdir -p "$roms/snes/images" "$roms/GBA" "$roms/psx/Echo Station" "$roms/megadrive" "$boxes" "$DIR/sdmc:/retroarch/cores"
   for core in snes9x mesen-s mgba pcsx_rearmed; do : >"$DIR/sdmc:/retroarch/cores/${core}_libretro_libnx.nro"; done
   : >"$DIR/sdmc:/switch/mGBA.nro"
+  mkdir -p "$DIR/sdmc:/Games/My ones" "$DIR/sdmc:/switch/ppsspp"  # outside of /roms
+  : >"$DIR/sdmc:/switch/ppsspp/PPSSPPSDL.nro"
+  { head -c 32776 /dev/zero; printf 'PSP GAME            '; } >"$DIR/sdmc:/Games/My ones/Night Train (Europe).iso"
   for name in "Amber Valley (Europe).sfc" "Cloud Courier (USA).zip" "Dragon Orchard (Japan) [!].smc" "Harbor_Lights.sfc" \
               "Iron Comet (USA).sfc" "Iron Comet (Europe).sfc" "Last Lantern, The (USA).sfc" "readme.txt"; do : >"$roms/snes/$name"; done
   for name in "Fern Tactics (USA).gba" "Pocket Railway (Europe).gba"; do : >"$roms/GBA/$name"; done

@@ -68,6 +68,7 @@ constexpr Field kFields[] = {
     {"photo_tab", &Settings::show_photo, 0, 1},
     {"music_tab", &Settings::show_music, 0, 1},
     {"rom_tabs", &Settings::rom_tabs, 0, 1},
+    {"rom_covers", &Settings::rom_covers, 0, 1},
     {"logs", &Settings::logs, 0, 1},
     {"update_auto", &Settings::update_auto, 0, 1},
     {"update_day", &Settings::update_day, 0, 1000000},
@@ -124,7 +125,7 @@ bool copy_file(const char* from, const char* to) {
 void make_folders() {
   for (const char* folder :
        {"sdmc:/switch", kDataDir, XMB_DATA_DIR "/cache", kIconCacheDir, kNroCacheDir, kUserCacheDir, kArtCacheDir,
-        kThumbDir, kCoverDir, kSceneDir, kTitleDir, kMusicDir, kPlaylistDir, kContentDir, kThemeDir, kWallpaperDir,
+        kThumbDir, kCoverDir, kBoxDir, kSceneDir, kTitleDir, kMusicDir, kPlaylistDir, kContentDir, kThemeDir, kWallpaperDir,
         kStartupDir}) {
     mkdir(folder, 0777);
   }

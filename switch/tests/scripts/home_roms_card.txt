@@ -1,0 +1,12 @@
+# A game that lies elsewhere on the card is found, and opens in PPSSPP itself
+settle
+running 0
+wait 1
+settle
+press right 5
+settle
+expect roms-psp:
+shot home_roms_card
+press a
+wait 3
+called app sdmc:/switch/ppsspp/PPSSPPSDL.nro with /Games/My ones/Night Train (Europe).iso in 01

@@ -45,7 +45,8 @@ target_link_libraries(launcher_headless PRIVATE
   PkgConfig::FREETYPE PkgConfig::HARFBUZZ PkgConfig::FFMPEG PkgConfig::ZLIB PkgConfig::JANSSON Threads::Threads)
 
 # Asks the real sites; run by hand, not part of run_tests.sh.
-add_executable(artwork_probe artwork_probe.cpp "${XMB_SRC}/artwork.cpp" "${XMB_SRC}/log.cpp")
+add_executable(artwork_probe artwork_probe.cpp "${XMB_SRC}/artwork.cpp" "${XMB_SRC}/log.cpp"
+  "${XMB_SRC}/launcher/roms.cpp" "${XMB_SRC}/launcher/library.cpp")
 target_compile_options(artwork_probe PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(artwork_probe PRIVATE XMB_HEADLESS=1 XMB_VERSION="${XMB_VERSION}")
 target_include_directories(artwork_probe PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home")

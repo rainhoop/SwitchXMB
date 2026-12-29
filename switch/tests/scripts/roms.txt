@@ -46,6 +46,7 @@ expect game:
 press right
 settle
 expect roms-snes:
+called covers 11;
 shot roms_snes
 press down
 settle

@@ -393,7 +393,15 @@ void test_roms() {
   check(std::filesystem::is_directory(root + "/snes") && std::filesystem::is_directory(root + "/psx"), "roms: a folder for each console");
   std::filesystem::remove_all(root + "/nes");
   make_rom_folders(root);
-  check(!std::filesystem::exists(root + "/nes"), "roms: a folder the user removed does not come back");
+  check(std::filesystem::is_directory(root + "/nes"), "roms: a missing folder is made");
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root + "/NDS");  // the user began on their own
+  std::filesystem::create_directories(root + "/genesis");
+  make_rom_folders(root);
+  int consoles = 0;  // counted: on some disks "nds" and "NDS" are one
+  for ([[maybe_unused]] const auto& one : std::filesystem::directory_iterator(root)) ++consoles;
+  check(consoles == 12 && std::filesystem::is_directory(root + "/psx") && !std::filesystem::exists(root + "/megadrive"),
+        "roms: the folders of the user stay, the others are made");
   std::filesystem::create_directories(root + "/psp/PSP/GAME/Night Train");
   std::filesystem::create_directories(root + "/psx/a/b/c/d");
   for (const char* file : {"/snes/B (USA).sfc", "/snes/a.SMC", "/snes/notes.txt", "/snes/C (USA).sfc", "/snes/C (Japan).sfc", "/psx/Two (Disc 1).cue",
@@ -413,7 +421,53 @@ void test_roms() {
     for (const Rom& rom : scan_roms(root, "sdmc:/none").roms) second.insert(rom.id);
     return second;
   }(), "roms: numbers of their own that stay the same");
+  write(root + "/NDS/Kay.zip", "x");
+  write(root + "/NDS/Kay.sav", "x");
+  const RomScan packed = scan_roms(root, "sdmc:/none");
+  check(packed.archives == 1 && packed.other.find(".zip 1") != std::string::npos && packed.roms.size() == 7, "roms: an archive the emulator cannot open is told of");
+  // Elsewhere on the card
+  const std::string card = "sdmc:/rom-card";
+  for (const char* folder : {"/Games/Portable", "/switch/melonds/roms", "/Nintendo/x", "/docs", "/PSP/GAME/Kay", "/PSP/NAND", "/a/psx", "/films"}) {
+    std::filesystem::create_directories(card + folder);
+  }
+  for (const char* file : {"/switch/melonds/roms/Kay.NDS", "/Nintendo/x/no.nds", "/docs/README.md", "/docs/a.zip", "/docs/b.bin",
+                           "/PSP/GAME/Kay/EBOOT.PBP", "/PSP/NAND/EBOOT.PBP", "/a/psx/Disc.chd", "/films/film.iso"}) write(card + file, "x");
+  write(card + "/Games/Portable/One.iso", std::string(0x8008, ' ') + "PSP GAME            ");
+  write(card + "/Games/Portable/Four.iso", std::string(0x8008, ' ') + "PLAYSTATION         ");
+  std::atomic<bool> stop{false};
+  const std::vector<std::string> places = find_rom_places(card, root, stop);
+  check(places == std::vector<std::string>{card + "/Games/Portable", card + "/PSP/GAME/Kay", card + "/a/psx", card + "/switch/melonds/roms"},
+        "roms: folders with games are found on the card, others are not taken for games");
+  names.clear();
+  const RomScan all = scan_roms(root, "sdmc:/none", places);
+  for (const Rom& rom : all.roms) names += rom.name + "=" + rom_systems()[static_cast<std::size_t>(rom.system)].id + ";";
+  check(names == "a=snes;B=snes;C (Japan)=snes;C (USA)=snes;Kay=nds;Disc=psx;Four=psx;three=psx;Two=psx;Kay=psp;Night Train=psp;One=psp;",
+        ("roms: they stand beside those of /roms: " + names).c_str());
+  stop = true;
+  check(find_rom_places(card, root, stop).empty(), "roms: the search can be stopped");
+  std::filesystem::remove_all(card);
   std::filesystem::remove_all(root);
+  // Box art
+  check(rom_search_name("0123 - Kay_Quest, The (E)(Group)") == "The Kay Quest" && rom_search_name("1942 (USA)") == "1942", "roms: a name to search for");
+  const std::string boxes = "Kay (Japan)\nKay (Europe)\nKay (USA) (Beta)\nKay (USA)\nKay 2 (USA)\nLost Isle, The (Europe)\nSalt _ Sand (World)\n";
+  const auto box_for = [](const std::string& all, const std::string& file) {
+    const std::vector<std::string> found = boxes_for(all, file);
+    return found.empty() ? std::string{} : found.front();
+  };
+  check(boxes_for(boxes, "Kay (USA)").size() == 4, "roms: the other boxes of a game stand behind");
+  check(box_for(boxes, "Kay (Europe) [!]") == "Kay (Europe)" && box_for(boxes, "0007 - Kay (J)") == "Kay (Japan)", "roms: the box of the same region");
+  check(box_for(boxes, "kay") == "Kay (USA)" && box_for(boxes, "Kay 2 (E)") == "Kay 2 (USA)", "roms: another region is better than none");
+  check(box_for(boxes, "Kay 3").empty() && box_for(boxes, "Ka").empty() && box_for("", "Kay").empty(), "roms: another game is not taken");
+  check(box_for(boxes, "The Lost Isle") == "Lost Isle, The (Europe)" && box_for(boxes, "Salt & Sand (World)") == "Salt _ Sand (World)", "roms: articles and signs");
+  RomScan covered;
+  covered.roms = {{0xE000000000000001ULL, 0, "a", "a.nes", ""}, {0xE000000000000002ULL, 0, "b", "b.nes", "own.png"}, {0xE000000000000003ULL, 0, "c", "c.nes", ""}};
+  std::filesystem::create_directories("sdmc:/rom-boxes");
+  for (const char* file : {"/e000000000000001.png", "/e000000000000002.jpg", "/Some Console.txt"}) write(std::string("sdmc:/rom-boxes") + file, "x");
+  write("sdmc:/rom-boxes/none.txt", "e000000000000003\n");
+  add_saved_covers(covered, "sdmc:/rom-boxes");
+  check(covered.roms[0].cover == "sdmc:/rom-boxes/e000000000000001.png" && covered.roms[1].cover == "own.png" && covered.roms[2].cover.empty() &&
+        covered.no_cover.contains(0xE000000000000003ULL) && covered.no_cover.size() == 1, "roms: downloaded covers are found again");
+  std::filesystem::remove_all("sdmc:/rom-boxes");
   std::set<std::string> icons;
   for (const RomSystem& system : rom_systems()) icons.insert(system.id);
   check(icons.size() == rom_systems().size() && icons.size() == 12, "roms: every console once");
