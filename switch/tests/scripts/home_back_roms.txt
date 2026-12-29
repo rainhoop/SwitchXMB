@@ -1,0 +1,31 @@
+# Back from an emulator: the cursor stands on the game it has open
+settle
+expect roms-gba:
+expect roms-gba:rom:e1d9d85ee52c87a4
+shot home_back_roms
+press x
+settle
+press down
+press a
+wait 0.5
+called close
+refute dialog
+running 0
+settle
+# No emulator for this console: said so, nothing starts
+press right
+settle
+expect roms-megadrive:
+press a
+settle
+expect dialog
+shot home_back_roms_none
+press a
+settle
+# hidden, and brought back in the game settings
+press x
+settle
+press up 2
+press a
+settle
+refute roms-megadrive

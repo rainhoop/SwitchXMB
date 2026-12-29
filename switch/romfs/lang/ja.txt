@@ -805,3 +805,15 @@ The motion sensors are calibrated	モーションセンサーを補正しまし�
 The stick is calibrated	スティックを補正しました
 the controller was not found	コントローラーが見つかりません
 this controller cannot do it	このコントローラーでは使えません
+Games of older consoles	昔のゲーム機のゲーム
+Tabs for your own game files: NES, SNES, PlayStation and more. They open in your emulator.	自分のゲームファイル用のタブ：NES、SNES、PlayStationなど。お使いのエミュレーターで開きます。
+No emulator	エミュレーターなし
+SwitchXMB opens the game in an emulator you installed yourself. For this console it can be: 	SwitchXMBは、ご自分でインストールしたエミュレーターでゲームを開きます。このゲーム機で使えるもの： 
+Emulator	エミュレーター
+Console tabs	ゲーム機のタブ
+Every console you have games for gets a tab of its own.	ゲームがあるゲーム機ごとにタブが表示されます。
+Where the games go	ゲームの保存場所
+Into /roms on the SD card, a folder for each console.	SDカードの/romsに、ゲーム機ごとのフォルダーがあります。
+Looking for games…	ゲームを検索中…
+Look again	もう一度検索
+Finds games that came to the card while the menu was open.	メニューを開いている間にカードに追加されたゲームを探します。

@@ -7,6 +7,7 @@
 
 #include "artwork.hpp"
 #include "updates.hpp"
+#include "launcher/roms.hpp"
 #include "launcher/settings.hpp"
 #include "log.hpp"
 #include "launcher/text.hpp"
@@ -495,14 +496,14 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return report("appletRequestLaunchApplication", appletRequestLaunchApplication(id, nullptr));
   }
 
-  std::string launch_homebrew(const std::string& path) override {
+  std::string launch_homebrew(const std::string& path, const std::string& file) override {
     if (!envHasNextLoad()) {
       log_line("[xmb] this loader cannot chain-load another .nro");
       return xmb::tr("Этот загрузчик не умеет запускать другие .nro.",
                      "This loader cannot start another .nro.");
     }
     const std::string why =
-        report("envSetNextLoad", envSetNextLoad(path.c_str(), ("\"" + path + "\"").c_str()));
+        report("envSetNextLoad", envSetNextLoad(path.c_str(), ("\"" + path + "\"" + (file.empty() ? "" : " \"" + file + "\"")).c_str()));
     if (why.empty()) {
       __nx_applet_exit_mode = 0;  // stay in this process: the loader goes on
       handing_over_ = true;
@@ -513,13 +514,15 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return why;
   }
 
-  std::string launch_homebrew_app(const std::string& path, std::uint64_t host,
+  std::string launch_homebrew_app(const std::string& path, const std::string& file, std::uint64_t host,
                                   const std::string& user) override {
     home::Request request;
     request.command = home::Command::homebrew_app;
     request.title = host;
     if (path.size() >= sizeof(home::Status::app)) return "ENAMETOOLONG";
-    path.copy(request.text, sizeof(request.text) - 1);
+    const std::string text = with_file(path, file);  // the loader reads both lines
+    if (text.size() >= sizeof(request.text)) return "ENAMETOOLONG";
+    text.copy(request.text, sizeof(request.text) - 1);
     // The borrowed game may insist on a user; which one does not matter.
     AccountUid uid = uid_value(user);
     std::array<AccountUid, ACC_USER_LIST_SIZE> list{};
@@ -530,7 +533,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     }
     request.user[0] = uid.uid[0];
     request.user[1] = uid.uid[1];
-    log_line("[xmb] %s in place of %016llx", path.c_str(), static_cast<unsigned long long>(host));
+    log_line("[xmb] %s%s%s in place of %016llx", path.c_str(), file.empty() ? "" : " with ", file.c_str(), static_cast<unsigned long long>(host));
     return send(request);
   }
 
@@ -1936,6 +1939,22 @@ class SwitchPlatform final : public Platform, public HomeShell {
     return code;
   }
 
+  // 2202-0161 is described nowhere: what the console says about the stick meanwhile.
+  static void describe_stick(const StickOfPad& stick) {
+    HidAnalogStickState at{};
+    u64 stage = 0;
+    u64 bus = 0;
+    u8 released = 0;
+    u8 edge = 0;
+    Service* hid = hidsysGetServiceSession();
+    const Result where = serviceDispatchInOut(hid, 825, stick, at), staged = serviceDispatchInOut(hid, 826, stick, stage);
+    const Result still = serviceDispatchInOut(hid, 828, stick, released), round = serviceDispatchInOut(hid, 829, stick, edge);
+    const Result by = serviceDispatchInOut(hid, 808, stick.pad, bus);
+    log_line("[xmb] stick %d: at %d %d (0x%x), stage %llu (0x%x), released %d (0x%x), edge %d (0x%x), connection %llu (0x%x)",
+             static_cast<int>(stick.stick), at.x, at.y, where, static_cast<unsigned long long>(stage), staged, released & 1, still,
+             edge & 1, round, static_cast<unsigned long long>(bus), by);
+  }
+
   // Finds what is meant and sends it `sensor` or `stick`, a command without an answer.
   Result calibration_send(const std::string& entry, CalibrationPart part, u32 sensor, u32 stick) {
     Result result = pad_of(entry, part, calibrated_.pad);
@@ -1954,6 +1973,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
     calibrated_.stick = part == CalibrationPart::right_stick ? 1 : 0;
     for (int attempt = 0;; ++attempt) {  // it may take the console a moment
       result = serviceDispatchIn(hidsysGetServiceSession(), stick, calibrated_);
+      if (result == kSticksNotReady && attempt == 5) describe_stick(calibrated_);
       if (result != kSticksNotReady || attempt == 5) return result;
       svcSleepThread(30'000'000);
     }

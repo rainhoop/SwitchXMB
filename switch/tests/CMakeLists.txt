@@ -52,7 +52,7 @@ target_include_directories(artwork_probe PRIVATE "${XMB_SRC}" "${XMB_ROOT}/home"
 target_link_libraries(artwork_probe PRIVATE PkgConfig::CURL PkgConfig::JANSSON Threads::Threads)
 
 add_executable(launcher_tests launcher_tests.cpp
-  "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp"
+  "${XMB_SRC}/launcher/library.cpp" "${XMB_SRC}/launcher/settings.cpp" "${XMB_SRC}/launcher/roms.cpp"
   "${XMB_SRC}/launcher/theme.cpp" "${XMB_SRC}/launcher/text.cpp" "${XMB_SRC}/launcher/p3t.cpp" "${XMB_SRC}/log.cpp"
   "${XMB_SRC}/launcher/wallpaper_engine.cpp"
   "${XMB_SRC}/launcher/scene.cpp" "${XMB_SRC}/launcher/scene_script.cpp"

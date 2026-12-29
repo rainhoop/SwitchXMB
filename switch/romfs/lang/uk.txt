@@ -805,3 +805,15 @@ The motion sensors are calibrated	Датчики руху відкалібров
 The stick is calibrated	Стик відкалібровано
 the controller was not found	контролер не знайдено
 this controller cannot do it	цей контролер так не вміє
+Games of older consoles	Ігри старих консолей
+Tabs for your own game files: NES, SNES, PlayStation and more. They open in your emulator.	Вкладки для ваших файлів ігор: NES, SNES, PlayStation та інші. Відкриваються у вашому емуляторі.
+No emulator	Немає емулятора
+SwitchXMB opens the game in an emulator you installed yourself. For this console it can be: 	SwitchXMB відкриває гру в емуляторі, який ви встановили самі. Для цієї консолі підійде: 
+Emulator	Емулятор
+Console tabs	Вкладки консолей
+Every console you have games for gets a tab of its own.	Кожна консоль, для якої є ігри, отримує власну вкладку.
+Where the games go	Куди класти ігри
+Into /roms on the SD card, a folder for each console.	У папку /roms на SD-карті, для кожної консолі окрема.
+Looking for games…	Пошук ігор…
+Look again	Оновити список
+Finds games that came to the card while the menu was open.	Шукає ігри, що з'явилися на карті, поки меню відкрите.

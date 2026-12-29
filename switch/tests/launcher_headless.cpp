@@ -173,9 +173,11 @@ class FakeConsole final : public xmb::Platform {
             {"00000000000000000000000000000002", "Гость", ""}};
   }
   std::vector<xmb::HomebrewInfo> load_homebrew() override {
-    return {{"sdmc:/hbmenu.nro", "Homebrew Menu", "switchbrew", "3.6.0", "sdmc:/icons/3.png", 100},
+    std::vector<xmb::HomebrewInfo> out{{"sdmc:/hbmenu.nro", "Homebrew Menu", "switchbrew", "3.6.0", "sdmc:/icons/3.png", 100},
             {"sdmc:/switch/tool/tool.nro", "Example Tool", "Abel", "1.2", "", 200},
             {"sdmc:/switch/SwitchXMB (2).nro", "SwitchXMB", "rainhoop", new_version, ""}};
+    if (std::ifstream("sdmc:/switch/mGBA.nro")) out.push_back({"sdmc:/switch/mGBA.nro", "mGBA", "endrift", "0.10", "", 50});
+    return out;
   }
   std::string new_version = "1.0.0";  // an old copy
   bool updated = false;
@@ -257,16 +259,16 @@ class FakeConsole final : public xmb::Platform {
     if (!xmb::home::save_playlist("sdmc:/switch/SwitchXMB/system/music.txt", left)) calls += "no file;";
     menu.music = xmb::home::Music::handed_over;
   }
-  std::string launch_homebrew_app(const std::string& path, std::uint64_t host, const std::string&) override {
+  std::string launch_homebrew_app(const std::string& path, const std::string& file, std::uint64_t host, const std::string&) override {
     char text[40];
     std::snprintf(text, sizeof(text), " in %016llx;", static_cast<unsigned long long>(host));
-    calls += "app " + path + text;
+    calls += "app " + path + (file.empty() ? "" : " with " + file) + text;
     return error;
   }
   xmb::HomeMenu menu;
   xmb::home::InstallState installed = xmb::home::InstallState::absent;
-  std::string launch_homebrew(const std::string& path) override {
-    calls += "homebrew " + path + ";";
+  std::string launch_homebrew(const std::string& path, const std::string& file) override {
+    calls += "homebrew " + path + (file.empty() ? "" : " with " + file) + ";";
     return error;
   }
   std::string run(xmb::SystemAction action, const std::string& argument) override {
@@ -647,6 +649,9 @@ int main(int argc, char** argv) {
       } else if (value == "app") {
         console.menu.running = kFirstTitle;
         console.menu.app = "sdmc:/hbmenu.nro";
+      } else if (value == "rom") {
+        console.menu.running = kFirstTitle;
+        console.menu.app = "sdmc:/switch/mGBA.nro\nsdmc:/roms/GBA/Pocket Railway (Europe).gba";
       } else if (value != "1" && value != "music" && value != "old" && value != "updated") console.menu.running = std::stoull(value, nullptr, 16);
       if (value == "updated") console.updated = console.menu.old_service = true;
       if (value == "music") console.menu.music = xmb::home::Music::playing;
@@ -774,10 +779,11 @@ int main(int argc, char** argv) {
         console.loudest = 0;
       } else if (command == "quiet") {
         console.loudest = 0;
-      } else if (command == "running") {  // what the service says is suspended: ID [.nro]
+      } else if (command == "running") {  // what the service says is suspended: ID [.nro[|file]]
         std::string id;
         console.menu.app.clear();
         arguments >> id >> console.menu.app;
+        std::replace(console.menu.app.begin(), console.menu.app.end(), '|', '\n');
         console.menu.running = std::stoull(id, nullptr, 16);
       } else if (command == "slow-close") {
         console.slow_close = true;

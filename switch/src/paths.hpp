@@ -22,4 +22,7 @@ inline constexpr const char* kStartupDir = XMB_DATA_DIR "/startup";
 inline constexpr const char* kThumbDir = XMB_DATA_DIR "/cache/thumbs";
 inline constexpr const char* kCoverDir = XMB_DATA_DIR "/cache/covers";
 inline constexpr const char* kSceneDir = XMB_DATA_DIR "/cache/scenes";
+// The user's own, outside of our folder.
+inline constexpr const char* kRomDir = "sdmc:/roms";
+inline constexpr const char* kRetroArchDir = "sdmc:/retroarch";
 }  // namespace xmb

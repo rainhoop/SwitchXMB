@@ -8,6 +8,7 @@ module;
 #include "launcher/moving.hpp"
 #include "launcher/music.hpp"
 #include "launcher/platform.hpp"
+#include "launcher/roms.hpp"
 #include "launcher/scene.hpp"
 #include "launcher/settings.hpp"
 #include "launcher/text.hpp"
@@ -243,6 +244,7 @@ struct Inbox {
   bool music_done = false;
   std::optional<std::vector<Playlist>> playlists;
   std::optional<std::vector<Section>> sections;
+  std::optional<RomScan> roms;
   std::optional<std::unordered_map<std::uint64_t, std::string>> icons;
 };
 
@@ -472,6 +474,11 @@ struct Launcher::Impl {
   std::thread music_loader;
   std::atomic<bool> music_halt{false};
   std::vector<Section> sections;
+  RomScan rom_scan;  // games of older consoles
+  std::unordered_map<std::uint64_t, std::size_t> rom_at;  // place in rom_scan.roms
+  std::thread rom_loader;
+  bool roms_started = false;
+  bool roms_ready = false;
   std::unordered_map<std::uint64_t, std::string> own_icons;
   bool photos_ready = false;
   bool titles_ready = false;
@@ -868,7 +875,7 @@ struct Launcher::Impl {
         if (column.id == "game" && !steered) focus_all_games(column.level);
       }
       // An app is in a list that comes later.
-      placed = steered || running_app().empty() || homebrew_ready;
+      placed = steered || app_listed();
       if (placed && !steered) focus_running();
     }
   }
@@ -876,7 +883,9 @@ struct Launcher::Impl {
   // Back from a game or an app the cursor stands on it, in its folder too.
   void focus_running() {
     if (!stack.empty() || running() == 0) return;
-    const std::string app = running_app().empty() ? std::string{} : "app:" + running_app();
+    const std::string app = running_row();
+    const Rom* rom = running_rom();
+    const std::string home = rom != nullptr ? rom_column(rom->system) : app.empty() ? "game" : "apps";
     const auto choose = [&](Level& level) {
       for (std::size_t i = 0; i < level.items.size(); ++i) {
         if (app.empty() ? level.items[i].title_id != running() : level.items[i].key != app) continue;
@@ -888,7 +897,7 @@ struct Launcher::Impl {
       return false;
     };
     for (std::size_t i = 0; i < columns.size(); ++i) {
-      if (columns[i].id != (app.empty() ? "game" : "apps")) continue;
+      if (columns[i].id != home) continue;
       Level& level = columns[i].level;
       if (!choose(level)) {
         const std::string folder = app.empty() ? library.folder_of(running()) : std::string{};
@@ -986,6 +995,24 @@ struct Launcher::Impl {
       }
       const std::lock_guard lock(inbox.mutex);
       inbox.music_done = true;
+    });
+  }
+
+  // Only for those who switched the tabs on.
+  void start_roms() {
+    if (roms_started || settings.rom_tabs == 0) return;
+    roms_started = true;
+    if (rom_loader.joinable()) rom_loader.join();
+    rom_loader = std::thread([this] {
+      platform.prepare_worker();
+      RomScan all;
+      try {
+        make_rom_folders(kRomDir);
+        all = scan_roms(kRomDir, kRetroArchDir);
+      } catch (const std::bad_alloc&) {
+        log_line("[xmb] no memory for the roms");
+      }
+      post(inbox.roms, std::move(all));
     });
   }
 
@@ -1135,6 +1162,11 @@ struct Launcher::Impl {
         for (std::size_t i = 0; i < music.songs.size(); ++i) song_at[music.songs[i].path] = static_cast<int>(i);
       }
       take(inbox.sections, sections);
+      if (take(inbox.roms, rom_scan)) {
+        roms_ready = true;
+        rom_at.clear();
+        for (std::size_t i = 0; i < rom_scan.roms.size(); ++i) rom_at[rom_scan.roms[i].id] = i;
+      }
       std::swap(scan, inbox.scan);
     }
     if (scan) {
@@ -1232,9 +1264,46 @@ struct Launcher::Impl {
     return closing ? none : platform.home().app;
   }
   std::uint64_t running_game() const { return running_app().empty() ? running() : 0; }
+  // Of an emulator with a file the service tells "app.nro\nfile", as much as fits.
+  static std::string app_key(const std::string& app, const std::string& file) {
+    return with_file(app, file).substr(0, sizeof(home::Status::app) - 1);
+  }
+  const Rom* find_rom(std::uint64_t id) const {
+    const auto at = rom_at.find(id);
+    return at != rom_at.end() ? &rom_scan.roms[at->second] : nullptr;
+  }
+  const Rom* running_rom() const {
+    const std::string& app = running_app();
+    const std::size_t line = app.find('\n');
+    if (line == std::string::npos) return nullptr;
+    const std::string_view file = std::string_view(app).substr(line + 1);
+    const bool cut = app.size() == sizeof(home::Status::app) - 1;
+    for (const Rom& rom : rom_scan.roms) {
+      if (cut ? rom.path.starts_with(file) : rom.path == file) return &rom;
+    }
+    return nullptr;
+  }
+  static std::string rom_key(std::uint64_t id) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "rom:%016llx", static_cast<unsigned long long>(id));
+    return text;
+  }
+  static std::string rom_column(int system) { return std::string("roms-") + rom_systems()[static_cast<std::size_t>(system)].id; }
+  // The row of what runs in place of a game, "" = nothing does.
+  std::string running_row() const {
+    if (running_app().empty()) return {};
+    if (const Rom* rom = running_rom()) return rom_key(rom->id);
+    return "app:" + running_app().substr(0, running_app().find('\n'));
+  }
+  bool app_listed() const {
+    if (running_app().empty()) return true;
+    const bool file = running_app().find('\n') != std::string::npos && settings.rom_tabs != 0;
+    return homebrew_ready && (!file || roms_ready);
+  }
   std::string running_name() const {
     const HomeMenu& now = platform.home();
-    if (!now.app.empty()) return app_name(now.app);
+    if (const Rom* rom = running_rom()) return rom->name;
+    if (!now.app.empty()) return app_name(now.app.substr(0, now.app.find('\n')));
     const TitleInfo* title = find_title(now.running);
     return title != nullptr ? title->name : std::string("?");
   }
@@ -1388,7 +1457,7 @@ struct Launcher::Impl {
     show_centred = false;
     if (show_id == 0) {
       const Item* item = focused();
-      show_centred = item != nullptr && !running_app().empty() && item->key == "app:" + running_app();
+      show_centred = item != nullptr && !running_app().empty() && item->key == running_row();
       return;
     }
     show_icon = title_icon(show_id);
@@ -1398,7 +1467,7 @@ struct Launcher::Impl {
     if (!show.on() || !show.home) return;
     if (show_waits) {
       show_waited += dt;
-      if ((!titles_ready || (!running_app().empty() && !homebrew_ready)) && show_waited < 0.6f) return;
+      if ((!titles_ready || !app_listed()) && show_waited < 0.6f) return;
       if (show_name.empty()) find_left();
       // The game stands in the middle from the start: its picture comes first.
       if (show.kind == flight::kTrains && show_id != 0 && show_waited < 0.6f &&
@@ -1478,31 +1547,32 @@ struct Launcher::Impl {
     return 0;
   }
 
-  void launch_homebrew(const std::string& path) {
-    if (closing) return start_after_close([this, path] { launch_homebrew(path); });
+  // `file`: what the app opens, "" = nothing.
+  void launch_homebrew(const std::string& path, const std::string& file = {}) {
+    if (closing) return start_after_close([this, path, file] { launch_homebrew(path, file); });
     const std::uint64_t host = homebrew_host();
-    if (host == 0) return launch_small(path);
-    if (running_app() == path) return resume_title();
-    if (running() == 0) return launch_big(path, host);
+    if (host == 0) return launch_small(path, file);
+    if (running_app() == app_key(path, file)) return resume_title();
+    if (running() == 0) return launch_big(path, file, host);
     Dialog box;
     box.text = S("Чтобы дать приложению всю память, нужно закрыть «", "To give the app all the memory, \"") +
                running_name() +
                S("». Несохранённое будет потеряно. Без закрытия приложение получит меньше памяти.",
                  "\" has to be closed. Unsaved progress will be lost. Without that the app gets less memory.");
-    box.buttons.push_back({S("Закрыть и запустить", "Close and start"), [this, path, host] {
-      close_running([this, path, host] { launch_big(path, host); });
+    box.buttons.push_back({S("Закрыть и запустить", "Close and start"), [this, path, file, host] {
+      close_running([this, path, file, host] { launch_big(path, file, host); });
     }});
-    box.buttons.push_back({S("Не закрывать", "Keep it"), [this, path] { launch_small(path); }});
+    box.buttons.push_back({S("Не закрывать", "Keep it"), [this, path, file] { launch_small(path, file); }});
     box.buttons.push_back({S("Отмена", "Cancel"), {}});
     box.selected = 2;
     open_dialog(std::move(box));
   }
 
-  void launch_big(const std::string& path, std::uint64_t host) {
-    begin_launch([this, path, host] {
-      const std::string error = platform.launch_homebrew_app(path, host, settings.active_user);
+  void launch_big(const std::string& path, const std::string& file, std::uint64_t host) {
+    begin_launch([this, path, file, host] {
+      const std::string error = platform.launch_homebrew_app(path, file, host, settings.active_user);
       if (error.empty()) {
-        app_started(path);
+        app_started(file.empty() ? path : file);
         launched = true;
         launched_time = 0.0f;
       } else {
@@ -1511,11 +1581,11 @@ struct Launcher::Impl {
     });
   }
 
-  void launch_small(const std::string& path) {
-    begin_launch([this, path] {
-      const std::string error = platform.launch_homebrew(path);
+  void launch_small(const std::string& path, const std::string& file = {}) {
+    begin_launch([this, path, file] {
+      const std::string error = platform.launch_homebrew(path, file);
       if (error.empty()) {
-        app_started(path);
+        app_started(file.empty() ? path : file);
         exit = true;
       } else {
         message(S("Не удалось запустить приложение", "The app could not be started"), error);
@@ -1575,6 +1645,7 @@ struct Launcher::Impl {
     if (other && !columns.empty()) refresh();
     if (icons_read != settings.icons) load_icons();  // reads the card
     start_music();
+    start_roms();
     platform.set_volumes(settings.ui_volume, settings.music_volume);
     focus_done = false;  // artwork or game music may have been switched
     if (settings.game_art == 0) art_path.clear();
@@ -1907,6 +1978,13 @@ struct Launcher::Impl {
     add("game", S("Игра", "Game"), sys("categories/icon_category_game"), game_items(),
         titles_ready ? S("Установленных игр нет", "No games installed")
                      : S("Загрузка…", "Loading…"));
+    if (settings.rom_tabs != 0) {
+      for (int n = 0; n < static_cast<int>(rom_systems().size()); ++n) {
+        if (rom_off(n)) continue;
+        std::vector<Item> found = rom_items(n);
+        if (!found.empty()) add(rom_column(n).c_str(), rom_systems()[static_cast<std::size_t>(n)].name, rom_icon(n), std::move(found));
+      }
+    }
     for (const Section& section : sections) {
       Icon icon = section.icon.empty() ? sys("icon_files_folder") : Icon{section.icon};
       add(("section:" + section.name).c_str(), section.name, icon, section_items(section));
@@ -3318,6 +3396,7 @@ struct Launcher::Impl {
   }
 
   Icon title_icon(std::uint64_t id) const {
+    if (const Rom* rom = find_rom(id)) return rom_cover(*rom);
     const auto own = own_icons.find(id);
     const TitleInfo* title = find_title(id);
     if (own == own_icons.end() && title == nullptr) return sys("categories/icon_category_game");
@@ -3530,6 +3609,7 @@ struct Launcher::Impl {
                          dot, &Impl::hidden_items);
     std::size_t count = 0;
     for (const TitleInfo& title : titles) count += library.hidden(title.id) ? 1 : 0;
+    for (const Rom& rom : rom_scan.roms) count += library.hidden(rom.id) ? 1 : 0;
     hidden.value = std::to_string(count);
     if (count == 0) {
       hidden.open = nullptr;
@@ -3598,6 +3678,15 @@ struct Launcher::Impl {
     for (const TitleInfo& title : list) {
       Item item = title_item(title);
       item.act = [this, id = title.id] {
+        library.set_hidden(id, false);
+        library_changed();
+      };
+      out.push_back(std::move(item));
+    }
+    for (const Rom& rom : rom_scan.roms) {
+      if (!library.hidden(rom.id)) continue;
+      Item item = rom_item(rom, rom_systems()[static_cast<std::size_t>(rom.system)].name);
+      item.act = [this, id = rom.id] {
         library.set_hidden(id, false);
         library_changed();
       };
@@ -3799,6 +3888,12 @@ struct Launcher::Impl {
                          S("Плеер: песни из /music и /switch/SwitchXMB/music.",
                            "Player for the songs in /music and /switch/SwitchXMB/music."),
                          dot, &Settings::show_music));
+    Item old = folder("roms", S("Игры старых консолей", "Games of older consoles"),
+                      S("Вкладки для ваших файлов игр: NES, SNES, PlayStation и другие. Открываются в вашем эмуляторе.",
+                        "Tabs for your own game files: NES, SNES, PlayStation and more. They open in your emulator."),
+                      dot, &Impl::rom_settings);
+    old.value = settings.rom_tabs != 0 ? S("Вкл.", "On") : S("Выкл.", "Off");
+    out.push_back(std::move(old));
     out.push_back(toggle("logs", S("Журналы", "Logs"),
                          S("Записи о работе меню и сбоях, в /switch/SwitchXMB/logs: три файла.",
                            "Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files."),
@@ -3890,16 +3985,7 @@ struct Launcher::Impl {
     sort.label = S("Упорядочить", "Sort by");
     sort.more = [this] { return sort_options(); };
     out.push_back(std::move(sort));
-    Option look;
-    look.label = S("Оформление", "Artwork");
-    look.more = [this, id] {
-      Options kinds;
-      kinds.push_back({S("Обложка", "Cover"), [this, id] { open_picker(id, ArtKind::icon); }});
-      kinds.push_back({S("Фон", "Background"), [this, id] { open_picker(id, ArtKind::background); }});
-      kinds.push_back({S("Видео", "Video"), [this, id] { open_picker(id, ArtKind::video); }});
-      return kinds;
-    };
-    out.push_back(std::move(look));
+    out.push_back(artwork_option(id));
     if (!find_video(id).empty()) {
       out.push_back({S("Смотреть видео", "Watch the video"), [this, id] { open_cinema(id); }});
     }
@@ -3916,6 +4002,19 @@ struct Launcher::Impl {
     out.push_back({S("Информация", "Information"), [this, id] { show_title_info(id); }});
     out.push_back({S("Удалить с консоли", "Delete from console"), [this, id] { delete_title(id); }});
     return out;
+  }
+
+  Option artwork_option(std::uint64_t id) {
+    Option look;
+    look.label = S("Оформление", "Artwork");
+    look.more = [this, id] {
+      Options kinds;
+      kinds.push_back({S("Обложка", "Cover"), [this, id] { open_picker(id, ArtKind::icon); }});
+      kinds.push_back({S("Фон", "Background"), [this, id] { open_picker(id, ArtKind::background); }});
+      kinds.push_back({S("Видео", "Video"), [this, id] { open_picker(id, ArtKind::video); }});
+      return kinds;
+    };
+    return look;
   }
 
   void delete_title(std::uint64_t id) {
@@ -3944,8 +4043,10 @@ struct Launcher::Impl {
 
   void open_picker(std::uint64_t id, ArtKind kind) {
     const TitleInfo* title = id != 0 ? find_title(id) : nullptr;
-    if (title == nullptr && id != 0) return;
-    picker = Picker{id, kind, title != nullptr ? title->name : std::string{}, {}, true};
+    const Rom* rom = find_rom(id);
+    if (title == nullptr && rom == nullptr && id != 0) return;
+    const std::string name = title != nullptr ? title->name : rom != nullptr ? rom_name(rom->name + ".") : std::string{};
+    picker = Picker{id, kind, name, {}, true};
     Level level;
     level.id = std::string("art-") + kind_name(kind);
     level.mode = Mode::grid;
@@ -4795,6 +4896,233 @@ struct Launcher::Impl {
     return out;
   }
 
+  // ------------------------------------------------ games of older consoles
+  static Icon rom_icon(int system) {
+    return sys((std::string("roms/") + rom_systems()[static_cast<std::size_t>(system)].id).c_str());
+  }
+  Icon rom_cover(const Rom& rom) const {
+    const auto own = own_icons.find(rom.id);
+    const std::string& path = own != own_icons.end() ? own->second : rom.cover;
+    return path.empty() ? rom_icon(rom.system) : Icon{path, false, true};
+  }
+
+  // Settings that are lists: "nes,psp" and "snes=snes9x,gba=mgba.nro".
+  static std::vector<std::string> listed(const std::string& text) {
+    std::vector<std::string> out;
+    for (std::size_t at = 0; at < text.size();) {
+      const std::size_t end = std::min(text.find(',', at), text.size());
+      if (end > at) out.push_back(text.substr(at, end - at));
+      at = end + 1;
+    }
+    return out;
+  }
+  static std::string joined(const std::vector<std::string>& parts) {
+    std::string out;
+    for (const std::string& part : parts) out += (out.empty() ? "" : ",") + part;
+    return out;
+  }
+  bool rom_off(int system) const {
+    const std::vector<std::string> off = listed(settings.rom_off);
+    return std::find(off.begin(), off.end(), rom_systems()[static_cast<std::size_t>(system)].id) != off.end();
+  }
+  void set_rom_off(int system, bool value) {
+    std::vector<std::string> off = listed(settings.rom_off);
+    std::erase(off, std::string(rom_systems()[static_cast<std::size_t>(system)].id));
+    if (value) off.emplace_back(rom_systems()[static_cast<std::size_t>(system)].id);
+    settings.rom_off = joined(off);
+    settings_changed();
+  }
+
+  // An emulator that is on the card.
+  struct Emulator {
+    std::string name;   // for the settings
+    std::string label;
+    std::string path;
+  };
+  std::vector<Emulator> emulators(int system) const {
+    std::vector<Emulator> out;
+    for (const RomEmulator& one : rom_systems()[static_cast<std::size_t>(system)].emulators) {
+      if (one.core) {
+        if (!rom_scan.cores.contains(one.id)) continue;
+        out.push_back({one.id, std::string("RetroArch · ") + one.label,
+                       std::string(kRetroArchDir) + "/cores/" + one.id + "_libretro_libnx.nro"});
+        continue;
+      }
+      const std::string file = std::string(one.id) + ".nro";
+      for (const HomebrewInfo& app : homebrew) {
+        std::string name = app.path.substr(app.path.rfind('/') + 1);
+        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (name != file) continue;
+        out.push_back({file, one.label, app.path});
+        break;
+      }
+    }
+    // The chosen one first.
+    const std::string key = std::string(rom_systems()[static_cast<std::size_t>(system)].id) + "=";
+    for (const std::string& choice : listed(settings.rom_emulators)) {
+      if (!choice.starts_with(key)) continue;
+      const auto at = std::find_if(out.begin(), out.end(), [&](const Emulator& one) { return key + one.name == choice; });
+      if (at != out.end()) std::rotate(out.begin(), at, at + 1);
+    }
+    return out;
+  }
+  void set_emulator(int system, const std::string& name) {
+    const std::string key = std::string(rom_systems()[static_cast<std::size_t>(system)].id) + "=";
+    std::vector<std::string> all = listed(settings.rom_emulators);
+    std::erase_if(all, [&](const std::string& one) { return one.starts_with(key); });
+    all.push_back(key + name);
+    settings.rom_emulators = joined(all);
+    settings_changed();
+  }
+
+  std::vector<Item> rom_items(int system) {
+    std::vector<Item> out;
+    std::vector<Item> rest;
+    const std::vector<Emulator> able = emulators(system);
+    const std::string with = able.empty() ? S("Нет эмулятора", "No emulator") : able.front().label;
+    for (const Rom& rom : rom_scan.roms) {
+      if (rom.system != system || library.hidden(rom.id)) continue;
+      Item item = rom_item(rom, with);
+      (item.star ? out : rest).push_back(std::move(item));
+    }
+    std::move(rest.begin(), rest.end(), std::back_inserter(out));
+    return out;
+  }
+  Item rom_item(const Rom& rom, const std::string& with) {
+    Item item;
+    item.key = rom_key(rom.id);
+    item.title = rom.name;
+    item.running = item.key == running_row();
+    item.sub = item.running ? S("Приостановлена", "Suspended") + "  ·  " + with : with;
+    item.icon = rom_cover(rom);
+    item.title_id = rom.id;
+    item.star = library.favorite(rom.id);
+    item.act = [this, id = rom.id] { launch_rom(id); };
+    item.options = [this, id = rom.id] { return rom_options(id); };
+    return item;
+  }
+
+  void launch_rom(std::uint64_t id) {
+    const Rom* rom = find_rom(id);
+    if (rom == nullptr) return;
+    if (rom_key(id) == running_row()) return resume_title();
+    const std::vector<Emulator> able = emulators(rom->system);
+    if (!able.empty()) return launch_homebrew(able.front().path, rom->path);
+    std::string known;
+    for (const RomEmulator& one : rom_systems()[static_cast<std::size_t>(rom->system)].emulators) {
+      known += (known.empty() ? "" : ", ") + std::string(one.core ? "RetroArch · " : "") + one.label;
+    }
+    message(S("Нет эмулятора", "No emulator"),
+            S("SwitchXMB открывает игру в эмуляторе, который вы установили сами. Для этой консоли подойдёт: ",
+              "SwitchXMB opens the game in an emulator you installed yourself. For this console it can be: ") + known);
+  }
+
+  Options rom_options(std::uint64_t id) {
+    Options out;
+    const Rom* rom = find_rom(id);
+    if (rom == nullptr) return out;
+    if (rom_key(id) == running_row()) {
+      out.push_back({S("Продолжить", "Resume"), [this] { resume_title(); }});
+      out.push_back({S("Закрыть игру", "Close the game"), [this] { close_running(); }});
+    } else {
+      out.push_back({S("Запустить", "Start"), [this, id] { launch_rom(id); }});
+    }
+    out.push_back({library.favorite(id) ? S("Открепить", "Unpin") : S("Закрепить", "Pin"), [this, id] {
+      library.set_favorite(id, !library.favorite(id));
+      library_changed();
+    }});
+    const std::vector<Emulator> able = emulators(rom->system);
+    if (able.size() > 1) {
+      Option choice;
+      choice.label = S("Эмулятор", "Emulator");
+      choice.more = [this, able, system = rom->system] {
+        Options rows;
+        for (std::size_t n = 0; n < able.size(); ++n) {
+          Option row{able[n].label, [this, system, name = able[n].name] { set_emulator(system, name); }};
+          row.checked = n == 0;
+          rows.push_back(std::move(row));
+        }
+        return rows;
+      };
+      out.push_back(std::move(choice));
+    }
+    out.push_back(artwork_option(id));
+    if (!find_video(id).empty()) {
+      out.push_back({S("Смотреть видео", "Watch the video"), [this, id] { open_cinema(id); }});
+    }
+    out.push_back({library.hidden(id) ? S("Вернуть в список", "Show") : S("Скрыть", "Hide"), [this, id] {
+      const bool hide = !library.hidden(id);
+      library.set_hidden(id, hide);
+      library_changed();
+      if (hide) show_notice(S("Скрыто. Вернуть: Настройки → Настройки игр", "Hidden. Restore it in Settings → Game Settings"));
+    }});
+    out.push_back({S("Информация", "Information"), [this, id] {
+      if (const Rom* one = find_rom(id)) show_rom_info(*one);
+    }});
+    return out;
+  }
+
+  void show_rom_info(const Rom& rom) {
+    char text[24];
+    std::snprintf(text, sizeof(text), "%016llX", static_cast<unsigned long long>(rom.id));
+    const std::vector<Emulator> able = emulators(rom.system);
+    const auto started = app_starts.find(rom.path);
+    Dialog box;
+    box.icon = rom_cover(rom);
+    box.rows = {{S("Название", "Title"), rom.name},
+                {S("Консоль", "Console"), rom_systems()[static_cast<std::size_t>(rom.system)].name},
+                {S("Эмулятор", "Emulator"), able.empty() ? S("Нет эмулятора", "No emulator") : able.front().label},
+                {S("Последний запуск", "Last played"), date_text(started != app_starts.end() ? static_cast<std::uint64_t>(started->second) : 0)},
+                {S("Файл", "File"), rom.path},
+                {"ID", text}};
+    open_dialog(std::move(box));
+  }
+
+  std::vector<Item> rom_settings() {
+    const Icon dot = sys("ps3/menu_drivers");
+    std::vector<Item> out;
+    out.push_back(toggle("rom-tabs", S("Вкладки консолей", "Console tabs"),
+                         S("Каждая консоль, для которой есть игры, получает свою вкладку.",
+                           "Every console you have games for gets a tab of its own."),
+                         dot, &Settings::rom_tabs));
+    if (settings.rom_tabs == 0) return out;
+    out.push_back(action("rom-folders", S("Куда класть игры", "Where the games go"),
+                         S("В папку /roms на SD-карте, для каждой консоли своя.", "Into /roms on the SD card, a folder for each console."),
+                         sys("icon_files_folder"), [this] {
+      Dialog box;
+      box.icon = sys("icon_files_folder");
+      for (const RomSystem& one : rom_systems()) {
+        const std::string all = one.folders;
+        box.rows.push_back({one.name, "/roms/" + all.substr(0, all.find('|'))});
+      }
+      open_dialog(std::move(box));
+    }));
+    if (!roms_ready) {
+      out.push_back(action("rom-wait", S("Поиск игр…", "Looking for games…"), {}, sys("xmb/info"), {}));
+      return out;
+    }
+    out.push_back(action("rom-again", S("Обновить список", "Look again"),
+                         S("Ищет игры, которые появились на карте, пока меню открыто.",
+                           "Finds games that came to the card while the menu was open."),
+                         sys("xmb/restart"), [this] {
+      roms_started = roms_ready = false;
+      start_roms();
+      refresh();
+    }));
+    for (int n = 0; n < static_cast<int>(rom_systems().size()); ++n) {
+      const auto count = std::count_if(rom_scan.roms.begin(), rom_scan.roms.end(), [n](const Rom& one) { return one.system == n; });
+      if (count == 0) continue;
+      const bool off = rom_off(n);
+      const std::vector<Emulator> able = emulators(n);
+      Item item = action(rom_column(n).c_str(), rom_systems()[static_cast<std::size_t>(n)].name,
+                         count_text(static_cast<std::size_t>(count)) + "  ·  " + (able.empty() ? S("Нет эмулятора", "No emulator") : able.front().label),
+                         rom_icon(n), [this, n, off] { set_rom_off(n, !off); });
+      item.value = off ? S("Выкл.", "Off") : S("Вкл.", "On");
+      out.push_back(std::move(item));
+    }
+    return out;
+  }
+
   std::vector<Item> network_items() {
     std::vector<Item> out;
     out = internet_items();
@@ -5345,6 +5673,8 @@ struct Launcher::Impl {
       Icon icon;
       if (running_app().empty()) {
         icon = title_icon(running());
+      } else if (const Rom* rom = running_rom()) {
+        icon = rom_cover(*rom);
       } else {
         icon = sys("xmb/apps");
       }
@@ -6405,6 +6735,7 @@ struct Launcher::Impl {
         if (repeat == 0 && (level.id == "themes" || level.id == "catalogue")) return look_at_themes();
         const bool app = item != nullptr && item->key.starts_with("app:") && stack.empty();
         if (repeat != 0 || item == nullptr || (item->title_id == 0 && !app)) return;
+        if (find_rom(item->title_id) != nullptr && !film_ready()) return;
         if (!app && film_ready()) return open_cinema(item->title_id);
         Panel panel;
         panel.title = S("Упорядочить", "Sort by");
@@ -6418,6 +6749,7 @@ struct Launcher::Impl {
         const Item* item = focused();
         if (repeat == 0 && item != nullptr && item->title_id != 0) {
           platform.play(Sound::option);
+          if (const Rom* rom = find_rom(item->title_id)) return show_rom_info(*rom);
           show_title_info(item->title_id);
         }
         return;
@@ -7092,7 +7424,7 @@ struct Launcher::Impl {
 
   void update_cover(float dt) {
     const Item* item = focused();
-    const bool wanted = settings.big_cover != 0 && item != nullptr && item->title_id != 0 &&
+    const bool wanted = settings.big_cover != 0 && item != nullptr && item->title_id != 0 && item->icon.art &&
                         active().mode == Mode::list && panels.empty();
     const bool song = item != nullptr && !item->cover.empty() && panels.empty() && !player_open;
     const std::string path = wanted ? item->icon.path : song ? item->cover : std::string{};
@@ -8629,10 +8961,10 @@ struct Launcher::Impl {
     }
     const Dialog& d = *dialog;
     if (!d.rows.empty()) {
-      const float row = 48.0f;
-      const float total = static_cast<float>(d.rows.size()) * row;
       const bool art = d.icon.art;
       const float head = art ? 190.0f : 130.0f;
+      const float row = std::min(48.0f, (600.0f - head) / static_cast<float>(d.rows.size()));  // many still fit the band
+      const float total = static_cast<float>(d.rows.size()) * row;
       float y = 540.0f - (total + head + 30.0f) * 0.5f;
       draw_icon(d.icon, 960.0f, y + head * 0.5f, art ? 190.0f : 140.0f, t);
       y += head + 62.0f;
@@ -9040,6 +9372,7 @@ bool Launcher::initialize(renderer& gfx, int width, int height) {
   d.chores.set_prepare([&d] { d.platform.prepare_worker(); });
   d.start_loader();
   d.start_music();
+  d.start_roms();
   return true;
 }
 
@@ -9051,6 +9384,7 @@ void Launcher::shutdown() {
   d.music_halt = true;
   if (d.loader.joinable()) d.loader.join();
   if (d.music_loader.joinable()) d.music_loader.join();
+  if (d.rom_loader.joinable()) d.rom_loader.join();
   if (d.unpacker.joinable()) d.unpacker.join();
   if (d.fitter.joinable()) d.fitter.join();
   d.wall.stop();

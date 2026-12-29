@@ -1,0 +1,69 @@
+# Tabs of older consoles: off at first, switched on in the settings
+settle
+expect game:
+press right
+settle
+expect apps:
+press left 2
+settle
+expect settings:theme
+press down 10
+settle
+expect settings:columns
+press a
+settle
+press down 7
+settle
+expect settings/columns:roms
+shot roms_settings
+press a
+settle
+expect settings/columns/roms:rom-tabs
+shot roms_off
+press a
+settle
+press up
+press a
+wait 0.6
+settle
+press down
+settle
+expect settings/columns/roms:rom-folders
+shot roms_on
+press a
+settle
+expect dialog
+shot roms_folders
+press b
+settle
+press b
+settle
+press b
+settle
+press right
+settle
+expect game:
+press right
+settle
+expect roms-snes:
+shot roms_snes
+press down
+settle
+shot roms_cover
+press down
+settle
+shot roms_wide
+# Two versions of a game keep their names, "The" comes first
+press down 2
+settle
+shot roms_twins
+press down 2
+settle
+press x
+settle
+shot roms_options
+press b
+settle
+press a
+wait 3
+called homebrew sdmc:/retroarch/cores/snes9x_libretro_libnx.nro with sdmc:/roms/snes/Last Lantern, The (USA).sfc

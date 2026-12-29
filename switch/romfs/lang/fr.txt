@@ -805,3 +805,15 @@ The motion sensors are calibrated	Les capteurs de mouvement sont calibrés
 The stick is calibrated	Le stick est calibré
 the controller was not found	la manette est introuvable
 this controller cannot do it	cette manette ne le permet pas
+Games of older consoles	Jeux d'anciennes consoles
+Tabs for your own game files: NES, SNES, PlayStation and more. They open in your emulator.	Des onglets pour vos propres fichiers de jeu : NES, SNES, PlayStation et plus. Ils s'ouvrent dans votre émulateur.
+No emulator	Pas d'émulateur
+SwitchXMB opens the game in an emulator you installed yourself. For this console it can be: 	SwitchXMB ouvre le jeu dans un émulateur que vous avez installé. Pour cette console, il peut s'agir de : 
+Emulator	Émulateur
+Console tabs	Onglets des consoles
+Every console you have games for gets a tab of its own.	Chaque console pour laquelle vous avez des jeux reçoit son propre onglet.
+Where the games go	Où mettre les jeux
+Into /roms on the SD card, a folder for each console.	Dans /roms sur la carte SD, un dossier par console.
+Looking for games…	Recherche de jeux…
+Look again	Chercher à nouveau
+Finds games that came to the card while the menu was open.	Trouve les jeux copiés sur la carte pendant que le menu était ouvert.

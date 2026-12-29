@@ -1,0 +1,20 @@
+# A game in its emulator, with the memory of a game: started, suspended, closed
+settle
+running 0
+settle
+press right
+settle
+expect roms-snes:
+# another emulator for the console
+press x
+settle
+press down 2
+press a
+settle
+shot home_roms_emulator
+press down
+press a
+settle
+press a
+wait 3
+called app sdmc:/retroarch/cores/mesen-s_libretro_libnx.nro with sdmc:/roms/snes/Amber Valley (Europe).sfc in 01

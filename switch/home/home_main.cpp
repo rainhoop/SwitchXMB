@@ -423,7 +423,9 @@ class Console final : public xmb::home::Host {
     xmb::home::return_title(xmb::home::Places{});
     if (homebrew) {
       const std::string why = xmb::home::borrow_title(xmb::home::Places{}, request.title, request.text);
-      write_log("homebrew %s in place of %016llx: %s", request.text,
+      std::string what = request.text;  // two lines when the app opens a file
+      std::replace(what.begin(), what.end(), '\n', ' ');
+      write_log("homebrew %s in place of %016llx: %s", what.c_str(),
                 static_cast<unsigned long long>(request.title), why.empty() ? "ready" : why.c_str());
       if (!why.empty()) return MAKERESULT(Module_Libnx, LibnxError_IoError);
       borrowed_ = true;

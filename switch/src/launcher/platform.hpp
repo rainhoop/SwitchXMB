@@ -274,11 +274,11 @@ class Platform {
 
   // Main-thread calls. They return "" on success or an error code to show.
   virtual std::string launch_title(std::uint64_t id, const std::string& user) = 0;
-  virtual std::string launch_homebrew(const std::string& path) = 0;
+  virtual std::string launch_homebrew(const std::string& path, const std::string& file) = 0;
   virtual std::string run(SystemAction action, const std::string& argument) = 0;
   // In place of the HOME menu only: with the memory of a game, in place of the
   // installed game `host`, which is closed if it runs.
-  virtual std::string launch_homebrew_app(const std::string& path, std::uint64_t host,
+  virtual std::string launch_homebrew_app(const std::string& path, const std::string& file, std::uint64_t host,
                                           const std::string& user) = 0;
   virtual const HomeMenu& home() = 0;
   virtual void resume_title() = 0;

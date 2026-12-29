@@ -25,6 +25,22 @@ done
 python3 "$ROOT/switch/tests/make_wallpapers.py" "$DIR/sdmc:/switch/SwitchXMB/wallpapers"
 ffmpeg -v error -f lavfi -i "testsrc2=size=854x480:rate=30:duration=3" -f lavfi -i sine=duration=3 \
   -pix_fmt yuv420p -c:v libx264 -c:a aac "$DIR/sdmc:/art/film.mp4"
+if [ "${XMB_WITH_ROMS:-0}" = 1 ]; then  # invented names, empty files
+  roms="$DIR/sdmc:/roms"
+  boxes="$DIR/sdmc:/retroarch/thumbnails/Nintendo - Super Nintendo Entertainment System/Named_Boxarts"
+  mkdir -p "$roms/snes/images" "$roms/GBA" "$roms/psx/Echo Station" "$roms/megadrive" "$boxes" "$DIR/sdmc:/retroarch/cores"
+  for core in snes9x mesen-s mgba pcsx_rearmed; do : >"$DIR/sdmc:/retroarch/cores/${core}_libretro_libnx.nro"; done
+  : >"$DIR/sdmc:/switch/mGBA.nro"
+  for name in "Amber Valley (Europe).sfc" "Cloud Courier (USA).zip" "Dragon Orchard (Japan) [!].smc" "Harbor_Lights.sfc" \
+              "Iron Comet (USA).sfc" "Iron Comet (Europe).sfc" "Last Lantern, The (USA).sfc" "readme.txt"; do : >"$roms/snes/$name"; done
+  for name in "Fern Tactics (USA).gba" "Pocket Railway (Europe).gba"; do : >"$roms/GBA/$name"; done
+  : >"$roms/megadrive/Steel Falcon (World).md"
+  : >"$roms/psx/Crimson Alley (USA).chd"
+  for disc in 1 2; do : >"$roms/psx/Echo Station/Echo Station (Disc $disc).cue"; done
+  printf 'Echo Station (Disc 1).cue\nEcho Station (Disc 2).cue\n' >"$roms/psx/Echo Station/Echo Station.m3u"
+  convert -size 360x500 "plasma:#1b2a6b-#f08a5d" "$roms/snes/images/Cloud Courier (USA).png"
+  convert -size 500x360 "plasma:#0b4f6c-#8fd8d2" "$boxes/Dragon Orchard (Japan) [!].png"
+fi
 if [ "${XMB_WITH_MEDIA:-0}" = 1 ]; then
   album="$DIR/sdmc:/Nintendo/Album/2026/12"
   mkdir -p "$album/17" "$album/18" "$DIR/sdmc:/music"

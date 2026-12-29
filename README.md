@@ -150,6 +150,29 @@ The ID of a game is in its options, under "Information".
 What you choose in "Artwork" is kept beside these files as `picked_icon`, `picked_background` and `picked_video` and is
 used first. Your own files are not changed: "Standard" brings them back.
 
+## Games of older consoles
+
+Off at first: Settings → Menu Settings → Games of older consoles. SwitchXMB brings neither games nor emulators; it shows
+the files you put on the card and opens them in an emulator you installed yourself.
+
+| Console | Folder in `/roms` | Emulator |
+|---|---|---|
+| NES | `nes` | RetroArch: FCEUmm, Nestopia, Mesen |
+| SNES | `snes` | RetroArch: Snes9x, Mesen-S |
+| Nintendo 64 | `n64` | RetroArch: Mupen64Plus-Next |
+| Game Boy, Game Boy Color | `gb`, `gbc` | RetroArch: Gambatte, mGBA, SameBoy; mGBA |
+| Game Boy Advance | `gba` | mGBA; RetroArch: mGBA, VBA Next |
+| Nintendo DS | `nds` | melonDS; RetroArch: melonDS, DeSmuME |
+| Master System, Game Gear | `mastersystem`, `gamegear` | RetroArch: Genesis Plus GX, Gearsystem, PicoDrive |
+| Mega Drive | `megadrive` | RetroArch: Genesis Plus GX, PicoDrive |
+| Dreamcast | `dreamcast` | RetroArch: Flycast |
+| PlayStation | `psx` | RetroArch: PCSX ReARMed |
+| PSP | `psp` | RetroArch: PPSSPP |
+
+A console gets a tab once it has games. X → Emulator chooses another one for the whole console. A cover is a picture with the
+name of the game beside it or in `images/`, a box art RetroArch has downloaded, or one from X → Artwork. Discs listed in an
+`.m3u` file are one game.
+
 ## PS3 themes
 
 Put a `.p3t` file into `/switch/SwitchXMB/themes/` and open Settings → Theme Settings → Theme. The file is unpacked once into a

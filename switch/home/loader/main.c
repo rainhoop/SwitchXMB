@@ -70,16 +70,28 @@ static bool fileExists(const char* path)
 // Expects the SD card to be mounted.
 static bool findMenu(void)
 {
+    static char start[1024];
+    const char* opened = NULL;  // the second line: a file for the app
     int fd = open(g_isApplication ? START_FILE : MENU_FILE, O_RDONLY);
     if (fd >= 0) {
-        ssize_t size = read(fd, g_nextNroPath, sizeof(g_nextNroPath)-1);
+        ssize_t size = read(fd, start, sizeof(start)-1);
         close(fd);
-        g_nextNroPath[size > 0 ? size : 0] = 0;
-        g_nextNroPath[strcspn(g_nextNroPath, "\r\n")] = 0;
+        start[size > 0 ? size : 0] = 0;
+        char* end = start + strcspn(start, "\r\n");
+        if (*end != 0) {
+            *end++ = 0;
+            end += strspn(end, "\r\n");
+            end[strcspn(end, "\r\n")] = 0;
+            if (*end != 0) opened = end;
+        }
+        snprintf(g_nextNroPath, sizeof(g_nextNroPath), "%s", start);
     }
     if (g_isApplication) {
         if (!fileExists(g_nextNroPath)) return false;
-        snprintf(g_nextArgv, sizeof(g_nextArgv), "\"%s\"", g_nextNroPath);
+        if (opened != NULL)
+            snprintf(g_nextArgv, sizeof(g_nextArgv), "\"%s\" \"%s\"", g_nextNroPath, opened);
+        else
+            snprintf(g_nextArgv, sizeof(g_nextArgv), "\"%s\"", g_nextNroPath);
         return true;
     }
     for (size_t i = 0; !fileExists(g_nextNroPath); i++) {

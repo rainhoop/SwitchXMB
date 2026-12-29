@@ -59,6 +59,9 @@ struct Settings {
   // Optional columns
   int show_photo = 1;
   int show_music = 1;
+  int rom_tabs = 0;           // tabs of older consoles, for the files in /roms
+  std::string rom_off;        // consoles without a tab, "nes,psp"
+  std::string rom_emulators;  // chosen ones, "snes=snes9x,gba=mgba.nro"
   int logs = 1;            // files in logs/, see log_files.hpp
   std::string steamgriddb_key;
   std::string active_user;

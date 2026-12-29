@@ -8,6 +8,7 @@
 #include "log_files.hpp"
 #include "launcher/library.hpp"
 #include "launcher/p3t.hpp"
+#include "launcher/roms.hpp"
 #include "launcher/scene.hpp"
 #include "launcher/settings.hpp"
 #include "launcher/text.hpp"
@@ -379,6 +380,45 @@ void test_logs() {
   check(all, "every folder is made");
 }
 
+void test_roms() {
+  using namespace xmb;
+  check(rom_name("Legend of Kay, The (Europe) [!].zip") == "The Legend of Kay", "roms: what is in brackets goes, the article comes first");
+  check(rom_name("Kay, The - Part 2 (USA).sfc") == "The Kay - Part 2", "roms: an article before a second title");
+  check(rom_name("Dr. Kay_2.sfc") == "Dr. Kay 2", "roms: dots stay, underlines are spaces");
+  check(rom_name("(Demo).sfc") == "(Demo)", "roms: a name is never empty");
+  check(with_file("a.nro", "") == "a.nro" && with_file("a.nro", "b") == "a.nro\nb", "roms: a request with and without a file");
+  const std::string root = "sdmc:/rom-test";
+  check(scan_roms(root, "sdmc:/none").roms.empty(), "roms: no folder, no games");
+  make_rom_folders(root);
+  check(std::filesystem::is_directory(root + "/snes") && std::filesystem::is_directory(root + "/psx"), "roms: a folder for each console");
+  std::filesystem::remove_all(root + "/nes");
+  make_rom_folders(root);
+  check(!std::filesystem::exists(root + "/nes"), "roms: a folder the user removed does not come back");
+  std::filesystem::create_directories(root + "/psp/PSP/GAME/Night Train");
+  std::filesystem::create_directories(root + "/psx/a/b/c/d");
+  for (const char* file : {"/snes/B (USA).sfc", "/snes/a.SMC", "/snes/notes.txt", "/snes/C (USA).sfc", "/snes/C (Japan).sfc", "/psx/Two (Disc 1).cue",
+                           "/psx/Two (Disc 1).bin", "/psx/Two (Disc 2).cue", "/psx/a/b/c/three.chd", "/psx/a/b/c/d/deep.chd",
+                           "/psp/PSP/GAME/Night Train/EBOOT.PBP"}) write(root + file, "x");
+  write(root + "/psx/Two.m3u", "#EXTM3U\nTwo (Disc 1).cue\r\nTwo (Disc 2).cue\n");
+  write(root + "/snes/b (usa).png", "x");
+  const RomScan found = scan_roms(root, "sdmc:/none");
+  std::string names;
+  for (const Rom& rom : found.roms) names += rom.name + ";";
+  check(names == "a;B;C (Japan);C (USA);three;Two;Night Train;", "roms: found, sorted, discs and other files left out");
+  check(found.roms.size() == 7 && found.roms[1].cover == root + "/snes/b (usa).png" && found.roms[0].cover.empty(), "roms: a picture beside the file");
+  std::set<std::uint64_t> ids;
+  for (const Rom& rom : found.roms) ids.insert(rom.id);
+  check(ids.size() == 7 && (*ids.begin() >> 60) == 0xE && ids == [&] {
+    std::set<std::uint64_t> second;
+    for (const Rom& rom : scan_roms(root, "sdmc:/none").roms) second.insert(rom.id);
+    return second;
+  }(), "roms: numbers of their own that stay the same");
+  std::filesystem::remove_all(root);
+  std::set<std::string> icons;
+  for (const RomSystem& system : rom_systems()) icons.insert(system.id);
+  check(icons.size() == rom_systems().size() && icons.size() == 12, "roms: every console once");
+}
+
 int main() {
   using namespace xmb;
   test_flight();
@@ -386,6 +426,8 @@ int main() {
   mkdir("sdmc:/switch", 0777);
   mkdir(kLegacyDir, 0777);
   const std::string config = std::string(kDataDir) + "/config.txt";
+
+  test_roms();
 
   // Migration copies, never overwrites.
   write(std::string(kLegacyDir) + "/config.txt", "steamgriddb_key=old-key\nblur=full\n");

@@ -586,6 +586,7 @@ void install_tests(const fs::path& root) {
   const fs::path game = root / "atmosphere/contents/010000000000ABCD";
   const fs::path start = root / "switch/SwitchXMB/system/start.txt";
   check(borrow_title(places, 0x010000000000ABCD, "sdmc:/tool.nro").empty() && read(game / "exefs.nsp") == "homebrew 1" && read(start) == "sdmc:/tool.nro\n", "homebrew borrows a game");
+  check(borrow_title(places, 0x010000000000ABCD, "sdmc:/tool.nro\nsdmc:/roms/a b.sfc").empty() && read(start) == "sdmc:/tool.nro\nsdmc:/roms/a b.sfc\n", "and opens a file");
   return_title(places);
   check(!fs::exists(game), "and gives it back");
   return_title(places);

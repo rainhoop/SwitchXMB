@@ -155,6 +155,9 @@ run home-720 home 1280 720
 run home-menu-720 home_menu 1280 720 --home 0100000000012000
 XMB_WITH_MEDIA=1 run home-music-720 home_music 1280 720 --home music
 CONFIG='music_repeat=1\n' XMB_WITH_MEDIA=1 run home-dark-720 home_dark 1280 720 --home music
+XMB_WITH_ROMS=1 run roms-720 roms 1280 720
+XMB_WITH_ROMS=1 CONFIG='rom_tabs=1\nphoto_tab=0\nmusic_tab=0\n' run home-roms-720 home_roms 1280 720 --home 1
+XMB_WITH_ROMS=1 CONFIG='rom_tabs=1\nphoto_tab=0\nmusic_tab=0\n' run home-back-roms-720 home_back_roms 1280 720 --home rom
 run home-app-720 home_app 1280 720 --home 1
 run home-back-app-720 home_back_app 1280 720 --home app
 LIBRARY='folder=RPG\nin=0100000000012000|RPG\n' run home-back-folder-720 home_back_folder 1280 720 --home 0100000000012000

@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.2
+
+- Tabs of older consoles, off at first: Settings, Menu Settings, "Games of older consoles". Your own game files in `/roms`
+  on the SD card appear by console, with covers, backgrounds and films like other games, and open in an emulator you have
+  installed: RetroArch, mGBA or melonDS. SwitchXMB brings neither games nor emulators
+- The log tells more when the calibration of a stick is refused (2202-0161, not solved yet)
+
 ## 1.16.1
 
 - The menu shows the date and time set by hand at once
