@@ -331,10 +331,11 @@ void test_logs() {
   mkdir(kLogDir, 0777);
   for (int i = 10; i < 31; ++i) write(logs + "/menu_2020-01-" + std::to_string(i) + ".txt", "x");
   for (int i = 10; i < 25; ++i) write(logs + "/crash_2020-01-01_00-00-" + std::to_string(i) + ".txt", "x");
-  write(logs + "/menu_2099-01-01.txt", "the clock was wrong");
+  for (const char* name : {"/log-before.txt", "/home-before.log", "/crash.txt"}) write(logs + name, "x");
+  write(logs + "/home.log", "of the service");
 
   open_log();
-  const std::string own = logs + "/menu_" + std::string(log_stamp()).substr(0, 10) + ".txt";
+  const std::string own = logs + "/menu.txt";
   log_line("first");
   log_to_file(false);
   log_line("hidden");
@@ -347,17 +348,19 @@ void test_logs() {
   close_log();
   check(contents(own) == "---- " + std::string(log_stamp()) + "\nfirst\nsecond\nrefused\n  (39 more of the same)\nthird\n",
         "the log goes on in the same file, a line that repeats is written once");
-  std::size_t menus = 0, crashes = 0;
-  const std::vector<std::string> names = names_in(kLogDir);
-  for (const std::string& name : names) {
-    menus += name.starts_with("menu_");
-    crashes += name.starts_with("crash_");
-  }
-  check(menus == 7 && crashes == 5, "the logs of 7 days and 5 reports are kept");
-  check(std::find(names.begin(), names.end(), "menu_2020-01-10.txt") == names.end() &&
-            std::find(names.begin(), names.end(), "menu_2020-01-30.txt") != names.end(), "the oldest go first");
-  check(contents(logs + "/log.txt") == "old" && contents(logs + "/crash.txt") == "old crash" &&
-            contents(data + "/log.txt").empty(), "files of older versions move into the folder");
+  check(names_in(kLogDir) == std::vector<std::string>{"home.log", "menu.txt"} && contents(data + "/log.txt").empty() &&
+            contents(data + "/crash.txt").empty(), "the many files of older versions are gone");
+  write(logs + "/crash.txt", "a new crash");
+  std::string much;
+  for (int i = 0; i < 30'000; ++i) much += "line " + std::to_string(100'000 + i) + "\n";
+  write(own, much);
+  open_log();
+  close_log();
+  const std::string left = contents(own);
+  check(contents(logs + "/crash.txt") == "a new crash", "a report of this version stays");
+  check(left.size() > 100'000 && left.size() < 140'000 && left.starts_with("line 1") &&
+            left.find("line 129999\n---- ") != std::string::npos && names_in(kLogDir).size() == 3,
+        "a long log keeps its newer half");
 
   std::filesystem::remove_all(logs);
   write(data + "/config.txt", "sort=1\nlogs=0\n");

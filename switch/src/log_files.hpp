@@ -23,4 +23,39 @@ inline bool logs_wanted() {
   std::fclose(file);
   return wanted;
 }
+
+// One file each: the menu, the service, the crashes. Once it is longer than
+// `limit` the newer half stays.
+inline void keep_newest(const char* path, long limit) {
+  std::FILE* from = std::fopen(path, "rb");
+  if (from == nullptr) return;
+  std::fseek(from, 0, SEEK_END);
+  const long size = std::ftell(from);
+  if (size <= limit) {
+    std::fclose(from);
+    return;
+  }
+  char fresh[160];
+  std::snprintf(fresh, sizeof(fresh), "%s.new", path);
+  std::FILE* to = std::fopen(fresh, "wb");
+  if (to == nullptr) {
+    std::fclose(from);
+    return;
+  }
+  std::fseek(from, size - limit / 2, SEEK_SET);
+  for (int c = std::fgetc(from); c != EOF && c != '\n'; c = std::fgetc(from)) {}  // the rest of a line
+  char part[2048];
+  bool written = true;
+  while (const std::size_t got = std::fread(part, 1, sizeof(part), from)) {
+    written = std::fwrite(part, 1, got, to) == got && written;
+  }
+  std::fclose(from);
+  written = std::fclose(to) == 0 && written;
+  if (!written) {
+    std::remove(fresh);
+    return;
+  }
+  std::remove(path);
+  std::rename(fresh, path);
+}
 }  // namespace xmb

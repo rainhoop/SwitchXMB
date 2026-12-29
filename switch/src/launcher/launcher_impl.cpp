@@ -3800,8 +3800,8 @@ struct Launcher::Impl {
                            "Player for the songs in /music and /switch/SwitchXMB/music."),
                          dot, &Settings::show_music));
     out.push_back(toggle("logs", S("Журналы", "Logs"),
-                         S("Записи о работе меню и сбоях, в /switch/SwitchXMB/logs. Хранятся последние 7 дней.",
-                           "Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept."),
+                         S("Записи о работе меню и сбоях, в /switch/SwitchXMB/logs: три файла.",
+                           "Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files."),
                          dot, &Settings::logs));
     return out;
   }

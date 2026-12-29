@@ -70,17 +70,21 @@ void add_calls(u64 frame) {
 
 void write_report() {
   if (!log_file_open()) return;  // turned off in the settings
-  char path[FS_MAX_PATH] = "";
-  std::snprintf(path, sizeof(path), "/switch/SwitchXMB/logs/crash_%s.txt", log_stamp());
+  char path[FS_MAX_PATH] = "/switch/SwitchXMB/logs/crash.txt";
   FsFileSystem* card = fsdevGetDeviceFileSystem("sdmc");
   if (card == nullptr) return;
-  (void)fsFsDeleteFile(card, path);
   FsFile file;
-  if (R_FAILED(fsFsCreateFile(card, path, static_cast<s64>(g_used), 0)) ||
-      R_FAILED(fsFsOpenFile(card, path, FsOpenMode_Write, &file))) {
-    return;
+  s64 size = 0;
+  const auto open = [&] { return R_SUCCEEDED(fsFsOpenFile(card, path, FsOpenMode_Write | FsOpenMode_Append, &file)); };
+  bool opened = open();
+  if (opened && (R_FAILED(fsFileGetSize(&file, &size)) || size > 48 * 1024)) {  // a dozen of them: begin again
+    fsFileClose(&file);
+    (void)fsFsDeleteFile(card, path);
+    opened = false;
+    size = 0;
   }
-  (void)fsFileWrite(&file, 0, g_text, g_used, FsWriteOption_Flush);
+  if (!opened && (R_FAILED(fsFsCreateFile(card, path, 0, 0)) || !open())) return;
+  (void)fsFileWrite(&file, size, g_text, g_used, FsWriteOption_Flush);
   fsFileClose(&file);
 }
 
@@ -91,7 +95,7 @@ void begin(const char* what) {
     while (true) svcSleepThread(1'000'000'000);
   }
   if (g_guarded) ueventSignal(&g_event);
-  add("SwitchXMB " XMB_VERSION "\n%s\nfree memory %llu MB\n", what,
+  add("\n---- %s\nSwitchXMB " XMB_VERSION "\n%s\nfree memory %llu MB\n", log_stamp(), what,
       static_cast<unsigned long long>(g_free_heap.load() >> 20));
 }
 

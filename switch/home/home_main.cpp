@@ -39,7 +39,6 @@ namespace {
 
 constexpr const char* kData = "sdmc:/switch/SwitchXMB/system";
 constexpr const char* kLog = "sdmc:/switch/SwitchXMB/logs/home.log";
-constexpr const char* kLogBefore = "sdmc:/switch/SwitchXMB/logs/home-before.log";
 constexpr const char* kLogOnce = "sdmc:/switch/SwitchXMB/home.log";  // up to 1.15.3
 constexpr const char* kCardCheck = "sdmc:/switch/SwitchXMB/system/card.txt";
 constexpr const char* kStarts = "sdmc:/switch/SwitchXMB/system/starts.txt";
@@ -725,11 +724,7 @@ int main() {
   check_logs();
   if (g_logs) {
     std::rename(kLogOnce, kLog);  // stays where it is when there is a new one
-    struct stat info {};
-    if (stat(kLog, &info) == 0 && info.st_size > 256 * 1024) {
-      std::remove(kLogBefore);
-      std::rename(kLog, kLogBefore);
-    }
+    xmb::keep_newest(kLog, 256 * 1024);
   }
   const u32 version = hosversionGet();
   write_log("---- SwitchXMB " XMB_VERSION " as the HOME menu, firmware %u.%u.%u", HOSVER_MAJOR(version),

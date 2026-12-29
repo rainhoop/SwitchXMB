@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.1
+
+- The menu shows the date and time set by hand at once
+- Calibration: the controller is made ready first, and its motion sensors are asked for in the right way
+- Three log files instead of one for every day and every crash: `menu.txt`, `home.log` and `crash.txt`. The old ones are
+  removed
+
 ## 1.16.0
 
 - Control sticks and motion sensors can be calibrated: Settings, Controllers and Sensors. The controller keeps the values,

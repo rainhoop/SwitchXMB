@@ -778,7 +778,7 @@ Tunnel	Tunnel
 Cascade	Cascata
 Parting	Separazione
 Logs	Registri
-Notes about the menu and its crashes, in /switch/SwitchXMB/logs. The last 7 days are kept.	Note sul menu e sui suoi arresti, in /switch/SwitchXMB/logs. Si conservano gli ultimi 7 giorni.
+Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files.	Note sul menu e sui suoi arresti, in /switch/SwitchXMB/logs: tre file.
 Nickname	Nickname
 Close and continue	Chiudi e continua
 Stick calibration	Calibrazione delle levette

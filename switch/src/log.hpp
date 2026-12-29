@@ -1,8 +1,8 @@
 #pragma once
 
 // Shared logging for the Switch port: nxlink stdout plus
-// sdmc:/switch/SwitchXMB/logs/menu_<date>.txt, a file for each day. The last seven are
-// kept, and five reports of crashes. The setting "logs" turns all of it off. A line
+// sdmc:/switch/SwitchXMB/logs/menu.txt, which loses its older half when it gets long.
+// Crashes go to crash.txt beside it. The setting "logs" turns all of it off. A line
 // that comes several times in a row is written once, with their number.
 //
 // Every log_line() flushes the file, so a crash cannot lose the lines that were

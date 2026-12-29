@@ -23,12 +23,12 @@
 
 namespace {
 
-constexpr std::size_t kKeptLogs = 7;
-constexpr std::size_t kKeptCrashes = 5;
+constexpr long kLongest = 256 * 1024;
 
 FILE* g_log = nullptr;
 char g_stamp[32] = "";
 char g_path[128] = "";
+bool g_first = false;    // no menu.txt yet: what lies there is of an older version
 bool g_collect = false;  // guarded by g_log_mutex: lines go to the file
 std::mutex g_log_mutex;  // loader threads log too
 // The card may take its time: a thread of its own writes what has come together.
@@ -52,33 +52,24 @@ void write_pending() {
   std::fflush(g_log);
 }
 
-// Dates in the names sort by age.
-void remove_oldest(std::vector<std::string>& names, std::size_t kept) {
-  if (names.size() <= kept) return;
-  std::sort(names.begin(), names.end());
-  for (std::size_t i = 0; i < names.size() - kept; ++i) {
-    std::remove((std::string(xmb::kLogDir) + "/" + names[i]).c_str());
-  }
-}
-
+// Up to 1.16.0 there was a file for each day and each crash, before that for
+// each start, and at first they lay beside the settings.
 void tidy() {
-  // Older versions kept them beside the settings.
   for (const char* name : {"log.txt", "log-before.txt", "crash.txt"}) {
-    std::rename((std::string(xmb::kDataDir) + "/" + name).c_str(), (std::string(xmb::kLogDir) + "/" + name).c_str());
+    std::remove((std::string(xmb::kDataDir) + "/" + name).c_str());
   }
-  std::vector<std::string> logs, crashes;
+  std::vector<std::string> old;
   DIR* folder = opendir(xmb::kLogDir);
   if (folder == nullptr) return;
-  const std::string_view own = std::string_view(g_path).substr(std::strlen(xmb::kLogDir) + 1);
   while (const dirent* entry = readdir(folder)) {
     const std::string_view name = entry->d_name;
-    if (name == own) continue;  // the clock may have been set back
-    if (name.starts_with("menu_")) logs.emplace_back(name);
-    if (name.starts_with("crash_")) crashes.emplace_back(name);
+    if (((name.starts_with("menu_") || name.starts_with("crash_")) && name.ends_with(".txt")) || name == "log.txt" ||
+        name == "log-before.txt" || name == "home-before.log" || (g_first && name == "crash.txt")) {
+      old.emplace_back(name);
+    }
   }
   closedir(folder);
-  remove_oldest(logs, kKeptLogs - 1);
-  remove_oldest(crashes, kKeptCrashes);
+  for (const std::string& name : old) std::remove((std::string(xmb::kLogDir) + "/" + name).c_str());
 }
 
 bool g_atexit_registered = false;
@@ -127,7 +118,7 @@ void open_log() {
   std::tm when{};
   localtime_r(&now, &when);
   std::strftime(g_stamp, sizeof(g_stamp), "%Y-%m-%d_%H-%M-%S", &when);
-  std::snprintf(g_path, sizeof(g_path), "%s/menu_%.10s.txt", xmb::kLogDir, g_stamp);
+  std::snprintf(g_path, sizeof(g_path), "%s/menu.txt", xmb::kLogDir);
   log_to_file(xmb::logs_wanted());
   log_line("---- %s", g_stamp);
 }
@@ -139,6 +130,9 @@ void log_to_file(bool on) {
   }
   if (!on) return close_log();
   mkdir(xmb::kLogDir, 0777);
+  struct stat info {};
+  g_first = stat(g_path, &info) != 0;
+  xmb::keep_newest(g_path, kLongest);
   g_log = std::fopen(g_path, "a");
   if (g_log == nullptr) return;
   {

@@ -916,6 +916,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
       case SystemOption::auto_clock:
         // The setting is only read when the console starts; the running service is told too.
         (void)with_clock([on] { return correct_clock(on); }, "auto clock now");
+        __libnx_init_time();  // the clock of this program follows
         return report("auto clock", setsysSetUserSystemClockAutomaticCorrectionEnabled(on));
       case SystemOption::auto_download:
         return report("auto download", setsysSetAutomaticApplicationDownloadFlag(on));
@@ -1593,10 +1594,17 @@ class SwitchPlatform final : public Platform, public HomeShell {
     if (count < 1) return xmb::tr("такого времени нет", "there is no such time");
     // The clock of the user cannot be set (2116-0990): it shows the local one, or
     // the one of the network while the correction is on.
-    return with_clock([moment] {
+    const std::string why = with_clock([moment] {
       if (const Result off = correct_clock(false); R_FAILED(off)) log_line("[xmb] clock correction off -> 0x%08x", off);
       return timeSetCurrentTime(TimeType_LocalSystemClock, moment);
     }, "clock");
+    // std::time() counts from the moment the program started: without this the
+    // menu shows the old time until it is opened again.
+    __libnx_init_time();
+    if (u64 now = 0; R_SUCCEEDED(timeGetCurrentTime(TimeType_Default, &now))) {
+      log_line("[xmb] the clock is %lld s away from what was asked", static_cast<long long>(now) - static_cast<long long>(moment));
+    }
+    return why;
   }
 
   // The profile also holds the password: only the name leaves this function.
@@ -1883,10 +1891,12 @@ class SwitchPlatform final : public Platform, public HomeShell {
     std::array<HidsysUniquePadId, 8> pads{};
     s32 count = 0;
     Result result = hidsysGetUniquePadsFromNpad(id, pads.data(), static_cast<s32>(pads.size()), &count);
+    log_line("[xmb] controller %s: %d parts, 0x%08x", entry.c_str(), static_cast<int>(count), result);
     if (R_FAILED(result)) return result;
     for (s32 i = 0; i < count && i < static_cast<s32>(pads.size()); ++i) {
       HidsysUniquePadType type{};
       result = hidsysGetUniquePadType(pads[static_cast<std::size_t>(i)], &type);
+      log_line("[xmb] part %d is of type %d, 0x%08x", static_cast<int>(i), static_cast<int>(type), result);
       if (R_FAILED(result)) return result;
       const bool left_only = type == HidsysUniquePadType_LeftController, right_only = type == HidsysUniquePadType_RightController;
       if ((*side == 'l' || part == CalibrationPart::left_stick) && right_only) continue;
@@ -1902,9 +1912,13 @@ class SwitchPlatform final : public Platform, public HomeShell {
     std::array<u32, 8> handles{};
     s64 count = 0;
     const Result result = serviceDispatchInOut(hidsysGetServiceSession(), 800, pad, count,
-      .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out },
+      .buffer_attrs = { SfBufferAttr_HipcPointer | SfBufferAttr_Out },
       .buffers = { { handles.data(), sizeof(handles) } });
-    if (R_FAILED(result)) return result;
+    if (R_FAILED(result)) {
+      log_line("[xmb] motion sensors of the controller -> 0x%08x", result);
+      return result;
+    }
+    log_line("[xmb] the controller has %lld motion sensors", static_cast<long long>(count));
     if (count < 1) return kNoPad;
     handle = handles[0];
     u8 able = 0;
@@ -1926,13 +1940,25 @@ class SwitchPlatform final : public Platform, public HomeShell {
   Result calibration_send(const std::string& entry, CalibrationPart part, u32 sensor, u32 stick) {
     Result result = pad_of(entry, part, calibrated_.pad);
     if (R_FAILED(result)) return result;
+    // ActivateUniquePad. Without it the sticks answered 2202-0161 (log of 1.16.0).
+    const struct {
+      u64 owner;
+      HidsysUniquePadId pad;
+    } wake{appletGetAppletResourceUserId(), calibrated_.pad};
+    log_line("[xmb] controller made ready -> 0x%08x",
+             serviceDispatchIn(hidsysGetServiceSession(), 700, wake, .in_send_pid = true));
     if (part == CalibrationPart::motion) {
       result = sensor_of(calibrated_.pad, sensor_);
       return R_FAILED(result) ? result : serviceDispatchIn(hidsysGetServiceSession(), sensor, sensor_);
     }
     calibrated_.stick = part == CalibrationPart::right_stick ? 1 : 0;
-    return serviceDispatchIn(hidsysGetServiceSession(), stick, calibrated_);
+    for (int attempt = 0;; ++attempt) {  // it may take the console a moment
+      result = serviceDispatchIn(hidsysGetServiceSession(), stick, calibrated_);
+      if (result != kSticksNotReady || attempt == 5) return result;
+      svcSleepThread(30'000'000);
+    }
   }
+  static constexpr Result kSticksNotReady = MAKERESULT(202, 161);
 
   std::string calibration_start(const std::string& pad, CalibrationPart part) override {
     calibration_stop();
