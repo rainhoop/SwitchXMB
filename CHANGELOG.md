@@ -5,19 +5,13 @@ The section of a version becomes the description of its release on GitHub. The m
 
 ## 1.16.10
 
+Everything new since 1.16.7.
+
 - Your own tabs: press X on a game or an app and choose "Add to a tab", or make one in the settings under "Your own
   tabs". Every tab has its own name and icon
-- Trophies have a tab of their own. It can be switched off in the settings under "RetroAchievements"
-- The menu says at once whether RetroAchievements accepts the name and the key you typed
-
-## 1.16.9
-
-- Trophies: your RetroAchievements games, their progress and achievements in the Game column. Add your name and Web API
-  key in the settings under "RetroAchievements"
-- Coming back from a game, the menu shows the trophies you have just earned
-
-## 1.16.8
-
+- Trophies: your RetroAchievements games, their progress and achievements on a tab of their own, and the ones you have just
+  earned when you come back from a game. Add your name and Web API key in the settings under "RetroAchievements"; the tab
+  can be switched off there
 - The search for covers, backgrounds and films no longer takes a sequel or a spin-off for the game: "Minecraft" used to
   get the pictures of "Minecraft Dungeons II"
 - "Another game…" in the list of pictures: choose one of the similar games that were found, or type another name
