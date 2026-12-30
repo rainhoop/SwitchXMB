@@ -2065,9 +2065,11 @@ struct Launcher::Impl {
       Icon icon = section.icon.empty() ? sys("icon_files_folder") : Icon{section.icon};
       add(("section:" + section.name).c_str(), section.name, icon, section_items(section));
     }
-    add("apps", S("Приложения", "Apps"), sys("xmb/apps"), app_items(),
-        titles_ready ? S("Положите приложения .nro в папку /switch на SD-карте", "Put .nro apps into /switch on the SD card")
-                     : S("Загрузка…", "Loading…"));
+    if (settings.show_apps != 0) {
+      add("apps", S("Приложения", "Apps"), sys("xmb/apps"), app_items(),
+          titles_ready ? S("Положите приложения .nro в папку /switch на SD-карте", "Put .nro apps into /switch on the SD card")
+                       : S("Загрузка…", "Loading…"));
+    }
     add("network", S("Сеть", "Network"), sys("categories/icon_category_network"), network_items());
     return out;
   }
@@ -3940,6 +3942,10 @@ struct Launcher::Impl {
                          S("Плеер: песни из /music и /switch/SwitchXMB/music.",
                            "Player for the songs in /music and /switch/SwitchXMB/music."),
                          dot, &Settings::show_music));
+    out.push_back(toggle("apps", S("Раздел «Приложения»", "Apps category"),
+                         S("Программы homebrew. На ваших вкладках они остаются и без него.",
+                           "Homebrew. On your own tabs it stays without this category too."),
+                         dot, &Settings::show_apps));
     Item old = folder("roms", S("Игры старых консолей", "Games of older consoles"),
                       S("Вкладки для ваших файлов игр: NES, SNES, PlayStation и другие. Открываются в вашем эмуляторе.",
                         "Tabs for your own game files: NES, SNES, PlayStation and more. They open in your emulator."),

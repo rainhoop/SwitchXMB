@@ -860,3 +860,5 @@ Globe	Globo
 Moon	Lua
 Palette	Paleta
 Icon	Ícone
+Apps category	Seção Aplicativos
+Homebrew. On your own tabs it stays without this category too.	Homebrew. Nas suas abas ele continua mesmo sem esta seção.

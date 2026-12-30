@@ -59,6 +59,7 @@ struct Settings {
   // Optional columns
   int show_photo = 1;
   int show_music = 1;
+  int show_apps = 1;
   int rom_tabs = 0;           // tabs of older consoles, for the files in /roms
   int show_trophies = 1;      // the column, once there is an account
   int trophy_news = 1;        // new trophies are shown on the way back to the menu

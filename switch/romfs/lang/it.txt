@@ -860,3 +860,5 @@ Globe	Globo
 Moon	Luna
 Palette	Tavolozza
 Icon	Icona
+Apps category	Sezione App
+Homebrew. On your own tabs it stays without this category too.	Homebrew. Nelle tue schede resta anche senza questa sezione.

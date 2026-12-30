@@ -40,7 +40,7 @@ settle
 expect settings:columns
 press a
 settle
-press down 8
+press down 9
 settle
 expect settings/columns:trophy-setup
 press a
@@ -65,7 +65,7 @@ settle
 expect settings:columns
 press a
 settle
-press down 8
+press down 9
 settle
 press a
 settle

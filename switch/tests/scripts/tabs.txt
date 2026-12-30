@@ -8,7 +8,7 @@ settle
 expect settings:columns
 press a
 settle
-press down 9
+press down 10
 settle
 expect settings/columns:tabs
 press a
@@ -78,6 +78,45 @@ expect tab:Tools:app
 wait 0.5
 shot tab_app
 # off again
+press left 3
+settle
+expect settings:columns
+press a
+settle
+press down 7
+settle
+expect settings/columns:apps
+press a
+wait 0.4
+press down
+press a
+settle
+shot apps_hidden
+press b
+settle
+press right 3
+settle
+expect tab:Tools:app
+press right
+settle
+expect network:
+press left 4
+settle
+press a
+settle
+press down 7
+press a
+wait 0.4
+press up
+press a
+settle
+press b
+settle
+press right 4
+settle
+expect apps:
+press left
+settle
 press x
 wait 0.5
 press down 2
@@ -93,7 +132,7 @@ settle
 expect settings:columns
 press a
 settle
-press down 9
+press down 10
 settle
 expect settings/columns:tabs
 press a

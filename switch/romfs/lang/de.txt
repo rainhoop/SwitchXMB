@@ -860,3 +860,5 @@ Globe	Globus
 Moon	Mond
 Palette	Palette
 Icon	Symbol
+Apps category	Bereich Apps
+Homebrew. On your own tabs it stays without this category too.	Homebrew. Auf deinen eigenen Tabs bleibt es auch ohne diesen Bereich.

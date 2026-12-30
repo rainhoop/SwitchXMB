@@ -322,6 +322,29 @@ void later_tests() {
   }
 }
 
+// A collection of games: its first program ends and the system starts the next one.
+void watch_tests() {
+  using Now = TitleWatch::Now;
+  TitleWatch watch;
+  watch.start(1'000);
+  check(watch.look(2'000, false, false) == Now::alive, "a game may take a moment to start");
+  check(watch.look(3'000, true, false) == Now::alive, "then it runs");
+  check(watch.look(9'000, false, false) == Now::left && watch.look(9'500, false, false) == Now::alive, "between two programs the game goes on");
+  check(watch.look(10'000, true, false) == Now::back && watch.look(10'100, true, false) == Now::alive, "the next program is told once");
+  check(watch.look(20'000, true, true) == Now::alive, "a state event beside a process is not the end");
+  check(watch.look(21'000, false, true) == Now::over, "no process and finished: the end, at once");
+  watch.start(0);
+  check(watch.look(9'000, false, false) == Now::alive && watch.look(10'000, false, false) == Now::over, "a game that never starts is given up");
+  watch.start(0);
+  (void)watch.look(1'000, true, false);
+  check(watch.look(2'000, false, false) == Now::left && watch.look(16'900, false, false) == Now::alive &&
+            watch.look(17'000, false, false) == Now::over, "a next program that never comes is given up");
+  watch.start(0);
+  (void)watch.look(1'000, true, false);
+  watch.asked_to_close();
+  check(watch.look(2'000, false, false) == Now::over, "a game that was asked to close is over with its process");
+}
+
 void supervisor_tests() {
   {
     Run r;
@@ -690,6 +713,7 @@ void sleep_saver_tests(const fs::path& root) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  watch_tests();
   supervisor_tests();
   later_tests();
   install_tests(argc > 1 ? argv[1] : "home-card");

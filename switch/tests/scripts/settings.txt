@@ -113,7 +113,7 @@ press down 2
 press a
 settle
 shot english
-press down 10
+press down 11
 settle
 expect settings/columns:logs
 press a

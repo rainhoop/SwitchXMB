@@ -465,9 +465,10 @@ class Console final : public xmb::home::Host {
       result = appletApplicationRequestForApplicationToGetForeground(&game_);
     }
     write_log("the screen for the game -> 0x%x", result);
-    seen_ = false;
     looked_ = false;
+    killed_ = false;
     started_ = now_ms();
+    watch_.start(started_);
     return 0;
   }
 
@@ -489,12 +490,19 @@ class Console final : public xmb::home::Host {
   }
 
   // The state event of a game also fires when it is suspended, so the process
-  // itself is what counts.
+  // itself is what counts first. See TitleWatch for the rest.
   bool title_running() override {
     if (R_FAILED(g_pm)) return !appletApplicationCheckFinished(&game_);
     u64 process = 0;
-    if (R_SUCCEEDED(pmshellGetApplicationProcessIdForShell(&process))) {
-      seen_ = true;
+    const bool there = R_SUCCEEDED(pmshellGetApplicationProcessIdForShell(&process));
+    const auto now = watch_.look(now_ms(), there, !there && appletApplicationCheckFinished(&game_));
+    if (now == xmb::home::TitleWatch::Now::left) write_log("the program of the game ended, the system waits for the next one");
+    if (now == xmb::home::TitleWatch::Now::back) {
+      write_log("the next program of the game is there");
+      looked_ = false;
+      started_ = now_ms();
+    }
+    if (there) {
       if (!looked_ && now_ms() - started_ > 5'000) {  // once for every start
         looked_ = true;
         log_resources("5 s after the start");
@@ -503,7 +511,7 @@ class Console final : public xmb::home::Host {
       if (borrowed_ && now_ms() - started_ > 5'000) give_back();
       return true;
     }
-    return !seen_ && now_ms() - started_ < 10'000;
+    return now != xmb::home::TitleWatch::Now::over;
   }
 
   bool title_front() override {
@@ -514,16 +522,22 @@ class Console final : public xmb::home::Host {
 
   void title_ask_exit() override {
     asked_ = now_ms();
+    watch_.asked_to_close();
     const Result applets = appletApplicationTerminateAllLibraryApplets(&game_);
     const Result result = appletApplicationRequestExit(&game_);
     write_log("asked the game to close -> 0x%x, its windows 0x%x", result, applets);
   }
-  void title_kill() override { write_log("game ended by force -> 0x%x", appletApplicationTerminate(&game_)); }
+  void title_kill() override {
+    killed_ = true;
+    write_log("game ended by force -> 0x%x", appletApplicationTerminate(&game_));
+  }
 
   void title_stop() override {
     if (title_running()) {
       if (asked_ == 0) title_ask_exit();
-      if (!wait_for_end(6'000)) {
+      if (killed_) {
+        write_log("the game is still there after the forced end");  // more waiting has never helped
+      } else if (!wait_for_end(6'000)) {
         title_kill();
         (void)wait_for_end(3'000);
       }
@@ -717,7 +731,8 @@ class Console final : public xmb::home::Host {
   AppletHolder applet_{};
   bool open_ = false;
   AppletApplication game_{};
-  bool seen_ = false;
+  xmb::home::TitleWatch watch_;
+  bool killed_ = false;
   bool looked_ = false;
   bool borrowed_ = false;  // homebrew runs in place of a game
   bool asleep_ = false;

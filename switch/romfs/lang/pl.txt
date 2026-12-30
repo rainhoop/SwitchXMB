@@ -860,3 +860,5 @@ Globe	Globus
 Moon	Księżyc
 Palette	Paleta
 Icon	Ikona
+Apps category	Kategoria Aplikacje
+Homebrew. On your own tabs it stays without this category too.	Homebrew. Na własnych kartach zostaje także bez tej kategorii.

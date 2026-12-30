@@ -3,6 +3,14 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.17.0
+
+- As the HOME menu: collections such as Hotline Miami Collection close their first program to open the chosen game, and the
+  menu took that for the end of the game. After that games and the HOME button did not work until a restart. Now the menu
+  waits for the next program (issue 3)
+- A game that does not react is closed in half the time
+- The Apps category can be hidden in the settings of the menu. Apps you put on your own tabs stay there
+
 ## 1.16.10
 
 Everything new since 1.16.7.

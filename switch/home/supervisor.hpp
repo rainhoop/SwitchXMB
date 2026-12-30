@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 
 // Decides what is on the screen while SwitchXMB replaces the HOME menu: the
 // menu, a system window, a homebrew app or a game. Knows nothing about libnx,
@@ -11,6 +12,40 @@
 namespace xmb::home {
 
 enum class Event { home, foreground, sleep, awake, card_removed, reboot, shutdown, power_button };
+
+// Whether a game is still there. A collection ends its first program to start the
+// chosen one: for a moment there is no process, but the system does not call the
+// game finished. Letting go of it then leaves the console without a working HOME.
+class TitleWatch {
+ public:
+  enum class Now { alive, left, back, over };  // left and back are told once
+
+  void start(std::uint64_t now) { *this = TitleWatch{}; since_ = now; }
+  void asked_to_close() { asked_ = true; }
+  Now look(std::uint64_t now, bool process, bool finished) {
+    if (process) {
+      const bool back = std::exchange(left_, false);
+      seen_ = true;
+      return back ? Now::back : Now::alive;
+    }
+    if (!seen_) return now - since_ < kStarts ? Now::alive : Now::over;
+    if (finished || asked_) return Now::over;
+    if (!left_) {
+      left_ = true;
+      since_ = now;
+      return Now::left;
+    }
+    return now - since_ < kNextProgram ? Now::alive : Now::over;
+  }
+
+ private:
+  static constexpr std::uint64_t kStarts = 10'000;
+  static constexpr std::uint64_t kNextProgram = 15'000;
+  std::uint64_t since_ = 0;  // the start, later the moment the process went
+  bool seen_ = false;
+  bool left_ = false;
+  bool asked_ = false;
+};
 
 class Host {
  public:

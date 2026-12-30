@@ -860,3 +860,5 @@ Globe	地球
 Moon	月
 Palette	パレット
 Icon	アイコン
+Apps category	「アプリ」カテゴリー
+Homebrew. On your own tabs it stays without this category too.	自作アプリです。このカテゴリーを消しても、自分のタブには残ります。
