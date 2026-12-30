@@ -130,7 +130,7 @@ refute dialog
 # hide
 press x
 wait 0.4
-press down 5
+press down 6
 expect panel=Скрыть
 press a
 wait 0.8

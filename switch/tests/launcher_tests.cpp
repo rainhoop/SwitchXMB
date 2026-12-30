@@ -729,6 +729,21 @@ int main() {
   check(!loaded.rename_folder("Racing", "RPG = лучшее"), "two folders cannot share a name");
   loaded.remove_folder("Racing");
   check(loaded.folder_of(1).empty() && loaded.folders().size() == 1, "removed folder frees its games");
+  check(library.add_tab(" Вечер ") && library.add_tab("Вдвоём") && !library.add_tab("Вечер") && !library.add_tab(" "), "tabs have names of their own");
+  library.set_tab_icon("Вечер", "xmb/star");
+  library.set_on_tab("Вечер", "app:sdmc:/switch/a=b | c.nro", true);
+  library.set_on_tab("Вечер", "0100000000000001", true);
+  library.set_on_tab("Вечер", "0100000000000001", true);
+  library.save();
+  loaded.load();
+  check(loaded.tabs().size() == 2 && loaded.tabs()[0].icon == "xmb/star" && loaded.tabs()[0].rows.size() == 2 &&
+            loaded.tabs()[0].has("app:sdmc:/switch/a=b | c.nro") && loaded.tabs()[1].rows.empty(), "tabs survive");
+  check(!loaded.rename_tab("Вечер", "Вдвоём") && loaded.rename_tab("Вечер", "Утро") && loaded.tabs()[0].rows.size() == 2, "a tab is renamed");
+  loaded.set_on_tab("Утро", "0100000000000001", false);
+  loaded.remove_tab("Вдвоём");
+  check(loaded.tabs().size() == 1 && loaded.tabs()[0].rows.size() == 1, "tabs lose rows and go");
+  loaded.load();
+  loaded.remove_folder("Гонки");
   check(Library::clean_folder_name("  a\tb\n ").find('\n') == std::string::npos, "folder names are one line");
 
   check(compare_names("Игра 2", "игра 10") < 0, "numbers sort naturally");

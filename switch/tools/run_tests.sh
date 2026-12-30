@@ -150,6 +150,7 @@ PS3_THEME=1 run themes-720 themes 1280 720
 XMB_FREE_MB=8 run tour-low-memory tour 1280 720
 run console-720 console 1280 720
 XMB_WITH_MEDIA=1 run artwork-720 artwork 1280 720
+run tabs-720 tabs 1280 720
 XMB_WITH_TROPHIES=1 run trophies-720 trophies 1280 720
 run system-720 system 1280 720
 run home-720 home 1280 720

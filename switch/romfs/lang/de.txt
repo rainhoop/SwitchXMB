@@ -817,7 +817,6 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	Anderes Spiel…
 Another game	Anderes Spiel
 Nothing for this name. Similar games: see Another game	Nichts zu diesem Namen. Ähnliche Spiele unter „Anderes Spiel“
-Your trophies in games of older consoles, as Trophies in the Game column.	Deine Trophäen in Spielen älterer Konsolen, als „Trophäen“ in der Spalte Spiel.
 You have earned a trophy	Du hast eine Trophäe erhalten
 RetroAchievements did not accept the name or the key. Check them in the settings.	RetroAchievements hat Name oder Schlüssel abgelehnt. Prüfe die Einstellungen.
 No connection to retroachievements.org	Keine Verbindung zu retroachievements.org
@@ -827,7 +826,6 @@ Trophies	Trophäen
 Points	Punkte
 Earned	Erhalten
 Not yet	Noch nicht
-Done: Game → Trophies	Fertig: Spiel → Trophäen
 User name	Benutzername
 As on retroachievements.org.	Wie auf retroachievements.org.
 RetroAchievements user name	Benutzername bei RetroAchievements
@@ -836,3 +834,29 @@ retroachievements.org → Settings → Keys. The password is not needed.	retroac
 New trophies	Neue Trophäen
 Shows the trophies you earned when you come back from a game to the menu.	Zeigt erhaltene Trophäen, wenn du aus einem Spiel ins Menü zurückkehrst.
 Task	Aufgabe
+Your trophies in games of older consoles, on a tab of their own.	Deine Trophäen in Spielen älterer Konsolen, auf einem eigenen Tab.
+Trophies tab	Tab „Trophäen“
+Your games with RetroAchievements and their achievements.	Deine Spiele mit RetroAchievements und ihre Erfolge.
+Checking the name and the key…	Name und Schlüssel werden geprüft…
+RetroAchievements is connected	RetroAchievements ist verbunden
+Your own tabs	Eigene Tabs
+Tabs with the games and apps you choose.	Tabs mit Spielen und Apps deiner Wahl.
+Add to a tab	Zu einem Tab
+Press X on a game or an app and choose Add to a tab	Drücke X auf einem Spiel oder einer App und wähle „Zu einem Tab“
+Then press X on a game or an app and choose Add to a tab.	Drücke danach X auf einem Spiel oder einer App und wähle „Zu einem Tab“.
+Tab name	Name des Tabs
+This tab already exists	Diesen Tab gibt es schon
+New tab…	Neuer Tab…
+Taken off the tab: 	Vom Tab entfernt: 
+Added to the tab: 	Zum Tab hinzugefügt: 
+The tab is ready: 	Tab erstellt: 
+Icon, name and removal.	Symbol, Name und Entfernen.
+Remove the tab	Tab entfernen
+The games and apps stay where they are. Remove this tab?	Die Spiele und Apps bleiben, wo sie sind. Diesen Tab entfernen?
+Gamepad	Gamepad
+Star	Stern
+Film	Film
+Globe	Globus
+Moon	Mond
+Palette	Palette
+Icon	Symbol

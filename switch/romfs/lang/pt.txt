@@ -817,7 +817,6 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	Outro jogo…
 Another game	Outro jogo
 Nothing for this name. Similar games: see Another game	Nada para este nome. Jogos parecidos em "Outro jogo"
-Your trophies in games of older consoles, as Trophies in the Game column.	Seus troféus em jogos de consoles antigos, em "Troféus" na coluna Jogo.
 You have earned a trophy	Você ganhou um troféu
 RetroAchievements did not accept the name or the key. Check them in the settings.	O RetroAchievements não aceitou o nome ou a chave. Confira nas configurações.
 No connection to retroachievements.org	Sem conexão com retroachievements.org
@@ -827,7 +826,6 @@ Trophies	Troféus
 Points	Pontos
 Earned	Obtido
 Not yet	Ainda não
-Done: Game → Trophies	Pronto: Jogo → Troféus
 User name	Nome de usuário
 As on retroachievements.org.	Como em retroachievements.org.
 RetroAchievements user name	Nome no RetroAchievements
@@ -836,3 +834,29 @@ retroachievements.org → Settings → Keys. The password is not needed.	retroac
 New trophies	Novos troféus
 Shows the trophies you earned when you come back from a game to the menu.	Mostra os troféus ganhos ao voltar de um jogo ao menu.
 Task	Tarefa
+Your trophies in games of older consoles, on a tab of their own.	Seus troféus em jogos de consoles antigos, em uma aba própria.
+Trophies tab	Aba Troféus
+Your games with RetroAchievements and their achievements.	Seus jogos com RetroAchievements e as conquistas deles.
+Checking the name and the key…	Verificando o nome e a chave…
+RetroAchievements is connected	RetroAchievements está conectado
+Your own tabs	Suas abas
+Tabs with the games and apps you choose.	Abas com os jogos e aplicativos que você escolher.
+Add to a tab	Adicionar a uma aba
+Press X on a game or an app and choose Add to a tab	Pressione X em um jogo ou aplicativo e escolha "Adicionar a uma aba"
+Then press X on a game or an app and choose Add to a tab.	Depois pressione X em um jogo ou aplicativo e escolha "Adicionar a uma aba".
+Tab name	Nome da aba
+This tab already exists	Esta aba já existe
+New tab…	Nova aba…
+Taken off the tab: 	Removido da aba: 
+Added to the tab: 	Adicionado à aba: 
+The tab is ready: 	Aba criada: 
+Icon, name and removal.	Ícone, nome e remoção.
+Remove the tab	Remover a aba
+The games and apps stay where they are. Remove this tab?	Os jogos e aplicativos ficam onde estão. Remover esta aba?
+Gamepad	Controle
+Star	Estrela
+Film	Filme
+Globe	Globo
+Moon	Lua
+Palette	Paleta
+Icon	Ícone

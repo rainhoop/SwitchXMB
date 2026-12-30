@@ -817,7 +817,6 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	Autre jeu…
 Another game	Autre jeu
 Nothing for this name. Similar games: see Another game	Rien pour ce nom. Jeux proches dans « Autre jeu »
-Your trophies in games of older consoles, as Trophies in the Game column.	Vos trophées des jeux d’anciennes consoles, sous « Trophées » dans la colonne Jeu.
 You have earned a trophy	Vous avez obtenu un trophée
 RetroAchievements did not accept the name or the key. Check them in the settings.	RetroAchievements a refusé le nom ou la clé. Vérifiez-les dans les réglages.
 No connection to retroachievements.org	Pas de connexion à retroachievements.org
@@ -827,7 +826,6 @@ Trophies	Trophées
 Points	Points
 Earned	Obtenu
 Not yet	Pas encore
-Done: Game → Trophies	Terminé : Jeu → Trophées
 User name	Nom d’utilisateur
 As on retroachievements.org.	Comme sur retroachievements.org.
 RetroAchievements user name	Nom sur RetroAchievements
@@ -836,3 +834,29 @@ retroachievements.org → Settings → Keys. The password is not needed.	retroac
 New trophies	Nouveaux trophées
 Shows the trophies you earned when you come back from a game to the menu.	Affiche les trophées obtenus quand vous revenez d’un jeu au menu.
 Task	Objectif
+Your trophies in games of older consoles, on a tab of their own.	Vos trophées des jeux d’anciennes consoles, dans leur propre onglet.
+Trophies tab	Onglet Trophées
+Your games with RetroAchievements and their achievements.	Vos jeux avec RetroAchievements et leurs succès.
+Checking the name and the key…	Vérification du nom et de la clé…
+RetroAchievements is connected	RetroAchievements est connecté
+Your own tabs	Vos onglets
+Tabs with the games and apps you choose.	Des onglets avec les jeux et applications de votre choix.
+Add to a tab	Ajouter à un onglet
+Press X on a game or an app and choose Add to a tab	Appuyez sur X sur un jeu ou une application, puis « Ajouter à un onglet »
+Then press X on a game or an app and choose Add to a tab.	Appuyez ensuite sur X sur un jeu ou une application, puis « Ajouter à un onglet ».
+Tab name	Nom de l’onglet
+This tab already exists	Cet onglet existe déjà
+New tab…	Nouvel onglet…
+Taken off the tab: 	Retiré de l’onglet : 
+Added to the tab: 	Ajouté à l’onglet : 
+The tab is ready: 	Onglet créé : 
+Icon, name and removal.	Icône, nom et suppression.
+Remove the tab	Supprimer l’onglet
+The games and apps stay where they are. Remove this tab?	Les jeux et applications restent à leur place. Supprimer cet onglet ?
+Gamepad	Manette
+Star	Étoile
+Film	Film
+Globe	Globe
+Moon	Lune
+Palette	Palette
+Icon	Icône

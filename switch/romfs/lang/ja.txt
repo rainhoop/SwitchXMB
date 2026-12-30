@@ -817,7 +817,6 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	別のゲーム…
 Another game	別のゲーム
 Nothing for this name. Similar games: see Another game	この名前では見つかりません。似たゲームは「別のゲーム」にあります
-Your trophies in games of older consoles, as Trophies in the Game column.	昔のゲーム機のトロフィー。「ゲーム」の列の「トロフィー」に表示されます。
 You have earned a trophy	トロフィーを獲得しました
 RetroAchievements did not accept the name or the key. Check them in the settings.	名前またはキーが認められませんでした。設定を確認してください。
 No connection to retroachievements.org	retroachievements.org に接続できません
@@ -827,7 +826,6 @@ Trophies	トロフィー
 Points	ポイント
 Earned	獲得日
 Not yet	未獲得
-Done: Game → Trophies	完了：ゲーム → トロフィー
 User name	ユーザー名
 As on retroachievements.org.	retroachievements.org と同じ名前。
 RetroAchievements user name	RetroAchievements のユーザー名
@@ -836,3 +834,29 @@ retroachievements.org → Settings → Keys. The password is not needed.	retroac
 New trophies	新しいトロフィー
 Shows the trophies you earned when you come back from a game to the menu.	ゲームからメニューに戻ったとき、獲得したトロフィーを表示します。
 Task	条件
+Your trophies in games of older consoles, on a tab of their own.	昔のゲーム機のトロフィーを専用のタブに表示します。
+Trophies tab	「トロフィー」タブ
+Your games with RetroAchievements and their achievements.	RetroAchievements対応のゲームと実績です。
+Checking the name and the key…	名前とキーを確認中…
+RetroAchievements is connected	RetroAchievementsに接続しました
+Your own tabs	自分のタブ
+Tabs with the games and apps you choose.	選んだゲームやアプリを並べるタブです。
+Add to a tab	タブに追加
+Press X on a game or an app and choose Add to a tab	ゲームやアプリでXを押し、「タブに追加」を選んでください
+Then press X on a game or an app and choose Add to a tab.	そのあとゲームやアプリでXを押し、「タブに追加」を選びます。
+Tab name	タブの名前
+This tab already exists	このタブはすでにあります
+New tab…	新しいタブ…
+Taken off the tab: 	タブから外しました：
+Added to the tab: 	タブに追加しました：
+The tab is ready: 	タブを作りました：
+Icon, name and removal.	アイコン、名前、削除。
+Remove the tab	タブを削除
+The games and apps stay where they are. Remove this tab?	ゲームやアプリはそのまま残ります。このタブを削除しますか？
+Gamepad	ゲームパッド
+Star	星
+Film	映画
+Globe	地球
+Moon	月
+Palette	パレット
+Icon	アイコン

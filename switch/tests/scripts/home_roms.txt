@@ -8,7 +8,7 @@ expect roms-snes:
 # another emulator for the console
 press x
 settle
-press down 2
+press down 3
 press a
 settle
 shot home_roms_emulator

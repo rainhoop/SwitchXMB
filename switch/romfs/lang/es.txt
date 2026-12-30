@@ -817,7 +817,6 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	Otro juego…
 Another game	Otro juego
 Nothing for this name. Similar games: see Another game	Nada para este nombre. Hay juegos parecidos en «Otro juego»
-Your trophies in games of older consoles, as Trophies in the Game column.	Tus trofeos en juegos de consolas antiguas, en «Trofeos» de la columna Juego.
 You have earned a trophy	Has conseguido un trofeo
 RetroAchievements did not accept the name or the key. Check them in the settings.	RetroAchievements no ha aceptado el nombre o la clave. Revísalos en los ajustes.
 No connection to retroachievements.org	Sin conexión con retroachievements.org
@@ -827,7 +826,6 @@ Trophies	Trofeos
 Points	Puntos
 Earned	Conseguido
 Not yet	Todavía no
-Done: Game → Trophies	Listo: Juego → Trofeos
 User name	Nombre de usuario
 As on retroachievements.org.	El mismo que en retroachievements.org.
 RetroAchievements user name	Nombre en RetroAchievements
@@ -836,3 +834,29 @@ retroachievements.org → Settings → Keys. The password is not needed.	retroac
 New trophies	Trofeos nuevos
 Shows the trophies you earned when you come back from a game to the menu.	Muestra los trofeos conseguidos al volver de un juego al menú.
 Task	Tarea
+Your trophies in games of older consoles, on a tab of their own.	Tus trofeos en juegos de consolas antiguas, en su propia pestaña.
+Trophies tab	Pestaña Trofeos
+Your games with RetroAchievements and their achievements.	Tus juegos con RetroAchievements y sus logros.
+Checking the name and the key…	Comprobando el nombre y la clave…
+RetroAchievements is connected	RetroAchievements está conectado
+Your own tabs	Tus pestañas
+Tabs with the games and apps you choose.	Pestañas con los juegos y aplicaciones que elijas.
+Add to a tab	Añadir a una pestaña
+Press X on a game or an app and choose Add to a tab	Pulsa X en un juego o aplicación y elige «Añadir a una pestaña»
+Then press X on a game or an app and choose Add to a tab.	Después pulsa X en un juego o aplicación y elige «Añadir a una pestaña».
+Tab name	Nombre de la pestaña
+This tab already exists	Esta pestaña ya existe
+New tab…	Nueva pestaña…
+Taken off the tab: 	Quitado de la pestaña: 
+Added to the tab: 	Añadido a la pestaña: 
+The tab is ready: 	Pestaña creada: 
+Icon, name and removal.	Icono, nombre y eliminación.
+Remove the tab	Eliminar la pestaña
+The games and apps stay where they are. Remove this tab?	Los juegos y aplicaciones se quedan donde están. ¿Eliminar esta pestaña?
+Gamepad	Mando
+Star	Estrella
+Film	Cine
+Globe	Globo
+Moon	Luna
+Palette	Paleta
+Icon	Icono

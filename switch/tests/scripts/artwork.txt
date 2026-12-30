@@ -8,7 +8,7 @@ expect game:0100
 shot big_cover
 press x
 wait 0.4
-press down 4
+press down 5
 expect panel=Artwork
 press a
 wait 0.4
@@ -36,7 +36,7 @@ wait 0.4
 # background: the menu shows the candidate at once
 press x
 wait 0.4
-press down 4
+press down 5
 press a
 wait 0.4
 press down
@@ -60,7 +60,7 @@ shot picked_background
 # film
 press x
 wait 0.4
-press down 4
+press down 5
 press a
 wait 0.4
 press down 2
@@ -90,7 +90,7 @@ wait 0.6
 refute film
 press x
 wait 0.4
-press down 5
+press down 6
 expect panel=Watch
 press a
 wait 0.6
@@ -100,7 +100,7 @@ wait 0.6
 # another name, nothing found, then a failing download
 press x
 wait 0.4
-press down 4
+press down 5
 press a
 wait 0.4
 press a

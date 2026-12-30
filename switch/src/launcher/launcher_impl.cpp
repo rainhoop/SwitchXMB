@@ -681,12 +681,14 @@ struct Launcher::Impl {
     TrophyPage games;
     TrophyPage game;  // the one that is open
     std::string name;
-    bool games_due = false;  // asked for, not answered yet
+    bool games_due = true;  // not answered yet
     bool game_due = false;
     std::vector<TrophyRow> news;  // to be shown one after another
     float news_time = 0.0f;       // of the first one, 0 = not begun
     float ask_in = 2.0f;          // seconds until the new ones are asked for, < 0 = done
     int tries = 0;
+    float seen_for = 0.0f;  // how long the cursor stands on the column
+    bool check = false;     // the account was typed just now: say whether it is accepted
   } trophies;
   struct Fetch {
     std::uint64_t id = 0;
@@ -2044,12 +2046,20 @@ struct Launcher::Impl {
     add("game", S("Игра", "Game"), sys("categories/icon_category_game"), game_items(),
         titles_ready ? S("Установленных игр нет", "No games installed")
                      : S("Загрузка…", "Loading…"));
+    for (const Library::Tab& tab : library.tabs()) {
+      add(("tab:" + tab.name).c_str(), tab.name, sys(tab.icon.c_str()), tab_items(tab),
+          S("Нажмите X на игре или приложении и выберите «На вкладку»",
+            "Press X on a game or an app and choose Add to a tab"));
+    }
     if (settings.rom_tabs != 0) {
       for (int n = 0; n < static_cast<int>(rom_systems().size()); ++n) {
         if (rom_off(n)) continue;
         std::vector<Item> found = rom_items(n);
         if (!found.empty()) add(rom_column(n).c_str(), rom_systems()[static_cast<std::size_t>(n)].name, rom_icon(n), std::move(found));
       }
+    }
+    if (trophies_on() && settings.show_trophies != 0) {
+      add("trophies", S("Трофеи", "Trophies"), sys("xmb/trophy"), trophy_games(), trophy_trouble(trophies.games, trophies.games_due));
     }
     for (const Section& section : sections) {
       Icon icon = section.icon.empty() ? sys("icon_files_folder") : Icon{section.icon};
@@ -3937,11 +3947,17 @@ struct Launcher::Impl {
     old.value = settings.rom_tabs != 0 ? S("Вкл.", "On") : S("Выкл.", "Off");
     out.push_back(std::move(old));
     Item cups = folder("trophy-setup", "RetroAchievements",
-                       S("Ваши трофеи в играх старых консолей, раздел «Трофеи» в колонке «Игра».",
-                         "Your trophies in games of older consoles, as Trophies in the Game column."),
+                       S("Ваши трофеи в играх старых консолей, на отдельной вкладке.",
+                         "Your trophies in games of older consoles, on a tab of their own."),
                        dot, &Impl::trophy_settings);
     cups.value = trophies_on() ? settings.trophy_user : S("Выкл.", "Off");
     out.push_back(std::move(cups));
+    Item own = folder("tabs", S("Свои вкладки", "Your own tabs"),
+                      S("Вкладки с играми и приложениями, которые вы выберете.",
+                        "Tabs with the games and apps you choose."),
+                      dot, &Impl::tab_settings);
+    own.value = std::to_string(library.tabs().size());
+    out.push_back(std::move(own));
     out.push_back(toggle("logs", S("Журналы", "Logs"),
                          S("Записи о работе меню и сбоях, в /switch/SwitchXMB/logs: три файла.",
                            "Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files."),
@@ -4029,6 +4045,9 @@ struct Launcher::Impl {
     move.label = S("Переместить в папку", "Move to folder");
     move.more = [this, id] { return folder_options(id); };
     out.push_back(std::move(move));
+    char row[24];
+    std::snprintf(row, sizeof(row), "%016llx", static_cast<unsigned long long>(id));
+    out.push_back(tab_option(row));
     Option sort;
     sort.label = S("Упорядочить", "Sort by");
     sort.more = [this] { return sort_options(); };
@@ -4049,6 +4068,132 @@ struct Launcher::Impl {
     }});
     out.push_back({S("Информация", "Information"), [this, id] { show_title_info(id); }});
     out.push_back({S("Удалить с консоли", "Delete from console"), [this, id] { delete_title(id); }});
+    return out;
+  }
+
+  // --------------------------------------------------- tabs of the user's own
+  std::vector<Item> tab_items(const Library::Tab& tab) {
+    std::vector<Item> out;
+    for (const std::string& row : tab.rows) {
+      if (row.starts_with("app:")) {
+        const auto app = std::find_if(homebrew.begin(), homebrew.end(), [&](const HomebrewInfo& one) { return row.compare(4, std::string::npos, one.path) == 0; });
+        if (app != homebrew.end()) out.push_back(app_item(*app));
+      } else if (row.starts_with("rom:")) {
+        const Rom* rom = find_rom(std::strtoull(row.c_str() + 4, nullptr, 16));
+        if (rom != nullptr && !library.hidden(rom->id)) out.push_back(rom_item(*rom, rom_systems()[static_cast<std::size_t>(rom->system)].name));
+      } else {
+        const TitleInfo* title = find_title(std::strtoull(row.c_str(), nullptr, 16));
+        if (title != nullptr && !library.hidden(title->id)) out.push_back(title_item(*title));
+      }
+    }
+    return out;
+  }
+  // Asks for a name; "" when there is no new tab.
+  std::string new_tab() {
+    std::string text;
+    if (!platform.keyboard(S("Название вкладки", "Tab name"), text)) return {};
+    text = Library::clean_folder_name(text);
+    if (text.empty()) return {};
+    if (library.add_tab(text)) return text;
+    show_notice(S("Такая вкладка уже есть", "This tab already exists"));
+    return {};
+  }
+  // `row` is the key of a game or an app.
+  Option tab_option(const std::string& row) {
+    Option out;
+    out.label = S("На вкладку", "Add to a tab");
+    out.more = [this, row] {
+      Options rows;
+      for (const Library::Tab& tab : library.tabs()) {
+        const bool there = tab.has(row);
+        Option one{tab.name, [this, row, name = tab.name, there] {
+          library.set_on_tab(name, row, !there);
+          library_changed();
+          show_notice((there ? S("Убрано с вкладки: ", "Taken off the tab: ") : S("Добавлено на вкладку: ", "Added to the tab: ")) + name);
+        }};
+        one.checked = there;
+        rows.push_back(std::move(one));
+      }
+      rows.push_back({S("Новая вкладка…", "New tab…"), [this, row] {
+        const std::string name = new_tab();
+        if (name.empty()) return;
+        library.set_on_tab(name, row, true);
+        library_changed();
+        show_notice(S("Добавлено на вкладку: ", "Added to the tab: ") + name);
+      }});
+      return rows;
+    };
+    return out;
+  }
+  Options tab_icon_options(const std::string& name, const std::string& now) {
+    const std::array<std::pair<const char*, std::string>, 9> kinds{{
+        {"icon_files_folder", S("Папка", "Folder")},
+        {"categories/icon_category_game", S("Геймпад", "Gamepad")},
+        {"xmb/star", S("Звезда", "Star")},
+        {"xmb/apps", S("Приложения", "Apps")},
+        {"categories/icon_category_music", S("Музыка", "Music")},
+        {"ps3/movies", S("Кино", "Film")},
+        {"xmb/globe", S("Глобус", "Globe")},
+        {"xmb/moon", S("Луна", "Moon")},
+        {"xmb/palette", S("Палитра", "Palette")}}};
+    Options out;
+    for (const auto& [icon, label] : kinds) {
+      Option one{label, [this, name, icon = std::string(icon)] {
+        library.set_tab_icon(name, icon);
+        library_changed();
+      }};
+      one.checked = now == icon;
+      out.push_back(std::move(one));
+    }
+    return out;
+  }
+  Options tab_options(const std::string& name, const std::string& icon) {
+    Options out;
+    Option look;
+    look.label = S("Значок", "Icon");
+    look.more = [this, name, icon] { return tab_icon_options(name, icon); };
+    out.push_back(std::move(look));
+    out.push_back({S("Переименовать", "Rename"), [this, name] {
+      std::string to = name;
+      if (!platform.keyboard(S("Название вкладки", "Tab name"), to)) return;
+      to = Library::clean_folder_name(to);
+      if (to.empty() || to == name) return;
+      if (!library.rename_tab(name, to)) return show_notice(S("Такая вкладка уже есть", "This tab already exists"));
+      library_changed();
+    }});
+    out.push_back({S("Удалить вкладку", "Remove the tab"), [this, name] {
+      confirm(S("Игры и приложения останутся на своих местах. Удалить эту вкладку?", "The games and apps stay where they are. Remove this tab?"),
+              S("Удалить", "Remove"), [this, name] {
+        library.remove_tab(name);
+        library_changed();
+      });
+    }});
+    return out;
+  }
+  std::vector<Item> tab_settings() {
+    std::vector<Item> out;
+    out.push_back(action("new-tab", S("Новая вкладка…", "New tab…"),
+                         S("Затем нажмите X на игре или приложении и выберите «На вкладку».",
+                           "Then press X on a game or an app and choose Add to a tab."),
+                         sys("ps3/add"), [this] {
+      const std::string name = new_tab();
+      if (name.empty()) return;
+      library_changed();
+      show_notice(S("Вкладка создана: ", "The tab is ready: ") + name);
+    }));
+    for (const Library::Tab& tab : library.tabs()) {
+      const auto options = [this, name = tab.name, icon = tab.icon] { return tab_options(name, icon); };
+      Item item = action(("own-tab:" + tab.name).c_str(), tab.name, S("Значок, название и удаление.", "Icon, name and removal."),
+                         sys(tab.icon.c_str()), [this, options, name = tab.name] {
+        Panel panel;
+        panel.title = name;
+        panel.options = options();
+        open_panel(std::move(panel));
+      });
+      item.value = std::to_string(tab_items(tab).size());
+      item.options = options;
+      out.push_back(std::move(item));
+    }
     return out;
   }
 
@@ -4853,7 +4998,6 @@ struct Launcher::Impl {
       };
       out.push_back(std::move(item));
     }
-    if (trophies_on()) out.push_back(trophy_folder());
     library.sort(loose, settings.sort);
     for (const TitleInfo& title : loose) out.push_back(title_item(title));
     return out;
@@ -4879,25 +5023,6 @@ struct Launcher::Impl {
     }
     if (page.state == TrophyPage::State::failed) return S("Нет связи с retroachievements.org", "No connection to retroachievements.org");
     return S("Здесь появятся игры, в которые вы играли с RetroAchievements", "Games you played with RetroAchievements will be here");
-  }
-  Item trophy_folder() {
-    Item item;
-    item.key = "trophies";
-    item.title = S("Трофеи", "Trophies");
-    item.sub = "RetroAchievements  ·  " + settings.trophy_user;
-    if (trophies.games.points > 0) item.sub += "  ·  " + points_text(trophies.games.points);
-    item.icon = sys("xmb/trophy");
-    item.open = [this] {
-      trophies.games_due = true;  // what is known stays in sight until the answer
-      ask_trophies(TrophyAsk::games);
-      Level level;
-      level.id = "trophies";
-      level.items = trophy_games();
-      level.rebuild = [this] { return trophy_games(); };
-      level.empty = trophy_trouble(trophies.games, true);
-      return level;
-    };
-    return item;
   }
   std::string points_text(int points) const { return std::to_string(points) + S(" очк.", " pts"); }
   std::vector<Item> trophy_games() {
@@ -4964,12 +5089,15 @@ struct Launcher::Impl {
     settings.*field = text;
     trophies.games = {};
     trophies.game = {};
+    trophies.games_due = true;
     std::remove(kTrophySeen);
     settings_changed();
     if (!trophies_on()) return;
     trophies.ask_in = 0.0f;  // what is there already is not news
     trophies.tries = 0;
-    show_notice(S("Готово: Игра → Трофеи", "Done: Game → Trophies"));
+    trophies.check = true;
+    ask_trophies(TrophyAsk::games);
+    show_notice(S("Проверка имени и ключа…", "Checking the name and the key…"));
   }
   std::vector<Item> trophy_settings() {
     const Icon dot = sys("ps3/menu_drivers");
@@ -4985,6 +5113,10 @@ struct Launcher::Impl {
                       [this] { set_trophy_user(&Settings::trophy_key, S("Ключ Web API", "Web API key")); });
     key.value = settings.trophy_key.empty() ? S("Не указан", "Not set") : S("Указан", "Set");
     out.push_back(std::move(key));
+    out.push_back(toggle("trophy-tab", S("Вкладка «Трофеи»", "Trophies tab"),
+                         S("Ваши игры с RetroAchievements и их достижения.",
+                           "Your games with RetroAchievements and their achievements."),
+                         dot, &Settings::show_trophies));
     out.push_back(toggle("trophy-news", S("Новые трофеи", "New trophies"),
                          S("Показывает полученные трофеи, когда вы возвращаетесь из игры в меню.",
                            "Shows the trophies you earned when you come back from a game to the menu."),
@@ -4996,6 +5128,11 @@ struct Launcher::Impl {
       trophies.ask_in -= dt;
       if (trophies.ask_in < 0.0f) ask_trophies(TrophyAsk::recent);
     }
+    // Asked for when the cursor comes to rest on the column.
+    const bool here = trophies_on() && !booting && !locked && !columns.empty() && columns[static_cast<std::size_t>(category)].id == "trophies";
+    const float before = trophies.seen_for;
+    trophies.seen_for = here ? before + dt : 0.0f;
+    if (before < 0.3f && trophies.seen_for >= 0.3f) ask_trophies(TrophyAsk::games);
     TrophyPage page;
     while (platform.trophy_page(page)) {
       if (page.ask == TrophyAsk::recent) {
@@ -5006,9 +5143,13 @@ struct Launcher::Impl {
       if (!all && page.game != trophies.game.game) continue;  // another one is open by now
       TrophyPage& mine = all ? trophies.games : trophies.game;
       (all ? trophies.games_due : trophies.game_due) = false;
+      if (all && std::exchange(trophies.check, false)) {
+        if (page.state == TrophyPage::State::ready) show_notice(S("RetroAchievements подключён", "RetroAchievements is connected"));
+        else message("RetroAchievements", trophy_trouble(page, false));
+      }
       if (page.state == TrophyPage::State::ready || mine.rows.empty()) mine = std::move(page);
       for (Level& level : stack) {
-        if (level.id == (all ? "trophies" : "trophy-list")) level.empty = trophy_trouble(mine, false);
+        if (!all && level.id == "trophy-list") level.empty = trophy_trouble(mine, false);
       }
       refresh();
     }
@@ -5023,7 +5164,7 @@ struct Launcher::Impl {
       }
       came = true;
     }
-    if (came && !stack.empty() && stack.back().id.starts_with("troph")) refresh();
+    if (came && (here || (!stack.empty() && stack.back().id == "trophy-list"))) refresh();
     if (trophies.news.empty() || booting || locked) return;
     if (trophies.news_time == 0.0f) platform.play(Sound::trophy);
     trophies.news_time += dt;
@@ -5112,51 +5253,53 @@ struct Launcher::Impl {
     std::fclose(file);
   }
 
+  Item app_item(const HomebrewInfo& app) {
+    Item item;
+    item.key = "app:" + app.path;
+    item.title = app.name;
+    item.sub = app.author;
+    if (!app.version.empty()) item.sub += (item.sub.empty() ? "" : "  ·  ") + app.version;
+    const bool here = running_app() == app.path;
+    item.running = here;
+    if (here) item.sub = S("Приостановлено", "Suspended") + (item.sub.empty() ? "" : "  ·  " + item.sub);
+    item.icon = app.icon.empty() ? sys("xmb/apps") : Icon{app.icon, false, true};
+    item.act = [this, path = app.path] { launch_homebrew(path); };
+    item.options = [this, app] {
+      Options options;
+      const bool here = running_app() == app.path;
+      options.push_back({here ? S("Продолжить", "Resume") : S("Запустить", "Start"), [this, path = app.path] {
+        launch_homebrew(path);
+      }});
+      if (here) {
+        options.push_back({S("Закрыть", "Close"), [this] { close_running(); }});
+      } else if (homebrew_host() != 0) {
+        options.push_back({S("Запустить с малой памятью", "Start with little memory"), [this, path = app.path] {
+          launch_small(path);
+        }});
+      }
+      options.push_back({S("Информация", "Information"), [this, app] {
+        Dialog box;
+        box.icon = app.icon.empty() ? sys("xmb/apps") : Icon{app.icon, false, true};
+        box.rows = {{S("Название", "Title"), app.name},
+                    {S("Автор", "Author"), app.author},
+                    {S("Версия", "Version"), app.version},
+                    {S("Файл", "File"), app.path}};
+        std::erase_if(box.rows, [](const auto& row) { return row.second.empty(); });
+        open_dialog(std::move(box));
+      }});
+      options.push_back(tab_option("app:" + app.path));
+      Option sort;
+      sort.label = S("Упорядочить", "Sort by");
+      sort.more = [this] { return app_sort_options(); };
+      options.push_back(std::move(sort));
+      return options;
+    };
+    return item;
+  }
   std::vector<Item> app_items() {
     std::vector<Item> out;
     sort_apps();
-    for (const HomebrewInfo& app : homebrew) {
-      Item item;
-      item.key = "app:" + app.path;
-      item.title = app.name;
-      item.sub = app.author;
-      if (!app.version.empty()) item.sub += (item.sub.empty() ? "" : "  ·  ") + app.version;
-      const bool here = running_app() == app.path;
-      item.running = here;
-      if (here) item.sub = S("Приостановлено", "Suspended") + (item.sub.empty() ? "" : "  ·  " + item.sub);
-      item.icon = app.icon.empty() ? sys("xmb/apps") : Icon{app.icon, false, true};
-      item.act = [this, path = app.path] { launch_homebrew(path); };
-      item.options = [this, app] {
-        Options options;
-        const bool here = running_app() == app.path;
-        options.push_back({here ? S("Продолжить", "Resume") : S("Запустить", "Start"), [this, path = app.path] {
-          launch_homebrew(path);
-        }});
-        if (here) {
-          options.push_back({S("Закрыть", "Close"), [this] { close_running(); }});
-        } else if (homebrew_host() != 0) {
-          options.push_back({S("Запустить с малой памятью", "Start with little memory"), [this, path = app.path] {
-            launch_small(path);
-          }});
-        }
-        options.push_back({S("Информация", "Information"), [this, app] {
-          Dialog box;
-          box.icon = app.icon.empty() ? sys("xmb/apps") : Icon{app.icon, false, true};
-          box.rows = {{S("Название", "Title"), app.name},
-                      {S("Автор", "Author"), app.author},
-                      {S("Версия", "Version"), app.version},
-                      {S("Файл", "File"), app.path}};
-          std::erase_if(box.rows, [](const auto& row) { return row.second.empty(); });
-          open_dialog(std::move(box));
-        }});
-        Option sort;
-        sort.label = S("Упорядочить", "Sort by");
-        sort.more = [this] { return app_sort_options(); };
-        options.push_back(std::move(sort));
-        return options;
-      };
-      out.push_back(std::move(item));
-    }
+    for (const HomebrewInfo& app : homebrew) out.push_back(app_item(app));
     return out;
   }
 
@@ -5298,6 +5441,7 @@ struct Launcher::Impl {
       library.set_favorite(id, !library.favorite(id));
       library_changed();
     }});
+    out.push_back(tab_option(rom_key(id)));
     const std::vector<Emulator> able = emulators(rom->system);
     if (able.size() > 1) {
       Option choice;

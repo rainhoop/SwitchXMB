@@ -6,11 +6,9 @@ wait 0.6
 shot trophy_news
 wait 5
 expect game:all
-press down
+press right
 settle
-expect game:trophies
-press a
-settle
+wait 0.5
 called trophies 0 0 Tester
 expect trophies:trophy-game:1
 wait 0.5
@@ -18,12 +16,12 @@ shot trophy_games
 press a
 settle
 called trophies 1 1 Tester
-expect trophy-list:trophy:101
+expect trophies/trophy-list:trophy:101
 wait 0.5
 shot trophy_list
 press down 2
 settle
-expect trophy-list:trophy:103
+expect trophies/trophy-list:trophy:103
 press a
 wait 0.6
 expect dialog
@@ -34,6 +32,48 @@ refute dialog
 press b
 settle
 expect trophies:trophy-game:1
-press b
+# the tab can be hidden
+press left 2
 settle
-expect game:trophies
+press down 10
+settle
+expect settings:columns
+press a
+settle
+press down 8
+settle
+expect settings/columns:trophy-setup
+press a
+settle
+press down 2
+settle
+expect settings/columns/trophy-setup:trophy-tab
+shot trophy_settings
+press a
+settle
+press down
+press a
+settle
+press b 2
+settle
+press right 2
+settle
+expect apps:
+press left 2
+settle
+# a wrong key is said at once
+expect settings:columns
+press a
+settle
+press down 8
+settle
+press a
+settle
+press down
+settle
+expect settings/columns/trophy-setup:trophy-key
+type wrong
+press a
+wait 1
+expect dialog
+shot trophy_wrong

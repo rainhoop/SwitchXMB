@@ -68,6 +68,7 @@ constexpr Field kFields[] = {
     {"photo_tab", &Settings::show_photo, 0, 1},
     {"music_tab", &Settings::show_music, 0, 1},
     {"rom_tabs", &Settings::rom_tabs, 0, 1},
+    {"trophy_tab", &Settings::show_trophies, 0, 1},
     {"rom_covers", &Settings::rom_covers, 0, 1},
     {"trophy_news", &Settings::trophy_news, 0, 1},
     {"logs", &Settings::logs, 0, 1},

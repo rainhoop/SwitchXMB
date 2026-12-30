@@ -817,7 +817,6 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	Un altro gioco…
 Another game	Un altro gioco
 Nothing for this name. Similar games: see Another game	Niente per questo nome. Giochi simili in "Un altro gioco"
-Your trophies in games of older consoles, as Trophies in the Game column.	I tuoi trofei nei giochi delle vecchie console, in "Trofei" nella colonna Gioco.
 You have earned a trophy	Hai ottenuto un trofeo
 RetroAchievements did not accept the name or the key. Check them in the settings.	RetroAchievements non ha accettato il nome o la chiave. Controllali nelle impostazioni.
 No connection to retroachievements.org	Nessuna connessione a retroachievements.org
@@ -827,7 +826,6 @@ Trophies	Trofei
 Points	Punti
 Earned	Ottenuto
 Not yet	Non ancora
-Done: Game → Trophies	Fatto: Gioco → Trofei
 User name	Nome utente
 As on retroachievements.org.	Come su retroachievements.org.
 RetroAchievements user name	Nome su RetroAchievements
@@ -836,3 +834,29 @@ retroachievements.org → Settings → Keys. The password is not needed.	retroac
 New trophies	Nuovi trofei
 Shows the trophies you earned when you come back from a game to the menu.	Mostra i trofei ottenuti quando torni da un gioco al menu.
 Task	Obiettivo
+Your trophies in games of older consoles, on a tab of their own.	I tuoi trofei nei giochi delle vecchie console, in una scheda propria.
+Trophies tab	Scheda Trofei
+Your games with RetroAchievements and their achievements.	I tuoi giochi con RetroAchievements e i loro obiettivi.
+Checking the name and the key…	Controllo del nome e della chiave…
+RetroAchievements is connected	RetroAchievements è collegato
+Your own tabs	Le tue schede
+Tabs with the games and apps you choose.	Schede con i giochi e le app che scegli.
+Add to a tab	Aggiungi a una scheda
+Press X on a game or an app and choose Add to a tab	Premi X su un gioco o un’app e scegli "Aggiungi a una scheda"
+Then press X on a game or an app and choose Add to a tab.	Poi premi X su un gioco o un’app e scegli "Aggiungi a una scheda".
+Tab name	Nome della scheda
+This tab already exists	Questa scheda esiste già
+New tab…	Nuova scheda…
+Taken off the tab: 	Tolto dalla scheda: 
+Added to the tab: 	Aggiunto alla scheda: 
+The tab is ready: 	Scheda creata: 
+Icon, name and removal.	Icona, nome e rimozione.
+Remove the tab	Rimuovi la scheda
+The games and apps stay where they are. Remove this tab?	I giochi e le app restano dove sono. Rimuovere questa scheda?
+Gamepad	Gamepad
+Star	Stella
+Film	Film
+Globe	Globo
+Moon	Luna
+Palette	Tavolozza
+Icon	Icona

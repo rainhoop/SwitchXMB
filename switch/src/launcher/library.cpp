@@ -107,6 +107,17 @@ void Library::load() {
       }
       continue;
     }
+    if (key == "tab" || key == "on") {
+      char* rest = std::strchr(value, '|');
+      if (rest == nullptr) continue;
+      *rest++ = '\0';
+      if (key == "on") {
+        set_on_tab(value, rest, true);
+      } else if (add_tab(value)) {
+        tabs_.back().icon = rest;
+      }
+      continue;
+    }
     char* end = nullptr;
     const std::uint64_t id = std::strtoull(value, &end, 16);
     if (id == 0) continue;
@@ -140,6 +151,12 @@ bool Library::save() const {
   for (const auto& [id, name] : folder_of_) {
     ok = std::fprintf(file, "in=%016llx|%s\n",
                       static_cast<unsigned long long>(id), name.c_str()) > 0 && ok;
+  }
+  for (const Tab& tab : tabs_) {
+    ok = std::fprintf(file, "tab=%s|%s\n", tab.name.c_str(), tab.icon.c_str()) > 0 && ok;
+    for (const std::string& row : tab.rows) {
+      ok = std::fprintf(file, "on=%s|%s\n", tab.name.c_str(), row.c_str()) > 0 && ok;
+    }
   }
   ok = std::fclose(file) == 0 && ok;
   if (!ok) {
@@ -192,6 +209,44 @@ bool Library::rename_folder(const std::string& from, const std::string& raw) {
 void Library::remove_folder(const std::string& name) {
   std::erase(folders_, name);
   std::erase_if(folder_of_, [&](const auto& entry) { return entry.second == name; });
+}
+
+bool Library::Tab::has(const std::string& row) const {
+  return std::find(rows.begin(), rows.end(), row) != rows.end();
+}
+
+Library::Tab* Library::find_tab(const std::string& name) {
+  const auto found = std::find_if(tabs_.begin(), tabs_.end(), [&](const Tab& tab) { return tab.name == name; });
+  return found == tabs_.end() ? nullptr : &*found;
+}
+
+bool Library::add_tab(const std::string& raw) {
+  const std::string name = clean_folder_name(raw);
+  if (name.empty() || find_tab(name) != nullptr) return false;
+  tabs_.push_back({name, "icon_files_folder", {}});
+  return true;
+}
+
+bool Library::rename_tab(const std::string& from, const std::string& raw) {
+  const std::string to = clean_folder_name(raw);
+  Tab* tab = find_tab(from);
+  if (tab == nullptr || to.empty() || find_tab(to) != nullptr) return false;
+  tab->name = to;
+  return true;
+}
+
+void Library::remove_tab(const std::string& name) {
+  std::erase_if(tabs_, [&](const Tab& tab) { return tab.name == name; });
+}
+
+void Library::set_tab_icon(const std::string& name, const std::string& icon) {
+  if (Tab* tab = find_tab(name)) tab->icon = icon;
+}
+
+void Library::set_on_tab(const std::string& name, const std::string& row, bool value) {
+  Tab* tab = find_tab(name);
+  if (tab == nullptr || row.empty() || tab->has(row) == value) return;
+  value ? tab->rows.push_back(row) : (void)std::erase(tab->rows, row);
 }
 
 void Library::sort(std::vector<TitleInfo>& titles, int mode) const {

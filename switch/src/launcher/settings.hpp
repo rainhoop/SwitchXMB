@@ -60,6 +60,7 @@ struct Settings {
   int show_photo = 1;
   int show_music = 1;
   int rom_tabs = 0;           // tabs of older consoles, for the files in /roms
+  int show_trophies = 1;      // the column, once there is an account
   int trophy_news = 1;        // new trophies are shown on the way back to the menu
   int rom_covers = 1;         // looked for on the internet when there is none
   std::string rom_off;        // consoles without a tab, "nes,psp"

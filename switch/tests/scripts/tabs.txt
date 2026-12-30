@@ -1,0 +1,119 @@
+# Tabs of the user's own: made in the settings or from a game, filled, changed, removed.
+settle
+expect game:all
+press left
+settle
+press down 10
+settle
+expect settings:columns
+press a
+settle
+press down 9
+settle
+expect settings/columns:tabs
+press a
+settle
+expect settings/columns/tabs:new-tab
+type Evening
+press a
+settle
+press down
+settle
+expect settings/columns/tabs:own-tab:Evening
+press a
+wait 0.6
+shot tab_options
+press a
+wait 0.4
+press down 2
+wait 0.4
+shot tab_icons
+press a
+settle
+shot tab_settings
+press b 2
+settle
+press right 2
+settle
+expect tab:Evening:
+wait 0.4
+shot tab_empty
+# a game
+press left
+settle
+press down
+settle
+shot tab_game
+press x
+wait 0.5
+press down 3
+wait 0.4
+shot tab_add
+press a
+wait 0.5
+press a
+wait 0.5
+press right
+settle
+wait 0.6
+shot tab_one
+# an app, on a new tab
+press right
+settle
+expect apps:
+press x
+wait 0.5
+press down 2
+wait 0.3
+press a
+wait 0.5
+press down
+wait 0.3
+type Tools
+press a
+settle
+press left
+settle
+expect tab:Tools:app
+wait 0.5
+shot tab_app
+# off again
+press x
+wait 0.5
+press down 2
+press a
+wait 0.5
+press down
+press a
+settle
+expect tab:Tools:
+# and the tab goes
+press left 3
+settle
+expect settings:columns
+press a
+settle
+press down 9
+settle
+expect settings/columns:tabs
+press a
+settle
+press down 2
+settle
+expect settings/columns/tabs:own-tab:Tools
+press x
+wait 0.5
+press down 2
+press a
+wait 0.6
+expect dialog
+shot tab_remove
+press left
+wait 0.3
+press a
+settle
+press b 2
+settle
+press right 3
+settle
+expect apps:

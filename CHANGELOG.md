@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.10
+
+- Your own tabs: press X on a game or an app and choose "Add to a tab", or make one in the settings under "Your own
+  tabs". Every tab has its own name and icon
+- Trophies have a tab of their own. It can be switched off in the settings under "RetroAchievements"
+- The menu says at once whether RetroAchievements accepts the name and the key you typed
+
 ## 1.16.9
 
 - Trophies: your RetroAchievements games, their progress and achievements in the Game column. Add your name and Web API

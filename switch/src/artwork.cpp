@@ -824,6 +824,7 @@ struct ArtService::Impl {
         page.rows.push_back(std::move(row));
       }
     }
+    if (page.state == TrophyPage::State::ready) log_line("[art] trophies: answer %d, %d rows", static_cast<int>(job.ask), static_cast<int>(page.rows.size()));
     if (stopping) return;
     const std::lock_guard lock(mutex);
     if (job.ask != TrophyAsk::recent) badges.clear();  // of the page before

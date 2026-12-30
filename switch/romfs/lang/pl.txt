@@ -817,7 +817,6 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	Inna gra…
 Another game	Inna gra
 Nothing for this name. Similar games: see Another game	Nic dla tej nazwy. Podobne gry są w „Inna gra”
-Your trophies in games of older consoles, as Trophies in the Game column.	Twoje trofea z gier na starsze konsole, w „Trofea” w kolumnie Gra.
 You have earned a trophy	Zdobyto trofeum
 RetroAchievements did not accept the name or the key. Check them in the settings.	RetroAchievements odrzuciło nazwę lub klucz. Sprawdź je w ustawieniach.
 No connection to retroachievements.org	Brak połączenia z retroachievements.org
@@ -827,7 +826,6 @@ Trophies	Trofea
 Points	Punkty
 Earned	Zdobyto
 Not yet	Jeszcze nie
-Done: Game → Trophies	Gotowe: Gra → Trofea
 User name	Nazwa użytkownika
 As on retroachievements.org.	Jak na retroachievements.org.
 RetroAchievements user name	Nazwa w RetroAchievements
@@ -836,3 +834,29 @@ retroachievements.org → Settings → Keys. The password is not needed.	retroac
 New trophies	Nowe trofea
 Shows the trophies you earned when you come back from a game to the menu.	Pokazuje zdobyte trofea po powrocie z gry do menu.
 Task	Zadanie
+Your trophies in games of older consoles, on a tab of their own.	Twoje trofea z gier na starsze konsole, na osobnej karcie.
+Trophies tab	Karta Trofea
+Your games with RetroAchievements and their achievements.	Twoje gry z RetroAchievements i ich osiągnięcia.
+Checking the name and the key…	Sprawdzanie nazwy i klucza…
+RetroAchievements is connected	RetroAchievements jest połączone
+Your own tabs	Własne karty
+Tabs with the games and apps you choose.	Karty z wybranymi grami i aplikacjami.
+Add to a tab	Dodaj do karty
+Press X on a game or an app and choose Add to a tab	Naciśnij X na grze lub aplikacji i wybierz „Dodaj do karty”
+Then press X on a game or an app and choose Add to a tab.	Potem naciśnij X na grze lub aplikacji i wybierz „Dodaj do karty”.
+Tab name	Nazwa karty
+This tab already exists	Ta karta już istnieje
+New tab…	Nowa karta…
+Taken off the tab: 	Usunięto z karty: 
+Added to the tab: 	Dodano do karty: 
+The tab is ready: 	Utworzono kartę: 
+Icon, name and removal.	Ikona, nazwa i usuwanie.
+Remove the tab	Usuń kartę
+The games and apps stay where they are. Remove this tab?	Gry i aplikacje zostaną na swoich miejscach. Usunąć tę kartę?
+Gamepad	Gamepad
+Star	Gwiazda
+Film	Film
+Globe	Globus
+Moon	Księżyc
+Palette	Paleta
+Icon	Ikona
