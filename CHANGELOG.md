@@ -3,6 +3,12 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.16.9
+
+- Trophies: your RetroAchievements games, their progress and achievements in the Game column. Add your name and Web API
+  key in the settings under "RetroAchievements"
+- Coming back from a game, the menu shows the trophies you have just earned
+
 ## 1.16.8
 
 - The search for covers, backgrounds and films no longer takes a sequel or a spin-off for the game: "Minecraft" used to

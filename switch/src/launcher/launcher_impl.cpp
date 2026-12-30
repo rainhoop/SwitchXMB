@@ -677,6 +677,17 @@ struct Launcher::Impl {
     bool more = false;
   };
   std::optional<Picker> picker;
+  struct Trophies {
+    TrophyPage games;
+    TrophyPage game;  // the one that is open
+    std::string name;
+    bool games_due = false;  // asked for, not answered yet
+    bool game_due = false;
+    std::vector<TrophyRow> news;  // to be shown one after another
+    float news_time = 0.0f;       // of the first one, 0 = not begun
+    float ask_in = 2.0f;          // seconds until the new ones are asked for, < 0 = done
+    int tries = 0;
+  } trophies;
   struct Fetch {
     std::uint64_t id = 0;
     ArtKind kind = ArtKind::icon;
@@ -2211,6 +2222,8 @@ struct Launcher::Impl {
               S("Сбросить", "Restore"), [this] {
         Settings fresh;
         fresh.steamgriddb_key = settings.steamgriddb_key;
+        fresh.trophy_user = settings.trophy_user;
+        fresh.trophy_key = settings.trophy_key;
         fresh.active_user = settings.active_user;
         settings = fresh;
         settings_changed();
@@ -3923,6 +3936,12 @@ struct Launcher::Impl {
                       dot, &Impl::rom_settings);
     old.value = settings.rom_tabs != 0 ? S("Вкл.", "On") : S("Выкл.", "Off");
     out.push_back(std::move(old));
+    Item cups = folder("trophy-setup", "RetroAchievements",
+                       S("Ваши трофеи в играх старых консолей, раздел «Трофеи» в колонке «Игра».",
+                         "Your trophies in games of older consoles, as Trophies in the Game column."),
+                       dot, &Impl::trophy_settings);
+    cups.value = trophies_on() ? settings.trophy_user : S("Выкл.", "Off");
+    out.push_back(std::move(cups));
     out.push_back(toggle("logs", S("Журналы", "Logs"),
                          S("Записи о работе меню и сбоях, в /switch/SwitchXMB/logs: три файла.",
                            "Notes about the menu and its crashes, in /switch/SwitchXMB/logs: three files."),
@@ -4834,9 +4853,198 @@ struct Launcher::Impl {
       };
       out.push_back(std::move(item));
     }
+    if (trophies_on()) out.push_back(trophy_folder());
     library.sort(loose, settings.sort);
     for (const TitleInfo& title : loose) out.push_back(title_item(title));
     return out;
+  }
+
+  // ------------------------------------------------------------ trophies
+  static constexpr const char* kTrophySeen = XMB_DATA_DIR "/cache/trophies.txt";  // when the newest known one was earned
+  static constexpr float kTrophyNews = 4.5f;
+  bool trophies_on() const { return !settings.trophy_user.empty() && !settings.trophy_key.empty(); }
+  static Icon trophy_icon(const std::string& path) {
+    Icon icon{path, false, true};
+    icon.blank = "xmb/trophy";
+    return icon;
+  }
+  void ask_trophies(TrophyAsk what, int game = 0) {
+    platform.trophy_ask(what, game, settings.trophy_user, settings.trophy_key);
+  }
+  std::string trophy_trouble(const TrophyPage& page, bool due) const {
+    if (due) return S("Загрузка списка…", "Loading the list…");
+    if (page.state == TrophyPage::State::denied) {
+      return S("RetroAchievements не принял имя или ключ. Проверьте их в настройках.",
+               "RetroAchievements did not accept the name or the key. Check them in the settings.");
+    }
+    if (page.state == TrophyPage::State::failed) return S("Нет связи с retroachievements.org", "No connection to retroachievements.org");
+    return S("Здесь появятся игры, в которые вы играли с RetroAchievements", "Games you played with RetroAchievements will be here");
+  }
+  Item trophy_folder() {
+    Item item;
+    item.key = "trophies";
+    item.title = S("Трофеи", "Trophies");
+    item.sub = "RetroAchievements  ·  " + settings.trophy_user;
+    if (trophies.games.points > 0) item.sub += "  ·  " + points_text(trophies.games.points);
+    item.icon = sys("xmb/trophy");
+    item.open = [this] {
+      trophies.games_due = true;  // what is known stays in sight until the answer
+      ask_trophies(TrophyAsk::games);
+      Level level;
+      level.id = "trophies";
+      level.items = trophy_games();
+      level.rebuild = [this] { return trophy_games(); };
+      level.empty = trophy_trouble(trophies.games, true);
+      return level;
+    };
+    return item;
+  }
+  std::string points_text(int points) const { return std::to_string(points) + S(" очк.", " pts"); }
+  std::vector<Item> trophy_games() {
+    std::vector<Item> out;
+    for (const TrophyRow& game : trophies.games.rows) {
+      Item item;
+      item.key = "trophy-game:" + std::to_string(game.id);
+      item.title = game.title;
+      item.sub = game.text + "  ·  " + std::to_string(game.earned) + " / " + std::to_string(game.total);
+      item.value = std::to_string(game.total > 0 ? game.earned * 100 / game.total : 0) + "%";
+      item.icon = trophy_icon(game.icon);
+      item.open = [this, id = game.id, name = game.title] {
+        if (trophies.game.game != id) trophies.game = {};
+        trophies.game.game = id;
+        trophies.game_due = true;
+        ask_trophies(TrophyAsk::game, id);
+        Level level;
+        level.id = "trophy-list";
+        level.items = trophy_rows();
+        level.rebuild = [this] { return trophy_rows(); };
+        level.empty = trophy_trouble(trophies.game, true);
+        return level;
+      };
+      out.push_back(std::move(item));
+    }
+    return out;
+  }
+  std::vector<Item> trophy_rows() {
+    std::vector<Item> out;
+    for (const TrophyRow& one : trophies.game.rows) {
+      Item item;
+      item.key = "trophy:" + std::to_string(one.id);
+      item.title = one.title;
+      item.sub = one.text;
+      item.value = one.when.empty() ? points_text(one.points) : trophy_date(one.when);
+      item.icon = trophy_icon(one.icon);
+      item.act = [this, one] {
+        Dialog box;
+        box.icon = trophy_icon(one.icon);
+        box.rows.emplace_back(S("Название", "Title"), one.title);
+        std::string what = S("Условие", "Task");
+        for (const std::string& line : wrap(kPanel, one.text, 900.0f)) box.rows.emplace_back(std::exchange(what, {}), line);
+        box.rows.emplace_back(S("Очки", "Points"), std::to_string(one.points));
+        box.rows.emplace_back(S("Получен", "Earned"), one.when.empty() ? S("Ещё нет", "Not yet") : trophy_date(one.when));
+        box.buttons.push_back({S("ОК", "OK"), {}});
+        open_dialog(std::move(box));
+      };
+      out.push_back(std::move(item));
+    }
+    return out;
+  }
+  // "2026-12-30 18:04:11", UTC.
+  std::string trophy_date(const std::string& text) const {
+    int year = 0, month = 0, day = 0, hour = 0, minute = 0;
+    if (std::sscanf(text.c_str(), "%d-%d-%d%*c%d:%d", &year, &month, &day, &hour, &minute) != 5) return text;
+    const std::chrono::sys_days days{std::chrono::year{year} / month / day};
+    return date_text(static_cast<std::uint64_t>(days.time_since_epoch().count()) * 86400U + static_cast<std::uint64_t>(hour * 3600 + minute * 60));
+  }
+  void set_trophy_user(std::string Settings::*field, const std::string& title) {
+    std::string text = settings.*field;
+    if (!platform.keyboard(title, text)) return;
+    std::erase_if(text, [](char c) { return static_cast<unsigned char>(c) <= ' '; });
+    if (settings.*field == text) return;
+    settings.*field = text;
+    trophies.games = {};
+    trophies.game = {};
+    std::remove(kTrophySeen);
+    settings_changed();
+    if (!trophies_on()) return;
+    trophies.ask_in = 0.0f;  // what is there already is not news
+    trophies.tries = 0;
+    show_notice(S("Готово: Игра → Трофеи", "Done: Game → Trophies"));
+  }
+  std::vector<Item> trophy_settings() {
+    const Icon dot = sys("ps3/menu_drivers");
+    std::vector<Item> out;
+    Item user = action("trophy-user", S("Имя пользователя", "User name"),
+                       S("Как на сайте retroachievements.org.", "As on retroachievements.org."), dot,
+                       [this] { set_trophy_user(&Settings::trophy_user, S("Имя на RetroAchievements", "RetroAchievements user name")); });
+    user.value = settings.trophy_user.empty() ? S("Не указано", "Not set") : settings.trophy_user;
+    out.push_back(std::move(user));
+    Item key = action("trophy-key", S("Ключ Web API", "Web API key"),
+                      S("retroachievements.org → Settings → Keys. Пароль не нужен.",
+                        "retroachievements.org → Settings → Keys. The password is not needed."), dot,
+                      [this] { set_trophy_user(&Settings::trophy_key, S("Ключ Web API", "Web API key")); });
+    key.value = settings.trophy_key.empty() ? S("Не указан", "Not set") : S("Указан", "Set");
+    out.push_back(std::move(key));
+    out.push_back(toggle("trophy-news", S("Новые трофеи", "New trophies"),
+                         S("Показывает полученные трофеи, когда вы возвращаетесь из игры в меню.",
+                           "Shows the trophies you earned when you come back from a game to the menu."),
+                         dot, &Settings::trophy_news));
+    return out;
+  }
+  void take_trophies(float dt) {
+    if (trophies.ask_in >= 0.0f && trophies_on() && settings.trophy_news != 0 && !booting && !locked) {
+      trophies.ask_in -= dt;
+      if (trophies.ask_in < 0.0f) ask_trophies(TrophyAsk::recent);
+    }
+    TrophyPage page;
+    while (platform.trophy_page(page)) {
+      if (page.ask == TrophyAsk::recent) {
+        take_trophy_news(page);
+        continue;
+      }
+      const bool all = page.ask == TrophyAsk::games;
+      if (!all && page.game != trophies.game.game) continue;  // another one is open by now
+      TrophyPage& mine = all ? trophies.games : trophies.game;
+      (all ? trophies.games_due : trophies.game_due) = false;
+      if (page.state == TrophyPage::State::ready || mine.rows.empty()) mine = std::move(page);
+      for (Level& level : stack) {
+        if (level.id == (all ? "trophies" : "trophy-list")) level.empty = trophy_trouble(mine, false);
+      }
+      refresh();
+    }
+    int id = 0;
+    std::string path;
+    bool came = false;
+    while (platform.trophy_icon(id, path)) {
+      for (std::vector<TrophyRow>* rows : {&trophies.games.rows, &trophies.game.rows, &trophies.news}) {
+        for (TrophyRow& row : *rows) {
+          if (row.id == id && row.icon.empty()) row.icon = path;
+        }
+      }
+      came = true;
+    }
+    if (came && !stack.empty() && stack.back().id.starts_with("troph")) refresh();
+    if (trophies.news.empty() || booting || locked) return;
+    if (trophies.news_time == 0.0f) platform.play(Sound::trophy);
+    trophies.news_time += dt;
+    if (trophies.news_time < kTrophyNews) return;
+    trophies.news.erase(trophies.news.begin());
+    trophies.news_time = 0.0f;
+  }
+  void take_trophy_news(TrophyPage& page) {
+    if (page.state == TrophyPage::State::failed && ++trophies.tries < 3) trophies.ask_in = 10.0f;  // Wi-Fi may still be on its way
+    if (page.state != TrophyPage::State::ready) return;
+    std::string seen;
+    if (std::ifstream file(kTrophySeen); file) std::getline(file, seen);
+    std::string newest = seen;
+    for (TrophyRow& row : page.rows) {
+      newest = std::max(newest, row.when);
+      if (!seen.empty() && row.when > seen && trophies.news.size() < 5) trophies.news.push_back(std::move(row));
+    }
+    if (newest.empty()) newest = "-";  // known from now on, and older than any date
+    if (newest == seen) return;
+    mkdir(XMB_DATA_DIR "/cache", 0777);
+    std::ofstream(kTrophySeen) << newest << '\n';
   }
 
   // ---------------------------------------------------------------- apps
@@ -7435,6 +7643,7 @@ struct Launcher::Impl {
       if (playing.empty()) platform.music_stop();
     }
     take_covers();
+    take_trophies(dt);
     const std::uint64_t arrived = platform.art_poll();
     if (arrived != 0 && arrived == focus_id && settings.game_art != 0) art_path = cached_art(arrived);
 
@@ -8440,6 +8649,29 @@ struct Launcher::Impl {
     return smooth(notice_time / 0.4f) * smooth((2.6f - notice_time) / 0.25f);
   }
 
+  // A new trophy, at the top right as on the PS3.
+  void draw_trophy_news() {
+    if (trophies.news.empty() || trophies.news_time <= 0.0f) return;
+    const TrophyRow& one = trophies.news.front();
+    const float a = ui_t * smooth(trophies.news_time / 0.35f) * smooth((kTrophyNews - trophies.news_time) / 0.35f);
+    if (a <= 0.004f) return;
+    const std::string head = S("Вы получили трофей", "You have earned a trophy");
+    const std::string name = fit(kPanel, one.title, 560.0f);
+    const float w = std::max(text_width(kSub, head), text_width(kPanel, name)) + 176.0f;
+    const float x = 1856.0f - w + 60.0f * (1.0f - smooth(trophies.news_time / 0.35f));
+    if (glass()) {
+      look_through();
+      pane(x, 150.0f, w, 124.0f, 20.0f, a, 0.45f);
+    } else {
+      fill(x, 150.0f, w, 124.0f, color{0.0f, 0.0f, 0.0f, 0.62f * a});
+      hairline(x, x + w, 149.0f, 0.6f * a);
+      hairline(x, x + w, 273.0f, 0.6f * a);
+    }
+    draw_icon(trophy_icon(one.icon), x + 74.0f, 212.0f, 84.0f, a);
+    draw_text(kSub, head, x + 138.0f, 200.0f, 0.8f * a);
+    draw_text(kPanel, name, x + 138.0f, 242.0f, a);
+  }
+
   void draw_grid(Level& level, float relative, float alpha) {
     const float live = clamp01(1.0f - std::abs(relative)) * alpha;
     if (live <= 0.004f) return;
@@ -9405,6 +9637,7 @@ struct Launcher::Impl {
       }
       draw_text(kPanel, notice, 960.0f, 1028.0f, a, Align::center);
     }
+    draw_trophy_news();
     draw_boot();
   }
 

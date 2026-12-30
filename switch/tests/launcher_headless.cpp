@@ -444,6 +444,7 @@ class FakeConsole final : public xmb::Platform {
     ++sounds;
     if (sound == xmb::Sound::leave) calls += "sound leave;";
     if (sound == xmb::Sound::arrive) calls += "sound arrive;";
+    if (sound == xmb::Sound::trophy) calls += "sound trophy;";
   }
   void set_volumes(int ui, int music) override {
     calls += "volume " + std::to_string(ui) + " " + std::to_string(music) + ";";
@@ -572,6 +573,44 @@ class FakeConsole final : public xmb::Platform {
     covers_wanted = std::move(list);
     if (!covers_wanted.empty()) covers_wanted.resize(1);
   }
+  // Invented trophies. The key "wrong" is refused; the pictures come one after another.
+  void trophy_ask(xmb::TrophyAsk what, int game, const std::string& user, const std::string& key) override {
+    calls += "trophies " + std::to_string(static_cast<int>(what)) + " " + std::to_string(game) + " " + user + ";";
+    xmb::TrophyPage page;
+    page.ask = what;
+    page.game = game;
+    page.state = key == "wrong" ? xmb::TrophyPage::State::denied : xmb::TrophyPage::State::ready;
+    if (key != "wrong" && what == xmb::TrophyAsk::games) {
+      page.points = 1284;
+      page.rows = {{1, "Cloud Courier", "SNES", "", "2026-12-17 20:14:03", 38, 119, 0},
+                   {2, "Iron Comet", "Mega Drive", "", "2026-12-12 09:00:00", 24, 24, 0},
+                   {3, "Fern Tactics", "Game Boy Advance", "", "2026-11-02 09:00:00", 0, 61, 0}};
+    } else if (key != "wrong" && what == xmb::TrophyAsk::game) {
+      page.rows = {{101, "First Delivery", "Finish the first route without losing a letter", "", "2026-12-17 20:14:03", 0, 0, 5},
+                   {102, "Above the Storm", "Reach the lighthouse during the night of the storm", "", "2026-12-15 18:00:00", 0, 0, 10},
+                   {103, "Every Last Letter", "Deliver all 120 letters of the winter season in one go, on the hard setting", "", "", 0, 0, 50},
+                   {104, "Bird's Friend", "Feed the seagull at every pier", "", "", 0, 0, 5}};
+    } else if (key != "wrong") {
+      page.rows = {{101, "First Delivery", "Cloud Courier", "", "2026-12-17 20:14:03", 0, 0, 5}};
+    }
+    for (std::size_t n = 0; n < page.rows.size(); ++n) trophy_icons_.emplace_back(page.rows[n].id, "sdmc:/icons/" + std::to_string(n % 8) + ".png");
+    trophy_pages_.push_back(std::move(page));
+  }
+  bool trophy_page(xmb::TrophyPage& page) override {
+    if (trophy_pages_.empty()) return false;
+    page = std::move(trophy_pages_.front());
+    trophy_pages_.erase(trophy_pages_.begin());
+    return true;
+  }
+  bool trophy_icon(int& id, std::string& path) override {
+    if (trophy_icons_.empty()) return false;
+    id = trophy_icons_.front().first;
+    path = trophy_icons_.front().second;
+    trophy_icons_.erase(trophy_icons_.begin());
+    return true;
+  }
+  std::vector<xmb::TrophyPage> trophy_pages_;
+  std::vector<std::pair<int, std::string>> trophy_icons_;
   bool cover_poll(std::uint64_t& id, std::string& path) override {
     if (covers_wanted.empty()) return false;
     id = covers_wanted.front().id;

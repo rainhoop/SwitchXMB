@@ -817,3 +817,22 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	Інша гра…
 Another game	Інша гра
 Nothing for this name. Similar games: see Another game	Для цієї назви нічого немає. Схожі ігри — в «Інша гра»
+Your trophies in games of older consoles, as Trophies in the Game column.	Ваші трофеї в іграх старих консолей, розділ «Трофеї» у колонці «Гра».
+You have earned a trophy	Ви отримали трофей
+RetroAchievements did not accept the name or the key. Check them in the settings.	RetroAchievements не прийняв ім’я або ключ. Перевірте їх у налаштуваннях.
+No connection to retroachievements.org	Немає зв’язку з retroachievements.org
+Games you played with RetroAchievements will be here	Тут з’являться ігри, у які ви грали з RetroAchievements
+Trophies	Трофеї
+ pts	 балів
+Points	Бали
+Earned	Отримано
+Not yet	Ще ні
+Done: Game → Trophies	Готово: Гра → Трофеї
+User name	Ім’я користувача
+As on retroachievements.org.	Як на сайті retroachievements.org.
+RetroAchievements user name	Ім’я на RetroAchievements
+Web API key	Ключ Web API
+retroachievements.org → Settings → Keys. The password is not needed.	retroachievements.org → Settings → Keys. Пароль не потрібен.
+New trophies	Нові трофеї
+Shows the trophies you earned when you come back from a game to the menu.	Показує отримані трофеї, коли ви повертаєтеся з гри в меню.
+Task	Умова

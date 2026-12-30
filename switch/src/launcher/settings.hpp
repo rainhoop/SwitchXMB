@@ -60,11 +60,14 @@ struct Settings {
   int show_photo = 1;
   int show_music = 1;
   int rom_tabs = 0;           // tabs of older consoles, for the files in /roms
+  int trophy_news = 1;        // new trophies are shown on the way back to the menu
   int rom_covers = 1;         // looked for on the internet when there is none
   std::string rom_off;        // consoles without a tab, "nes,psp"
   std::string rom_emulators;  // chosen ones, "snes=snes9x,gba=mgba.nro"
   int logs = 1;            // files in logs/, see log_files.hpp
   std::string steamgriddb_key;
+  std::string trophy_user;  // retroachievements.org
+  std::string trophy_key;
   std::string active_user;
   std::string theme;       // folder of the chosen theme, "" = standard look
   std::string icons;       // "" = of the theme, "standard", or a theme folder

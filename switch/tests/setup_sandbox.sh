@@ -118,4 +118,10 @@ if [ "${XMB_WITH_MEDIA:-0}" = 1 ]; then
 else  # the other scripts count the columns without these two
   printf 'photo_tab=0\nmusic_tab=0\n' >"$DIR/sdmc:/switch/SwitchXMB/config.txt"
 fi
+if [ "${XMB_WITH_TROPHIES:-0}" = 1 ]; then  # an account, and an older trophy that was seen
+  data="$DIR/sdmc:/switch/SwitchXMB"
+  mkdir -p "$data/cache"
+  printf 'trophy_user=Tester\ntrophy_key=invented\n' >>"$data/config.txt"
+  printf '2026-12-16 10:00:00\n' >"$data/cache/trophies.txt"
+fi
 true

@@ -1192,8 +1192,9 @@ class SwitchPlatform final : public Platform, public HomeShell {
         sound_folder_ = want_folder_;
         const std::string folder = *sound_folder_;
         lock.unlock();
-        static constexpr std::array<const char*, 6> kFiles{"down", "up", "ok", "cancel", "notice", "launch"};
+        static constexpr std::array<const char*, 9> kFiles{"down", "up", "ok", "cancel", "notice", "launch", nullptr, nullptr, "trophy"};
         for (std::size_t i = 0; i < kFiles.size(); ++i) {
+          if (kFiles[i] == nullptr) continue;  // the sounds of the way, above
           Mix_Chunk* chunk = nullptr;
           if (!folder.empty()) {
             for (const char* ext : {".ogg", ".wav"}) {
@@ -1305,6 +1306,12 @@ class SwitchPlatform final : public Platform, public HomeShell {
     art_.covers(std::move(list));
   }
   bool cover_poll(std::uint64_t& id, std::string& path) override { return art_.cover(id, path); }
+  void trophy_ask(TrophyAsk what, int game, const std::string& user, const std::string& key) override {
+    start_art();
+    art_.trophies(what, game, user, key);
+  }
+  bool trophy_page(TrophyPage& page) override { return art_.trophy_page(page); }
+  bool trophy_icon(int& id, std::string& path) override { return art_.trophy_icon(id, path); }
 
  private:
   struct Known {
@@ -2175,7 +2182,7 @@ class SwitchPlatform final : public Platform, public HomeShell {
   bool arrives_ = false;  // Sound::arrive was asked for too early
   std::optional<std::string> want_way_ = std::string{}, way_ = std::string{};
   std::optional<std::string> want_folder_, sound_folder_;  // nothing = never read
-  std::array<Mix_Chunk*, 8> chunks_{};  // same order as enum Sound
+  std::array<Mix_Chunk*, 9> chunks_{};  // same order as enum Sound
   Mix_Music* music_ = nullptr;
   std::function<void(std::int16_t*, std::size_t)> mixer_;
   std::string music_path_;

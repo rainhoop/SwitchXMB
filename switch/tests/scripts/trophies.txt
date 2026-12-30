@@ -1,0 +1,39 @@
+# Trophies of RetroAchievements: news on the way in, the games, the list of one game.
+settle
+wait 2.6
+called sound trophy
+wait 0.6
+shot trophy_news
+wait 5
+expect game:all
+press down
+settle
+expect game:trophies
+press a
+settle
+called trophies 0 0 Tester
+expect trophies:trophy-game:1
+wait 0.5
+shot trophy_games
+press a
+settle
+called trophies 1 1 Tester
+expect trophy-list:trophy:101
+wait 0.5
+shot trophy_list
+press down 2
+settle
+expect trophy-list:trophy:103
+press a
+wait 0.6
+expect dialog
+shot trophy_one
+press b
+wait 0.5
+refute dialog
+press b
+settle
+expect trophies:trophy-game:1
+press b
+settle
+expect game:trophies

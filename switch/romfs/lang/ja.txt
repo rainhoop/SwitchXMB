@@ -817,3 +817,22 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	別のゲーム…
 Another game	別のゲーム
 Nothing for this name. Similar games: see Another game	この名前では見つかりません。似たゲームは「別のゲーム」にあります
+Your trophies in games of older consoles, as Trophies in the Game column.	昔のゲーム機のトロフィー。「ゲーム」の列の「トロフィー」に表示されます。
+You have earned a trophy	トロフィーを獲得しました
+RetroAchievements did not accept the name or the key. Check them in the settings.	名前またはキーが認められませんでした。設定を確認してください。
+No connection to retroachievements.org	retroachievements.org に接続できません
+Games you played with RetroAchievements will be here	RetroAchievementsで遊んだゲームがここに表示されます
+Trophies	トロフィー
+ pts	 点
+Points	ポイント
+Earned	獲得日
+Not yet	未獲得
+Done: Game → Trophies	完了：ゲーム → トロフィー
+User name	ユーザー名
+As on retroachievements.org.	retroachievements.org と同じ名前。
+RetroAchievements user name	RetroAchievements のユーザー名
+Web API key	Web APIキー
+retroachievements.org → Settings → Keys. The password is not needed.	retroachievements.org → Settings → Keys。パスワードは不要です。
+New trophies	新しいトロフィー
+Shows the trophies you earned when you come back from a game to the menu.	ゲームからメニューに戻ったとき、獲得したトロフィーを表示します。
+Task	条件

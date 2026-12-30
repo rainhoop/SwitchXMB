@@ -11,6 +11,8 @@ draw() {
 W="fill white"; K="fill black"
 plus() { echo "roundrectangle $(($1-3)),$(($2-9)) $(($1+3)),$(($2+9)) 1.5,1.5 roundrectangle $(($1-9)),$(($2-3)) $(($1+9)),$(($2+3)) 1.5,1.5"; }
 dot() { echo "circle $1,$2 $1,$(awk "BEGIN{print $2+$3}")"; }
+# The cup of the trophies, for romfs/icons/xmb: rom_icons.sh DIR draws it with the others.
+draw trophy "$W roundrectangle 34,14 94,28 4,4 roundrectangle 38,18 90,58 4,4 ellipse 64,56 26,30 0,360 ellipse 34,38 20,18 0,360 ellipse 94,38 20,18 0,360 $K ellipse 32,38 11,10 0,360 ellipse 96,38 11,10 0,360 $W roundrectangle 38,14 90,56 4,4 polygon 57,82 71,82 75,102 53,102 roundrectangle 40,100 88,114 4,4"
 draw nes "$W roundrectangle 6,38 122,90 7,7 $K $(plus 28 64) $(dot 88 67 6.5) $(dot 106 67 6.5) roundrectangle 45,66 57,71 2,2 roundrectangle 62,66 74,71 2,2"
 draw snes "$W $(dot 34 64 28) $(dot 94 64 28) rectangle 34,40 94,80 $K $(plus 33 64) $(dot 94 53 5.5) $(dot 94 75 5.5) $(dot 83 64 5.5) $(dot 105 64 5.5) roundrectangle 52,64 60,68 2,2 roundrectangle 65,64 73,68 2,2"
 draw n64 "$W roundrectangle 10,32 118,70 19,19 roundrectangle 10,40 32,102 11,11 roundrectangle 53,40 75,112 11,11 roundrectangle 96,40 118,102 11,11 $K $(plus 28 52) $(dot 64 72 8) $(dot 88 58 5) $(dot 98 47 4.5) $(dot 107 55 4.5) $W $(dot 64 72 4)"

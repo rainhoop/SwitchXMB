@@ -60,7 +60,7 @@ struct SystemInfo {
   std::string serial;  // for the eyes of the user only, never logged
 };
 
-enum class Sound { cursor, category, ok, cancel, option, launch, leave, arrive };
+enum class Sound { cursor, category, ok, cancel, option, launch, leave, arrive, trophy };
 
 // One value of the console's own settings. system_get() returns the value or
 // -1 when this console or firmware does not offer it.
@@ -161,6 +161,31 @@ struct ArtItem {
   std::string large;   // themes: the preview in full size, to download
   std::string id;      // themes: of the catalogue
   int total = 0;       // themes: how many there are in all; startup films: seconds
+};
+
+// Trophies from retroachievements.org, only with the user's own key.
+enum class TrophyAsk {
+  games,   // the games played last
+  game,    // the achievements of one game
+  recent,  // earned in the last hours
+};
+struct TrophyRow {
+  int id = 0;
+  std::string title;
+  std::string text;  // console of a game, what to do for a trophy, game of a recent one
+  std::string icon;  // local file, "" = still on its way
+  std::string when;  // "2026-12-30 18:04:11" UTC, "" = not earned
+  int earned = 0;    // of a game
+  int total = 0;
+  int points = 0;
+};
+struct TrophyPage {
+  enum class State { failed, denied, ready };
+  TrophyAsk ask = TrophyAsk::games;
+  int game = 0;
+  State state = State::failed;
+  int points = 0;  // of the user, with `games`
+  std::vector<TrophyRow> rows;
 };
 
 // One page of the theme catalogue, see artwork.hpp.
@@ -362,6 +387,9 @@ class Platform {
   virtual void art_request(std::uint64_t id, const std::string& name, const std::string& stem,
                            bool everywhere) = 0;
   virtual std::uint64_t art_poll() = 0;
+  virtual void trophy_ask(TrophyAsk what, int game, const std::string& user, const std::string& key) = 0;
+  virtual bool trophy_page(TrophyPage& page) = 0;  // true once for every answer
+  virtual bool trophy_icon(int& id, std::string& path) = 0;  // a picture that came after its page
   // Covers of roms, one after another when nothing else is downloaded. The list replaces the one before.
   virtual void cover_request(std::vector<CoverWanted> list) = 0;
   virtual bool cover_poll(std::uint64_t& id, std::string& path) = 0;  // false = none came

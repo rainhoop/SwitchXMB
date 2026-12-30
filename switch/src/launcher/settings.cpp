@@ -69,6 +69,7 @@ constexpr Field kFields[] = {
     {"music_tab", &Settings::show_music, 0, 1},
     {"rom_tabs", &Settings::rom_tabs, 0, 1},
     {"rom_covers", &Settings::rom_covers, 0, 1},
+    {"trophy_news", &Settings::trophy_news, 0, 1},
     {"logs", &Settings::logs, 0, 1},
     {"update_auto", &Settings::update_auto, 0, 1},
     {"update_day", &Settings::update_day, 0, 1000000},
@@ -81,6 +82,8 @@ struct TextField {
 
 constexpr TextField kTextFields[] = {
     {"steamgriddb_key", &Settings::steamgriddb_key},
+    {"trophy_user", &Settings::trophy_user},
+    {"trophy_key", &Settings::trophy_key},
     {"active_user", &Settings::active_user},
     {"homebrew_title", &Settings::homebrew_title},
     {"rom_off", &Settings::rom_off},

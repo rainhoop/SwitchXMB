@@ -14,6 +14,7 @@ namespace xmb {
 //   Steam store   library art, screenshots, trailers; no key
 //   libretro      box art of older consoles; no key, only for roms
 //   Nintendo      store art of the European eShop; no key
+//   RetroAchievements   trophies; needs the user's name and API key
 //   Themezer      catalogue of PS3 themes; no key, only when it is opened
 // Only the game name leaves the console, and only when the user opens the
 // picker or has switched automatic backgrounds or the tabs of older consoles on.
@@ -50,6 +51,11 @@ class ArtService {
   // trouble with the network ends it until the next call.
   void covers(std::vector<CoverWanted> list);
   bool cover(std::uint64_t& id, std::string& path);
+
+  // retroachievements.org: the page first, its pictures when there is nothing else to do.
+  void trophies(TrophyAsk what, int game, const std::string& user, const std::string& key);
+  bool trophy_page(TrophyPage& page);
+  bool trophy_icon(int& id, std::string& path);
 
  private:
   struct Impl;

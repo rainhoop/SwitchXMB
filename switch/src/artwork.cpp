@@ -125,7 +125,7 @@ std::string base_of(const std::string& url) {
 }  // namespace
 
 struct ArtService::Impl {
-  enum class Work { search, fetch, request };
+  enum class Work { search, fetch, request, trophies };
   struct Job {
     Work work = Work::search;
     ArtKind kind = ArtKind::background;
@@ -136,6 +136,11 @@ struct ArtService::Impl {
     std::uint64_t id = 0;
     unsigned turn = 0;
     bool everywhere = true;
+    TrophyAsk ask = TrophyAsk::games;  // of trophies: `id` is the game, `name` the user, `stem` the key
+  };
+  struct Badge {
+    int id = 0;
+    std::string url;
   };
 
   std::thread thread;
@@ -154,6 +159,12 @@ struct ArtService::Impl {
   std::deque<CoverWanted> covers;                             // still to be found
   std::deque<std::pair<std::uint64_t, std::string>> boxes;    // found
   std::atomic<int> boxes_found{0};
+  std::deque<TrophyPage> pages;                      // answers
+  std::deque<Badge> badges;                          // pictures still to be loaded
+  std::deque<std::pair<int, std::string>> icons;     // loaded
+  std::atomic<int> trophy_news{0};                   // answers and pictures nobody has taken
+  CURL* kept = nullptr;                              // one connection for many small pictures, worker thread only
+  long status_code = 0;                              // of the last answer, worker thread only
   bool trouble = false;    // of the network, worker thread only
   std::string box_folder;  // whose list `box_list` is, worker thread only
   std::string box_list;
@@ -194,8 +205,10 @@ struct ArtService::Impl {
   bool get(const std::string& url, std::string& out, std::size_t limit, const std::string& bearer = {},
            const std::string& json = {}, std::FILE* file = nullptr) {
     out.clear();
-    CURL* handle = curl_easy_init();
+    CURL* handle = kept != nullptr ? kept : curl_easy_init();
     if (handle == nullptr) return false;
+    if (kept != nullptr) curl_easy_reset(kept);
+    status_code = 0;
     Sink sink{this, &out, limit, file, 0};
     curl_slist* headers = nullptr;
     if (!bearer.empty()) headers = curl_slist_append(headers, ("Authorization: Bearer " + bearer).c_str());
@@ -228,8 +241,9 @@ struct ArtService::Impl {
     const CURLcode result = curl_easy_perform(handle);
     long status = 0;
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
+    status_code = status;
     curl_slist_free_all(headers);
-    curl_easy_cleanup(handle);
+    if (handle != kept) curl_easy_cleanup(handle);
     if (result != CURLE_OK || status != 200) {
       if (result != CURLE_OK || (status != 404 && status != 401)) trouble = true;  // 401: a wrong key
       if (!abandoned()) {
@@ -711,6 +725,131 @@ struct ArtService::Impl {
     }
   }
 
+  // ------------------------------------------------------------ trophies
+  static int number_of(const json_t* object, const char* name) {
+    const json_t* value = json_object_get(object, name);
+    if (json_is_integer(value)) return static_cast<int>(json_integer_value(value));
+    const char* text = json_string_value(value);
+    return text != nullptr ? std::atoi(text) : 0;
+  }
+  void add_badge(TrophyRow& row, const std::string& picture, std::deque<Badge>& wanted) {
+    if (picture.empty()) return;
+    const std::string url = "https://media.retroachievements.org" + picture;
+    row.icon = thumb_path(url);
+    if (exists(row.icon)) return;
+    row.icon.clear();
+    wanted.push_back({row.id, url});
+  }
+  void do_trophies(const Job& job) {
+    TrophyPage page;
+    page.ask = job.ask;
+    page.game = static_cast<int>(job.id);
+    std::deque<Badge> wanted;
+    const std::string who = "y=" + encode(job.stem) + "&u=" + encode(job.name);
+    const auto ask = [&](const char* what, const std::string& more, std::string& answer) {
+      const bool ok = get(std::string("https://retroachievements.org/API/API_") + what + ".php?" + who + more, answer, kMaxText);
+      if (!ok && (status_code == 401 || status_code == 403 || status_code == 404 || status_code == 422)) page.state = TrophyPage::State::denied;
+      return ok;
+    };
+    std::string answer;
+    if (job.ask == TrophyAsk::games) {
+      if (ask("GetUserProfile", "", answer)) {
+        {
+          const Json profile(answer);
+          page.points = std::max(number_of(profile.root, "TotalPoints"), number_of(profile.root, "TotalSoftcorePoints"));
+        }
+        if (ask("GetUserRecentlyPlayedGames", "&c=50", answer)) {
+          const Json games(answer);
+          if (json_is_array(games.root)) page.state = TrophyPage::State::ready;
+          for (std::size_t n = 0; n < json_array_size(games.root); ++n) {
+            const json_t* one = json_array_get(games.root, n);
+            TrophyRow row;
+            row.id = number_of(one, "GameID");
+            row.title = text_of(one, "Title");
+            row.text = text_of(one, "ConsoleName");
+            row.when = text_of(one, "LastPlayed");
+            row.earned = number_of(one, "NumAchieved");
+            row.total = number_of(one, "NumPossibleAchievements");
+            if (row.total == 0) continue;
+            add_badge(row, text_of(one, "ImageIcon"), wanted);
+            page.rows.push_back(std::move(row));
+          }
+        }
+      }
+    } else if (job.ask == TrophyAsk::game) {
+      if (ask("GetGameInfoAndUserProgress", "&g=" + std::to_string(job.id), answer)) {
+        const Json game(answer);
+        json_t* list = json_object_get(game.root, "Achievements");
+        if (json_is_object(game.root)) page.state = TrophyPage::State::ready;
+        std::vector<std::pair<int, TrophyRow>> rows;
+        const auto take = [&](const json_t* one) {
+          TrophyRow row;
+          row.id = number_of(one, "ID");
+          row.title = text_of(one, "Title");
+          row.text = text_of(one, "Description");
+          row.when = text_of(one, "DateEarned");
+          row.points = number_of(one, "Points");
+          rows.emplace_back(number_of(one, "DisplayOrder"), std::move(row));
+          const std::string name = text_of(one, "BadgeName");
+          rows.back().second.icon = name.empty() ? name : "/Badge/" + name + (rows.back().second.when.empty() ? "_lock.png" : ".png");
+        };
+        if (json_is_object(list)) {
+          for (void* at = json_object_iter(list); at != nullptr; at = json_object_iter_next(list, at)) take(json_object_iter_value(at));
+        } else {
+          for (std::size_t n = 0; n < json_array_size(list); ++n) take(json_array_get(list, n));
+        }
+        // The earned ones first, the newest at the top; the rest in the order of the site.
+        std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+          if (a.second.when != b.second.when) return a.second.when > b.second.when;
+          return a.first < b.first;
+        });
+        for (auto& [order, row] : rows) {
+          const std::string picture = std::exchange(row.icon, {});
+          add_badge(row, picture, wanted);
+          page.rows.push_back(std::move(row));
+        }
+      }
+    } else if (ask("GetUserRecentAchievements", "&m=720", answer)) {
+      const Json list(answer);
+      if (json_is_array(list.root)) page.state = TrophyPage::State::ready;
+      for (std::size_t n = 0; n < json_array_size(list.root); ++n) {
+        const json_t* one = json_array_get(list.root, n);
+        TrophyRow row;
+        row.id = number_of(one, "AchievementID");
+        row.title = text_of(one, "Title");
+        row.text = text_of(one, "GameTitle");
+        row.when = text_of(one, "Date");
+        row.points = number_of(one, "Points");
+        add_badge(row, text_of(one, "BadgeURL"), wanted);
+        page.rows.push_back(std::move(row));
+      }
+    }
+    if (stopping) return;
+    const std::lock_guard lock(mutex);
+    if (job.ask != TrophyAsk::recent) badges.clear();  // of the page before
+    for (Badge& one : wanted) badges.push_back(std::move(one));
+    pages.push_back(std::move(page));
+    ++trophy_news;
+  }
+  void do_badge(const Badge& badge) {
+    if (kept == nullptr) kept = curl_easy_init();
+    const std::string path = thumb_path(badge.url);
+    std::string bytes;
+    trouble = false;
+    if (exists(path) || (get(badge.url, bytes, kMaxImage) && looks_like_image(bytes) && write_whole(path, bytes))) {
+      const std::lock_guard lock(mutex);
+      icons.emplace_back(badge.id, path);
+      ++trophy_news;
+    } else if (trouble) {
+      const std::lock_guard lock(mutex);
+      badges.clear();
+    }
+  }
+  void drop_connection() {
+    if (kept != nullptr) curl_easy_cleanup(kept);
+    kept = nullptr;
+  }
+
   // ------------------------------------------------------ covers of roms
   // The names of a folder of thumbnails.libretro.com, kept on the card.
   bool load_boxes(const std::string& folder) {
@@ -792,11 +931,17 @@ struct ArtService::Impl {
     while (true) {
       Job job;
       std::optional<CoverWanted> game;
+      std::optional<Badge> badge;
+      bool last_badge = false;
       {
         std::unique_lock lock(mutex);
-        wake.wait(lock, [this] { return stopping || !jobs.empty() || !covers.empty(); });
+        wake.wait(lock, [this] { return stopping || !jobs.empty() || !badges.empty() || !covers.empty(); });
         if (stopping) return;
-        if (jobs.empty()) {
+        if (jobs.empty() && !badges.empty()) {
+          badge = std::move(badges.front());
+          badges.pop_front();
+          last_badge = badges.empty();
+        } else if (jobs.empty()) {
           game = std::move(covers.front());
           covers.pop_front();
         } else {
@@ -804,6 +949,13 @@ struct ArtService::Impl {
           jobs.pop_front();
         }
       }
+      if (badge) {
+        is_search = false;
+        do_badge(*badge);
+        if (last_badge) drop_connection();
+        continue;
+      }
+      drop_connection();
       if (game) {
         is_search = false;
         try {
@@ -823,6 +975,8 @@ struct ArtService::Impl {
       try {
         if (job.work == Work::search) {
           do_search(job);
+        } else if (job.work == Work::trophies) {
+          do_trophies(job);
         } else if (job.work == Work::request) {
           do_request(job);
         } else {
@@ -831,7 +985,7 @@ struct ArtService::Impl {
       } catch (const std::bad_alloc&) {
         log_line("[art] no memory for a download");
         whole = false;
-        if (job.work != Work::request) state = 3;
+        if (job.work == Work::search || job.work == Work::fetch) state = 3;
       }
       if (job.work != Work::search) continue;
       const std::lock_guard lock(mutex);
@@ -843,7 +997,7 @@ struct ArtService::Impl {
     {
       const std::lock_guard lock(mutex);
       if (job.work == Work::search) {
-        std::erase_if(jobs, [](const Job& old) { return old.work != Work::fetch; });
+        std::erase_if(jobs, [](const Job& old) { return old.work == Work::search || old.work == Work::request; });
       } else if (job.work == Work::request) {
         std::erase_if(jobs, [](const Job& old) { return old.work == Work::request; });
       }
@@ -864,6 +1018,7 @@ void ArtService::start(std::function<void()> prepare) {
   impl_->thread = std::thread([this, prepare = std::move(prepare)] {
     if (prepare) prepare();
     impl_->run();
+    impl_->drop_connection();
   });
 }
 
@@ -924,6 +1079,35 @@ void ArtService::search_startups(const std::string& text, int page) {
     impl_->searching = true;
   }
   impl_->push(std::move(job));
+}
+
+void ArtService::trophies(TrophyAsk what, int game, const std::string& user, const std::string& key) {
+  Impl::Job job;
+  job.work = Impl::Work::trophies;
+  job.ask = what;
+  job.id = static_cast<std::uint64_t>(game);
+  job.name = user;
+  job.stem = key;
+  impl_->push(std::move(job));
+}
+bool ArtService::trophy_page(TrophyPage& page) {
+  if (impl_->trophy_news == 0) return false;
+  const std::lock_guard lock(impl_->mutex);
+  if (impl_->pages.empty()) return false;
+  page = std::move(impl_->pages.front());
+  impl_->pages.pop_front();
+  --impl_->trophy_news;
+  return true;
+}
+bool ArtService::trophy_icon(int& id, std::string& path) {
+  if (impl_->trophy_news == 0) return false;
+  const std::lock_guard lock(impl_->mutex);
+  if (impl_->icons.empty()) return false;
+  id = impl_->icons.front().first;
+  path = std::move(impl_->icons.front().second);
+  impl_->icons.pop_front();
+  --impl_->trophy_news;
+  return true;
 }
 
 void ArtService::stop_download() { impl_->halt = true; }

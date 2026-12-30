@@ -817,3 +817,22 @@ For games without one. The name of the file is sent to steamgriddb.com (needs a 
 Another game…	Inna gra…
 Another game	Inna gra
 Nothing for this name. Similar games: see Another game	Nic dla tej nazwy. Podobne gry są w „Inna gra”
+Your trophies in games of older consoles, as Trophies in the Game column.	Twoje trofea z gier na starsze konsole, w „Trofea” w kolumnie Gra.
+You have earned a trophy	Zdobyto trofeum
+RetroAchievements did not accept the name or the key. Check them in the settings.	RetroAchievements odrzuciło nazwę lub klucz. Sprawdź je w ustawieniach.
+No connection to retroachievements.org	Brak połączenia z retroachievements.org
+Games you played with RetroAchievements will be here	Tu pojawią się gry uruchamiane z RetroAchievements
+Trophies	Trofea
+ pts	 pkt
+Points	Punkty
+Earned	Zdobyto
+Not yet	Jeszcze nie
+Done: Game → Trophies	Gotowe: Gra → Trofea
+User name	Nazwa użytkownika
+As on retroachievements.org.	Jak na retroachievements.org.
+RetroAchievements user name	Nazwa w RetroAchievements
+Web API key	Klucz Web API
+retroachievements.org → Settings → Keys. The password is not needed.	retroachievements.org → Settings → Keys. Hasło nie jest potrzebne.
+New trophies	Nowe trofea
+Shows the trophies you earned when you come back from a game to the menu.	Pokazuje zdobyte trofea po powrocie z gry do menu.
+Task	Zadanie

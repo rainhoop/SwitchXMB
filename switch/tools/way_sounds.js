@@ -50,6 +50,7 @@ function finish(b) {
 const range = (n) => [...Array(n).keys()];
 
 const SOUNDS = {
+  trophy() { const b = blank(1.7); chord(b, 0, 0.1, 3, 0.6); [2 * D, 2 * A, 4 * D].forEach((f, i) => bell(b, 0.02 + i * 0.11, f, 0.026 - i * 0.004, (i - 1) * 0.3)); return b; },
   past_go() { const b = blank(1.9); chord(b, 0, 0.8, 3); range(6).forEach((i) => tick(b, 0.12 + i * 0.075, [-0.7, 0.7, -0.4, 0.5, -0.2, 0][i], 1 - i * 0.03, 0.035 + i * 0.005)); return b; },
   past_home() { const b = blank(1.5); chord(b, 0, 0.25, 2.6); range(6).forEach((i) => tick(b, 0.3 + i * 0.075, [0, -0.2, 0.5, -0.4, 0.7, -0.7][i], 0.88 + i * 0.03, 0.055 - i * 0.004)); return b; },
   line_go() { const b = blank(2.1); range(11).forEach((i) => tick(b, 0.36 + i * 0.03, (i - 5) / 6, 1 + (i % 2) * 0.06, 0.03)); chord(b, 0.35, 0.5, 2.4); bell(b, 0.82, 2 * D, 0.018); return b; },
