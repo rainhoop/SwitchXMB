@@ -862,3 +862,5 @@ Palette	Palette
 Icon	Symbol
 Apps category	Bereich Apps
 Homebrew. On your own tabs it stays without this category too.	Homebrew. Auf deinen eigenen Tabs bleibt es auch ohne diesen Bereich.
+Menu size	Menügröße
+Large icons and letters, as on the PSP.	Große Symbole und Buchstaben wie auf der PSP.

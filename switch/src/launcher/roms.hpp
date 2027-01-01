@@ -28,6 +28,15 @@ struct RomSystem {
   std::span<const RomEmulator> emulators;  // the best one first
 };
 
+// A module of tico (github.com/ticohq): an emulator in /tico/modules that
+// starts by itself with a file and says in module.json which consoles it plays.
+struct TicoModule {
+  std::string id;
+  std::string name;
+  std::string path;          // the .nro
+  std::vector<int> systems;  // in rom_systems()
+};
+
 struct Rom {
   std::uint64_t id = 0;  // stands where games have their title ID
   int system = 0;        // in rom_systems()
@@ -39,6 +48,7 @@ struct Rom {
 struct RomScan {
   std::vector<Rom> roms;        // by console, then by name
   std::set<std::string> cores;  // of RetroArch
+  std::vector<TicoModule> tico;
   std::string other;            // types of files in /roms that are no games, ".rar 3  .txt 1"
   int archives = 0;             // of these, what has to be unpacked
   std::set<std::uint64_t> no_cover;  // looked for before, there is none
@@ -49,7 +59,10 @@ struct RomScan {
 // "Legend of Kay, The (Europe) [!].zip" -> "The Legend of Kay"
 [[nodiscard]] std::string rom_name(const std::string& file);
 // `places`: folders outside of `root` that have games.
-[[nodiscard]] RomScan scan_roms(const std::string& root, const std::string& retroarch, const std::vector<std::string>& places = {});
+// `tico`: its folder, with games in roms/<console>.
+[[nodiscard]] RomScan scan_roms(const std::string& root, const std::string& retroarch, const std::vector<std::string>& places = {},
+                                const std::string& tico = {});
+[[nodiscard]] bool tico_plays(int system);  // there is a module for it
 // Goes through the whole card, which takes a while; `stop` ends it early.
 [[nodiscard]] std::vector<std::string> find_rom_places(const std::string& card, const std::string& root, const std::atomic<bool>& stop);
 void make_rom_folders(const std::string& root);  // those that are missing

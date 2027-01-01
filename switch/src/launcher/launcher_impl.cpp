@@ -92,6 +92,19 @@ constexpr int kPanelRows = 12;
 constexpr int kGridColumns = 5;
 constexpr float kMiddleY = 540.0f;     // middle of the screen: the cover and the film
 constexpr float kCoverLeft = 1390.0f;  // large cover of the focused game
+
+// A part of the layout drawn larger: a point (x, y) of it stands at
+// (x * scale + this x, y * scale + this y) of the screen.
+struct Lens {
+  float scale = 1.0f, x = 0.0f, y = 0.0f;
+  float over(float at) const { return at * scale + x; }
+  float down(float at) const { return at * scale + y; }
+  float left(float at) const { return (at - x) / scale; }  // and back
+  float top(float at) const { return (at - y) / scale; }
+};
+// As on the PSP: the cross further left, the focused row in the middle.
+constexpr Lens kLargeCross{1.35f, 470.0f - 1.35f * kSpineX, 540.0f - 1.35f * kRowY};
+constexpr Lens kLargePanel{1.35f, 1920.0f - 1.35f * 1920.0f, 1050.0f - 1.35f * 985.0f};
 constexpr const char* kVideoTrial = XMB_DATA_DIR "/cache/video_chip.txt";
 
 // Shapes for shaders/silk.vert, in the order of Settings::waves.
@@ -457,6 +470,35 @@ struct Launcher::Impl {
   int width = 1280;
   int height = 720;
   float s = 1.0f;  // pixels per 1080p unit
+  Lens lens;       // what is drawn now
+  // Everything until the end of the block is drawn through `look`. The letters
+  // are made in that size, not stretched.
+  struct Magnify {
+    Impl& d;
+    Magnify(Impl& impl, const Lens& look) : d(impl) {
+      if (look.scale == 1.0f) return;
+      d.lens = look;
+      d.s *= look.scale;
+      d.select_styles();
+      d.rest();
+    }
+    ~Magnify() {
+      if (d.lens.scale == 1.0f) return;
+      d.lens = {};
+      d.s = static_cast<float>(d.height) / 1080.0f;
+      d.select_styles();
+      d.rest();
+    }
+    Magnify(const Magnify&) = delete;
+    Magnify& operator=(const Magnify&) = delete;
+  };
+  void rest() {
+    const float unit = s / lens.scale;
+    gfx->set_motion({1.0f, std::round(lens.x * unit), std::round(lens.y * unit), 1.0f});
+  }
+  Lens cross_lens() const { return settings.menu_scale != 0 ? kLargeCross : Lens{}; }
+  Lens panel_lens() const { return settings.menu_scale != 0 ? kLargePanel : Lens{}; }
+  float panel_left() const { return panel_lens().over(kPanelX); }  // on the screen
 
   // ------------------------------------------------------------- content
   std::vector<UserInfo> users;
@@ -792,8 +834,8 @@ struct Launcher::Impl {
   float lock_in = 0.0f;       // how far its parts have come in
   float dark_t = 0.0f;        // black before and after sleep
 
-  std::array<std::array<int, kStyleCount>, 2> style_ids{};
-  std::array<int, 2> style_heights{0, 0};
+  std::array<std::array<int, kStyleCount>, 4> style_ids{};
+  std::array<int, 4> style_heights{};  // two screens, each in the usual and the large size
   int style_set = 0;
   std::unordered_map<std::string, int> text_ids;
   std::unordered_map<std::string, std::string> fitted;
@@ -1063,7 +1105,7 @@ struct Launcher::Impl {
             if (!line.empty()) places.push_back(line);
           }
         }
-        all = scan_roms(kRomDir, kRetroArchDir, places);
+        all = scan_roms(kRomDir, kRetroArchDir, places, kTicoDir);
         add_saved_covers(all, kBoxDir);
         if (again || !searched) {
           all.complete = false;
@@ -1073,7 +1115,7 @@ struct Launcher::Impl {
           std::ofstream file(kRomPlaces, std::ios::trunc);
           for (const std::string& place : places) file << place << '\n';
           file.close();
-          all = scan_roms(kRomDir, kRetroArchDir, places);
+          all = scan_roms(kRomDir, kRetroArchDir, places, kTicoDir);
           add_saved_covers(all, kBoxDir);
         }
       } catch (const std::bad_alloc&) {
@@ -3913,6 +3955,10 @@ struct Launcher::Impl {
     out.push_back(choice("font", S("Шрифт", "Font"), {}, dot, &Settings::system_font,
                          {{1, S("Системный", "Console")}, {0, "Play"}, {2, "Exo 2"}, {3, "Rubik"}, {4, "Montserrat"},
                           {5, "Comfortaa"}, {6, "Jura"}, {7, "Fira Sans"}}));
+    out.push_back(choice("menu-scale", S("Масштаб меню", "Menu size"),
+                         S("Крупные значки и буквы, как на PSP.", "Large icons and letters, as on the PSP."),
+                         dot, &Settings::menu_scale,
+                         {{0, S("Обычный", "Normal")}, {1, S("Крупный", "Large")}}));
     out.push_back(choice("startup", S("Заставка", "Startup screen"), {}, dot,
                          &Settings::startup,
                          {{0, S("Выключена", "Off")},
@@ -5371,6 +5417,10 @@ struct Launcher::Impl {
         break;
       }
     }
+    for (const TicoModule& one : rom_scan.tico) {
+      if (std::find(one.systems.begin(), one.systems.end(), system) == one.systems.end()) continue;
+      out.push_back({"tico-" + one.id, "tico · " + one.name, one.path});
+    }
     // The chosen one first.
     const std::string key = std::string(rom_systems()[static_cast<std::size_t>(system)].id) + "=";
     for (const std::string& choice : listed(settings.rom_emulators)) {
@@ -5429,6 +5479,7 @@ struct Launcher::Impl {
     for (const RomEmulator& one : rom_systems()[static_cast<std::size_t>(system)].emulators) {
       known += (known.empty() ? "" : ", ") + std::string(one.core ? "RetroArch · " : "") + one.label;
     }
+    if (tico_plays(system)) known += std::string(known.empty() ? "" : ", ") + "tico";
     return S("SwitchXMB открывает игру в эмуляторе, который вы установили сами. Для этой консоли подойдёт: ",
              "SwitchXMB opens the game in an emulator you installed yourself. For this console it can be: ") + known;
   }
@@ -7282,7 +7333,8 @@ struct Launcher::Impl {
       return;
     }
     if (!panels.empty()) {
-      if (x < kPanelX - 20.0f) return press(Button::b, 0);
+      if (x < panel_left() - 20.0f) return press(Button::b, 0);
+      y = panel_lens().top(y);
       Panel& panel = panels.back();
       const int hit = static_cast<int>(
           std::floor((y - panel_top(panel) + kPanelRow * 0.5f) / kPanelRow + panel_scroll));
@@ -7291,12 +7343,13 @@ struct Launcher::Impl {
       return press(Button::a, 0);
     }
     if (player_open) return tap_player(x, y);
-    if (stack.empty() && y > 215.0f && y < 365.0f) {
-      const int hit = category + static_cast<int>(std::lround((x - kSpineX) / 203.0f));
+    const Lens cross = cross_lens();
+    if (stack.empty() && cross.top(y) > 215.0f && cross.top(y) < 365.0f) {
+      const int hit = category + static_cast<int>(std::lround((cross.left(x) - kSpineX) / 203.0f));
       if (hit >= 0 && hit < static_cast<int>(columns.size())) go_category(hit);
       return;
     }
-    if (!stack.empty() && x < 440.0f && !wide_mode(active()) && active().id != "catalogue") {
+    if (!stack.empty() && cross.left(x) < 440.0f && !wide_mode(active()) && active().id != "catalogue") {
       return go_back();
     }
     if (settings.game_video != 2 && film_ready() && x > film_box.x && x < film_box.x + film_box.width &&
@@ -7329,7 +7382,8 @@ struct Launcher::Impl {
         reach_x = spot.size * 0.5f;
         reach_y = spot.size * 0.5f;
       } else {
-        cy = row_y(static_cast<float>(i) - level.position, stack.empty(), pitch(level));
+        cy = cross.down(row_y(static_cast<float>(i) - level.position, stack.empty(), pitch(level)));
+        reach_y = 60.0f * cross.scale;
       }
       const float dx = std::abs(cx - x);
       const float dy = std::abs(cy - y);
@@ -7899,14 +7953,18 @@ struct Launcher::Impl {
   // Glyphs are rasterized at the exact pixel size of the current screen, so
   // handheld text is as sharp as docked text.
   void select_styles() {
-    for (int set = 0; set < 2; ++set) {
+    const int first = lens.scale != 1.0f ? 2 : 0;
+    for (int set = first; set < first + 2; ++set) {
       if (style_heights[static_cast<std::size_t>(set)] == height) {
         style_set = set;
         return;
       }
     }
-    const int set = style_heights[0] == 0 ? 0 : 1;
-    if (style_heights[static_cast<std::size_t>(set)] != 0) return;  // a third size reuses set 1
+    const int set = style_heights[static_cast<std::size_t>(first)] == 0 ? first : first + 1;
+    if (style_heights[static_cast<std::size_t>(set)] != 0) {  // a third size reuses the second
+      style_set = set;
+      return;
+    }
     for (int i = 0; i < kStyleCount; ++i) {
       style_ids[static_cast<std::size_t>(set)][static_cast<std::size_t>(i)] =
           gfx->add_text_style(
@@ -8578,25 +8636,29 @@ struct Launcher::Impl {
   // False when nothing of it can be seen. put_back() after the last one.
   bool part(const flight::Spot& spot, float x, float y) {
     if (!show.on()) return true;
-    flight::Way way = show.of(spot, x, y);
+    flight::Way way = show.of(spot, lens.over(x), lens.down(y));
     if (spot.part == flight::Part::chosen && show.kind == flight::kTrains) way.alpha = 1.0f - show.centre();
     return part(way, x, y);
   }
   bool part(const flight::Way& way, float x, float y) {
     // On the way back even the unseen is drawn: its pictures load meanwhile.
     if (way.alpha <= 0.004f && !show.home) return false;
-    gfx->set_motion({way.scale, (x + way.x - x * way.scale) * s, (y + way.y - y * way.scale) * s, way.alpha});
+    const float unit = s / lens.scale;
+    x = lens.over(x);
+    y = lens.down(y);
+    gfx->set_motion({way.scale, (x + way.x - (x - lens.x) * way.scale) * unit, (y + way.y - (y - lens.y) * way.scale) * unit, way.alpha});
     return true;
   }
   void put_back() {
-    if (show.on()) gfx->set_motion({});
+    if (show.on()) rest();
   }
   // The chosen game goes to the middle by itself, its words stay behind.
   bool goes_to_centre() const { return show.kind == flight::kTrains && show_centred; }
   static constexpr float kCentreY = 438.0f, kCentreSize = 285.0f;
   bool part_to_centre(float x, float y, float size) {
     const float c = show.centre();
-    return part(flight::Way{mix(1.0f, kCentreSize / std::max(size, 1.0f), c), (960.0f - x) * c, (kCentreY - y) * c, 1.0f}, x, y);
+    return part(flight::Way{mix(1.0f, kCentreSize / std::max(size * lens.scale, 1.0f), c), (960.0f - lens.over(x)) * c,
+                            (kCentreY - lens.down(y)) * c, 1.0f}, x, y);
   }
   bool part_aside() {
     const float c = show.centre();
@@ -8693,6 +8755,10 @@ struct Launcher::Impl {
   void draw_list(Level& level, float relative, bool root, float shift, float alpha) {
     const bool front = &level == &active();
     if (alpha <= 0.004f) return;
+    const Magnify larger(*this, cross_lens());
+    const float end = std::min(1830.0f, lens.left(1872.0f));          // of the longest lines
+    const float value_x = std::min(kValueX, lens.left(1310.0f));
+    const float cover_left = lens.left(kCoverLeft - 40.0f);
     const float back = clamp01(-relative);   // 1 = fully an ancestor
     const float spine = kSpineX + shift +
                         (relative < 0.0f ? (kSpineX - kAnchorX) * relative : 170.0f * relative);
@@ -8700,7 +8766,7 @@ struct Launcher::Impl {
     const float text_live = smooth(live * 1.6f - 0.6f);
     const float dim = 1.0f - 0.5f * panel_t;  // everything steps back for the panel
     if (level.items.empty()) {
-      draw_text(kPanel, fit(kPanel, level.empty, 1200.0f), spine - 60.0f, kRowY + 10.0f,
+      draw_text(kPanel, fit(kPanel, level.empty, std::min(1200.0f, end - spine + 60.0f)), spine - 60.0f, kRowY + 10.0f,
                 0.75f * alpha * live);
       return;
     }
@@ -8717,7 +8783,7 @@ struct Launcher::Impl {
         const float d = static_cast<float>(i) - level.position;
         const float focus = smooth(1.0f - std::abs(d));
         const float y = row_y(d, root, step);
-        float shown = edge(y) * alpha;
+        float shown = edge(lens.down(y)) * alpha;
         if (front) shown *= 1.0f - (settings.focus_blur == 2 ? 0.86f : 0.30f) * smooth(spot_t) * (1.0f - focus);
         // Root rows pass behind the category icons on their way up.
         if (root && d < 0.0f && d > -1.0f) shown *= 1.0f - 0.9f * smooth(1.0f - std::abs(d + 0.5f) * 2.4f);
@@ -8750,19 +8816,19 @@ struct Launcher::Impl {
         if (label <= 0.004f) continue;
         const float text_x = spine + (small && !item.icon.art ? 66.0f : kTextX);
         const bool has_value = !item.value.empty();
-        const bool beside_status = y > 50.0f && y < 170.0f;  // rows above the categories
-        const float right = panel_t > 0.5f ? kPanelX - 30.0f
-                            : item.live    ? kValueX - 64.0f
-                            : has_value    ? kValueX - 30.0f
-                            : beside_status ? (settings.status_style == 1 ? 1230.0f : 1316.0f)
-                            : !item.cover.empty() ? kCoverLeft - 40.0f
+        const bool beside_status = lens.down(y) > 50.0f && lens.down(y) < 170.0f;  // rows above the categories
+        const float right = panel_t > 0.5f ? lens.left(panel_left() - 30.0f)
+                            : item.live    ? value_x - 64.0f
+                            : has_value    ? value_x - 30.0f
+                            : beside_status ? lens.left(settings.status_style == 1 ? 1230.0f : 1316.0f)
+                            : !item.cover.empty() ? cover_left
                             : item.title_id != 0 && (settings.big_cover != 0 || settings.game_video == 1)
-                                ? kCoverLeft - 40.0f
-                                            : 1830.0f;
+                                ? cover_left
+                                            : end;
         const float room = std::max(80.0f, right - text_x - (item.star ? 44.0f : 0.0f));
         const std::vector<std::string>* lines = nullptr;
         const bool described = !item.sub.empty();
-        if (described && item.setting) lines = &wrap(kSub, item.sub, 1830.0f - text_x);
+        if (described && item.setting) lines = &wrap(kSub, item.sub, end - text_x);
         const float baseline = y + 12.0f - (described ? 13.0f * focus : 0.0f);
         draw_label(kTitle, item.title, text_x, baseline, room, label,
                    i == level.selected && panel_t < 0.5f ? focus : 0.0f);
@@ -8771,10 +8837,10 @@ struct Launcher::Impl {
           draw_glyph(icon_path("xmb/star"), text_x + w + 28.0f, baseline - 11.0f, 38.0f, label);
         }
         if (has_value && panel_t < 0.99f) {
-          draw_text(kSub, fit(kSub, item.value, 1830.0f - kValueX), kValueX, baseline - 1.0f,
+          draw_text(kSub, fit(kSub, item.value, end - value_x), value_x, baseline - 1.0f,
                     label * (1.0f - panel_t));
         }
-        if (item.live) draw_bars(kValueX - 44.0f, baseline, label * (1.0f - panel_t));
+        if (item.live) draw_bars(value_x - 44.0f, baseline, label * (1.0f - panel_t));
         if (described && focus > 0.05f) {
           const float sub_alpha = label * smooth(focus * 2.0f - 1.0f) * 0.92f;
           if (lines != nullptr) {
@@ -9018,7 +9084,7 @@ struct Launcher::Impl {
     put_back();
     if (!part(flight::kBar, 960.0f, 420.0f)) return;
     const float left = 606.0f + shift;
-    const float room = panel_t > 0.5f ? kPanelX - 30.0f - left : 1840.0f - left;
+    const float room = panel_t > 0.5f ? panel_left() - 30.0f - left : 1840.0f - left;
     draw_label(kBig, item.title, left, 396.0f, room, live * dim, panel_t < 0.5f ? 1.0f : 0.0f);
     draw_text(kSub, fit(kSub, item.sub, room), left, 442.0f, live * dim * 0.85f);
     draw_text(kSub, std::to_string(level.selected + 1) + " / " + std::to_string(level.items.size()), 372.0f + shift,
@@ -9053,6 +9119,7 @@ struct Launcher::Impl {
         draw_list(columns[static_cast<std::size_t>(i)].level, 0.0f, true, d * 210.0f, alpha * seen);
       }
     }
+    const Magnify larger(*this, cross_lens());
     for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
       const Column& column = columns[static_cast<std::size_t>(i)];
       const float d = static_cast<float>(i) - category_position;
@@ -9339,16 +9406,18 @@ struct Launcher::Impl {
   }
 
   // ============================================================== panels
-  static float panel_top(const Panel& panel) {
+  float panel_top(const Panel& panel) const {
     const int rows = std::min(kPanelRows, static_cast<int>(panel.options.size()));
     // Short menus start beside the focused row, long ones grow upwards.
-    return std::min(kRowY - 20.0f, 960.0f - static_cast<float>(rows - 1) * kPanelRow);
+    const float beside = settings.menu_scale != 0 ? kLargePanel.top(520.0f) : kRowY - 20.0f;
+    return std::min(beside, 960.0f - static_cast<float>(rows - 1) * kPanelRow);
   }
 
   void draw_panel() {
     if (panel_t <= 0.004f) return;
     const Panel* panel = !panels.empty() ? &panels.back() : closing_panel ? &*closing_panel : nullptr;
     if (panel == nullptr) return;
+    const Magnify larger(*this, panel_lens());
     const float t = smooth(panel_t);
     const float x = kPanelX + (1.0f - t) * 260.0f;
     const color tint{std::min(1.0f, bottom[0] * 0.5f + 0.5f), std::min(1.0f, bottom[1] * 0.5f + 0.5f),

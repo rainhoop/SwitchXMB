@@ -1,0 +1,55 @@
+# The large size of the menu, as on the PSP
+settle
+press down
+settle
+shot large_game
+press x
+settle
+shot large_options
+press b
+settle
+press up
+settle
+shot large_folder
+press right
+settle
+expect apps:
+shot large_apps
+press left 4
+settle
+expect settings:theme
+press down 10
+settle
+expect settings:columns
+press a
+settle
+shot large_settings
+press down 2
+settle
+expect settings/columns:menu-scale
+shot large_setting
+# Touch finds the rows where they are now
+tap 0.36 0.72
+settle
+expect settings/columns:startup
+press up
+settle
+press a
+settle
+shot large_choice
+press up
+press a
+settle
+shot large_normal
+press a
+settle
+press down
+press a
+settle
+shot large_again
+press b
+settle
+press right
+settle
+press a
+wait 3

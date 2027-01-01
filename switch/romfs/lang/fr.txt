@@ -862,3 +862,5 @@ Palette	Palette
 Icon	Icône
 Apps category	Rubrique Applications
 Homebrew. On your own tabs it stays without this category too.	Homebrew. Il reste dans vos onglets même sans cette rubrique.
+Menu size	Taille du menu
+Large icons and letters, as on the PSP.	Grandes icônes et lettres, comme sur la PSP.

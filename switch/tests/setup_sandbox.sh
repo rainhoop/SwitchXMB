@@ -36,6 +36,12 @@ if [ "${XMB_WITH_ROMS:-0}" = 1 ]; then  # invented names, empty files
   if [ "${XMB_WITH_YOUNG:-0}" = 1 ]; then  # consoles of the 2000s
     mkdir -p "$roms/3ds" "$roms/ps2" "$roms/gc" "$roms/wii" "$roms/wiiu/Tin Harbour/code"
     for name in dekopon/dekopon nethersx2/NetherSX2 dolphin/dolphin cemu/cemu; do mkdir -p "$DIR/sdmc:/switch/${name%/*}"; : >"$DIR/sdmc:/switch/$name.nro"; done
+    mkdir -p "$DIR/sdmc:/tico/modules/ppsspp" "$DIR/sdmc:/tico/modules/gambatte" "$DIR/sdmc:/tico/roms/gbc"
+    : >"$DIR/sdmc:/tico/modules/ppsspp/tico-ppsspp.nro"
+    printf '{ "name": "PPSSPP", "nro": "tico-ppsspp.nro", // one\n "launch": "\\"{nro}\\" \\"{rom}\\"", "systems": [{"slug": "psp"}] }' >"$DIR/sdmc:/tico/modules/ppsspp/module.json"
+    : >"$DIR/sdmc:/tico/modules/gambatte/tico-gambatte.nro"
+    printf '{ "name": "Gambatte", "nro": "tico-gambatte.nro", "launch": "\\"{nro}\\" \\"{slug}\\" \\"{rom}\\"", "systems": [{"slug": "gb"}, {"slug": "gbc"}] }' >"$DIR/sdmc:/tico/modules/gambatte/module.json"
+    : >"$DIR/sdmc:/tico/roms/gbc/Lantern Path (Europe).gbc"
     : >"$roms/3ds/Paper Comet (Europe).cci"
     : >"$roms/ps2/Glass Canyon (USA).iso"
     : >"$roms/gc/Moth Parade (USA).rvz"

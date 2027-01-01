@@ -109,11 +109,11 @@ press a
 settle
 expect settings/columns:language
 press a
-press down 2
+press down 3
 press a
 settle
 shot english
-press down 11
+press down 12
 settle
 expect settings/columns:logs
 press a

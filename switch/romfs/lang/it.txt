@@ -862,3 +862,5 @@ Palette	Tavolozza
 Icon	Icona
 Apps category	Sezione App
 Homebrew. On your own tabs it stays without this category too.	Homebrew. Nelle tue schede resta anche senza questa sezione.
+Menu size	Dimensione del menu
+Large icons and letters, as on the PSP.	Icone e lettere grandi, come sulla PSP.

@@ -4,6 +4,7 @@
 #include <switch.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -65,6 +66,24 @@ static bool fileExists(const char* path)
     if (fd < 0) return false;
     close(fd);
     return true;
+}
+
+// A module of tico names tico as the next program when it closes. Right when
+// tico opened it; a game opened in SwitchXMB has to come back to SwitchXMB.
+static bool isTico(const char* path)
+{
+    return strcasecmp(path, "sdmc:/switch/tico.nro") == 0 || strcasecmp(path, "sdmc:/switch/tico/tico.nro") == 0;
+}
+
+static void skipTico(void)
+{
+    static bool seen;    // tico itself was open in this process
+    static bool module;  // what closes now is a module of it
+    if (isTico(g_nextNroPath)) {
+        if (module && !seen) g_nextNroPath[0] = 0;
+        else seen = true;
+    }
+    module = strncasecmp(g_nextNroPath, "sdmc:/tico/modules/", 19) == 0;
 }
 
 // Expects the SD card to be mounted.
@@ -431,6 +450,8 @@ void loadNro(void)
     }
 
     static bool first = true;
+    if (!first)
+        skipTico();
     if (!first && g_nextNroPath[0] == '\0')
         svcExitProcess();
 
@@ -441,6 +462,8 @@ void loadNro(void)
     // Without the launcher there is nothing to show: the service counts this.
     if (first && !findMenu())
         svcExitProcess();
+    if (first)
+        skipTico();
     first = false;
 
     const bool isMenu = !g_isApplication && strstr(g_nextArgv, " --home") != NULL;

@@ -12,7 +12,7 @@ settle
 expect settings:columns
 press a
 settle
-press down 8
+press down 9
 settle
 expect settings/columns:roms
 shot roms_settings

@@ -862,3 +862,5 @@ Palette	パレット
 Icon	アイコン
 Apps category	「アプリ」カテゴリー
 Homebrew. On your own tabs it stays without this category too.	自作アプリです。このカテゴリーを消しても、自分のタブには残ります。
+Menu size	メニューの大きさ
+Large icons and letters, as on the PSP.	PSPのような大きなアイコンと文字。

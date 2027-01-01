@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
+#include <jansson.h>
 #include <map>
 #include <optional>
 #include <string_view>
@@ -60,11 +61,11 @@ constexpr RomSystem kSystems[]{
     {"nds", "Nintendo DS", "nds|ds", "|nds|dsi|", "Nintendo - Nintendo DS", kDs},
     {"3ds", "Nintendo 3DS", "3ds|n3ds", "|3ds|cci|cxi|zcci|zcxi|", "Nintendo - Nintendo 3DS", k3ds},
     {"virtualboy", "Virtual Boy", "virtualboy|vb", "|vb|vboy|zip|7z|", "Nintendo - Virtual Boy", kVirtualBoy},
-    {"mastersystem", "Master System", "mastersystem|sms", "|sms|bms|zip|7z|", "Sega - Master System - Mark III", kSega8},
+    {"mastersystem", "Master System", "mastersystem|sms|master-system", "|sms|bms|zip|7z|", "Sega - Master System - Mark III", kSega8},
     {"megadrive", "Mega Drive", "megadrive|genesis|md", "|md|mdx|gen|smd|bin|68k|sgd|zip|7z|", "Sega - Mega Drive - Genesis", kMega},
-    {"segacd", "Mega-CD", "segacd|megacd", "|cue|chd|iso|m3u|", "Sega - Mega-CD - Sega CD", kMegaCd},
-    {"sega32x", "Sega 32X", "sega32x|32x", "|32x|zip|7z|", "Sega - 32X", k32x},
-    {"gamegear", "Game Gear", "gamegear|gg", "|gg|zip|7z|", "Sega - Game Gear", kSega8},
+    {"segacd", "Mega-CD", "segacd|megacd|sega-cd", "|cue|chd|iso|m3u|", "Sega - Mega-CD - Sega CD", kMegaCd},
+    {"sega32x", "Sega 32X", "sega32x|32x|sega-32x", "|32x|zip|7z|", "Sega - 32X", k32x},
+    {"gamegear", "Game Gear", "gamegear|gg|game-gear", "|gg|zip|7z|", "Sega - Game Gear", kSega8},
     {"saturn", "Saturn", "saturn", "|cue|chd|ccd|mds|iso|m3u|", "Sega - Saturn", kSaturn},
     {"dreamcast", "Dreamcast", "dreamcast|dc", "|gdi|cdi|chd|cue|m3u|", "Sega - Dreamcast", kDreamcast},
     {"psx", "PlayStation", "psx|ps1", "|cue|chd|pbp|m3u|iso|img|ccd|mdf|", "Sony - PlayStation", kPlayStation},
@@ -73,12 +74,15 @@ constexpr RomSystem kSystems[]{
     {"pcengine", "PC Engine", "pcengine|tg16|pce", "|pce|sgx|cue|chd|ccd|m3u|zip|7z|",
      "NEC - PC Engine - TurboGrafx 16|NEC - PC Engine CD - TurboGrafx-CD|NEC - PC Engine SuperGrafx", kPcEngine},
     {"ngp", "Neo Geo Pocket", "ngp|ngpc", "|ngp|ngc|ngpc|npc|zip|7z|", "SNK - Neo Geo Pocket Color|SNK - Neo Geo Pocket", kNgp},
-    {"wonderswan", "WonderSwan", "wonderswan|wonderswancolor|wswan", "|ws|wsc|pc2|zip|7z|", "Bandai - WonderSwan Color|Bandai - WonderSwan", kWonderSwan},
-    {"atari2600", "Atari 2600", "atari2600", "|a26|bin|zip|7z|", "Atari - 2600", k2600},
+    {"wonderswan", "WonderSwan", "wonderswan|wonderswancolor|wswan|ws|wsc", "|ws|wsc|pc2|zip|7z|", "Bandai - WonderSwan Color|Bandai - WonderSwan", kWonderSwan},
+    {"atari2600", "Atari 2600", "atari2600|atari-2600", "|a26|bin|zip|7z|", "Atari - 2600", k2600},
     {"lynx", "Atari Lynx", "atarilynx|lynx", "|lnx|lyx|zip|7z|", "Atari - Lynx", kLynx},
     {"jaguar", "Atari Jaguar", "atarijaguar|jaguar", "|j64|jag|zip|7z|", "Atari - Jaguar", kJaguar},
     {"arcade", "Arcade", "arcade|fbneo|mame|neogeo", "|zip|7z|", "FBNeo - Arcade Games", kArcade},
 };
+// Consoles with a module of tico (their module.json, 2 Jan 2027).
+constexpr std::string_view kTico =
+    "|nes|snes|n64|gc|wii|gb|gba|nds|3ds|virtualboy|mastersystem|megadrive|segacd|sega32x|gamegear|saturn|dreamcast|psx|ps2|psp|wonderswan|atari2600|arcade|";
 constexpr int kDeepest = 4;              // folders below /roms
 constexpr int kDeepestOnCard = 7;        // PPSSPP: /switch/ppsspp/config/ppsspp/PSP/GAME/<game>
 constexpr int kMostFolders = 20000;
@@ -216,6 +220,74 @@ Listing list(const std::string& path) {
   return out;
 }
 
+// module.json has comments, which JSON does not know.
+std::string without_comments(const std::string& text) {
+  std::string out;
+  bool quoted = false;
+  for (std::size_t at = 0; at < text.size(); ++at) {
+    const char c = text[at];
+    if (quoted && c == '\\' && at + 1 < text.size()) {
+      out += c;
+      out += text[++at];
+      continue;
+    }
+    if (c == '"') quoted = !quoted;
+    if (!quoted && c == '/' && at + 1 < text.size() && (text[at + 1] == '/' || text[at + 1] == '*')) {
+      const bool line = text[at + 1] == '/';
+      const std::size_t end = text.find(line ? "\n" : "*/", at + 2);
+      if (end == std::string::npos) break;
+      at = line ? end - 1 : end + 1;
+      continue;
+    }
+    out += c;
+  }
+  return out;
+}
+
+std::vector<TicoModule> tico_modules(const std::string& folder) {
+  std::vector<TicoModule> out;
+  std::vector<std::string> names = list(folder).folders;
+  std::sort(names.begin(), names.end());
+  for (const std::string& name : names) {
+    const std::string place = folder + "/" + name;
+    std::string text(64 * 1024, '\0');
+    std::FILE* file = std::fopen((place + "/module.json").c_str(), "rb");
+    if (file == nullptr) continue;
+    text.resize(std::fread(text.data(), 1, text.size(), file));
+    std::fclose(file);
+    text = without_comments(text);
+    json_error_t error{};
+    json_t* root = json_loadb(text.data(), text.size(), 0, &error);
+    const auto word = [](const json_t* in, const char* key) {
+      const char* value = json_string_value(json_object_get(in, key));
+      return std::string(value != nullptr ? value : "");
+    };
+    TicoModule one;
+    one.id = lower(name);
+    one.name = word(root, "name");
+    const std::string nro = word(root, "nro");
+    one.path = place + "/" + nro;
+    std::size_t n = 0;
+    json_t* system = nullptr;
+    json_array_foreach(json_object_get(root, "systems"), n, system) {
+      for (const int known : named_systems(word(system, "slug"))) {
+        if (std::find(one.systems.begin(), one.systems.end(), known) == one.systems.end()) one.systems.push_back(known);
+      }
+    }
+    const bool opens = word(root, "launch").find("{rom}") != std::string::npos;
+    json_decref(root);
+    struct stat info{};
+    const bool there = !nro.empty() && nro.find('/') == std::string::npos && stat(one.path.c_str(), &info) == 0;
+    const bool plain = one.id.find_first_of(",=") == std::string::npos;  // it goes into a list of the settings
+    log_line("[xmb] tico: %s, %d consoles%s", name.c_str(), static_cast<int>(one.systems.size()),
+             error.text[0] != '\0' ? ", module.json cannot be read" : !there ? ", no program" : "");
+    if (!there || !opens || !plain || one.systems.empty()) continue;
+    if (one.name.empty()) one.name = name;
+    out.push_back(std::move(one));
+  }
+  return out;
+}
+
 // Pictures by the name of their game, in small letters.
 using Pictures = std::map<std::string, std::string>;
 void add_pictures(Pictures& out, const std::string& folder, const std::vector<std::string>& files) {
@@ -331,6 +403,9 @@ struct Walk {
 }  // namespace
 
 std::span<const RomSystem> rom_systems() { return kSystems; }
+bool tico_plays(int system) {
+  return kTico.find("|" + std::string(kSystems[static_cast<std::size_t>(system)].id) + "|") != std::string_view::npos;
+}
 
 std::string rom_name(const std::string& file) {
   const std::string stem = stem_of(file);
@@ -362,7 +437,7 @@ std::string rom_name(const std::string& file) {
   return tidy.empty() ? stem : tidy;
 }
 
-RomScan scan_roms(const std::string& root, const std::string& retroarch, const std::vector<std::string>& places) {
+RomScan scan_roms(const std::string& root, const std::string& retroarch, const std::vector<std::string>& places, const std::string& tico) {
   RomScan out;
   constexpr std::string_view kCore = "_libretro_libnx.nro";
   for (const std::string& file : list(retroarch + "/cores").files) {
@@ -370,6 +445,10 @@ RomScan scan_roms(const std::string& root, const std::string& retroarch, const s
   }
   Walk walk{root, retroarch};
   walk.folder(root, kDeepest);
+  if (!tico.empty()) {
+    out.tico = tico_modules(tico + "/modules");
+    walk.folder(tico + "/roms", kDeepest - 2);
+  }
   for (const std::string& place : places) walk.folder(place, 0);
   for (std::vector<Rom>& found : walk.found) {
     // Two versions of a game keep what tells them apart.

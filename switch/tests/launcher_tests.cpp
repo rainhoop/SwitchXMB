@@ -490,6 +490,36 @@ void test_roms() {
   check(find_rom_places(card, root, stop).empty(), "roms: the search can be stopped");
   std::filesystem::remove_all(card);
   std::filesystem::remove_all(root);
+  // tico
+  const std::string tico = card + "/tico";
+  for (const char* folder : {"/modules/GenesisPlus", "/modules/msx", "/modules/broken", "/modules/gone", "/modules/menu", "/roms/game-gear", "/roms/sega-cd", "/roms/gb/more"}) {
+    std::filesystem::create_directories(tico + folder);
+  }
+  write(tico + "/modules/GenesisPlus/module.json",
+        "{ // the \"first\"\n \"name\": \"Genesis // Plus\", \"nro\": \"g.nro\", /* { */ \"launch\": \"\\\"{nro}\\\" \\\"{rom}\\\"\",\n"
+        "\"systems\": [{\"slug\": \"genesis\"}, {\"slug\": \"game-gear\"}, {\"slug\": \"sg-1000\"}, {\"slug\": \"sega-cd\"}] }");
+  write(tico + "/modules/GenesisPlus/g.nro", "x");
+  write(tico + "/modules/msx/module.json", "{\"name\": \"blueMSX\", \"nro\": \"m.nro\", \"launch\": \"{rom}\", \"systems\": [{\"slug\": \"msx\"}]}");
+  write(tico + "/modules/msx/m.nro", "x");
+  write(tico + "/modules/broken/module.json", "{\"name\": ");
+  write(tico + "/modules/gone/module.json", "{\"name\": \"Gone\", \"nro\": \"none.nro\", \"launch\": \"{rom}\", \"systems\": [{\"slug\": \"nes\"}]}");
+  write(tico + "/modules/menu/module.json", "{\"name\": \"Menu\", \"nro\": \"m.nro\", \"launch\": \"{nro}\", \"systems\": [{\"slug\": \"nes\"}]}");
+  write(tico + "/modules/menu/m.nro", "x");
+  for (const char* file : {"/roms/game-gear/Kay.zip", "/roms/sega-cd/Isle.chd", "/roms/gb/more/Salt.gb"}) write(tico + file, "x");
+  const RomScan with_tico = scan_roms(root, "sdmc:/none", {}, tico);
+  check(with_tico.tico.size() == 1 && with_tico.tico[0].id == "genesisplus" && with_tico.tico[0].name == "Genesis // Plus" &&
+            with_tico.tico[0].path == tico + "/modules/GenesisPlus/g.nro",
+        "roms: a module of tico is read, comments and all, unusable ones are left out");
+  names.clear();
+  if (!with_tico.tico.empty()) {
+    for (const int one : with_tico.tico[0].systems) names += std::string(rom_systems()[static_cast<std::size_t>(one)].id) + ";";
+  }
+  check(names == "megadrive;gamegear;segacd;", "roms: a module tells its consoles");
+  names.clear();
+  for (const Rom& rom : with_tico.roms) names += rom.name + "=" + rom_systems()[static_cast<std::size_t>(rom.system)].id + ";";
+  check(names == "Salt=gb;Isle=segacd;Kay=gamegear;", ("roms: games in the folder of tico: " + names).c_str());
+  check(scan_roms(root, "sdmc:/none").tico.empty(), "roms: no tico, no modules");
+  std::filesystem::remove_all(card);
   // Box art
   check(rom_search_name("0123 - Kay_Quest, The (E)(Group)") == "The Kay Quest" && rom_search_name("1942 (USA)") == "1942", "roms: a name to search for");
   const std::string boxes = "Kay (Japan)\nKay (Europe)\nKay (USA) (Beta)\nKay (USA)\nKay 2 (USA)\nLost Isle, The (Europe)\nSalt _ Sand (World)\n";

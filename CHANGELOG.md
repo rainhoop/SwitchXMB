@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.17.1
+
+- Games of older consoles open in tico too: its modules in /tico/modules are found by themselves, and games in /tico/roms
+  are listed. With several emulators for a console, choose one with X on a game → Emulator. Closing a game brings
+  SwitchXMB back when it is the HOME menu, after "HOME Menu" → "Update"
+- Menu size: large icons and letters, as on the PSP. In the settings of the menu
+
 ## 1.17.0
 
 - As the HOME menu: collections such as Hotline Miami Collection close their first program to open the chosen game, and the

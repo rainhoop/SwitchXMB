@@ -1,0 +1,27 @@
+# tico: a game in its folder is listed and opens in its module; with two
+# emulators for a console the user chooses
+settle
+running 0
+wait 1
+settle
+press right 5
+settle
+expect roms-gb:
+shot tico_gb
+press right 6
+settle
+expect roms-psp:
+press x
+settle
+shot tico_options
+press down 3
+press a
+settle
+shot tico_choice
+press down
+press a
+settle
+shot tico_chosen
+press a
+wait 3
+called app sdmc:/tico/modules/ppsspp/tico-ppsspp.nro with sdmc:/Games/My ones/Night Train (Europe).iso in 01

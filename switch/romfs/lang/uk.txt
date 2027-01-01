@@ -862,3 +862,5 @@ Palette	Палітра
 Icon	Значок
 Apps category	Розділ «Застосунки»
 Homebrew. On your own tabs it stays without this category too.	Програми homebrew. На ваших вкладках вони залишаються і без нього.
+Menu size	Розмір меню
+Large icons and letters, as on the PSP.	Великі значки та літери, як на PSP.

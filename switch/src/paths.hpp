@@ -27,4 +27,5 @@ inline constexpr const char* kRomDir = "sdmc:/roms";
 inline constexpr const char* kBoxDir = XMB_DATA_DIR "/cache/boxes";  // downloaded covers of roms, lists of libretro
 inline constexpr const char* kRomPlaces = XMB_DATA_DIR "/rom_places.txt";  // other folders with games
 inline constexpr const char* kRetroArchDir = "sdmc:/retroarch";
+inline constexpr const char* kTicoDir = "sdmc:/tico";
 }  // namespace xmb

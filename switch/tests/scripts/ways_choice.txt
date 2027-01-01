@@ -7,7 +7,7 @@ settle
 press down 10
 press a
 settle
-press down 3
+press down 4
 settle
 expect settings/columns:launch-motion
 press a

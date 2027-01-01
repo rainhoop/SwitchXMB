@@ -162,6 +162,9 @@ XMB_WITH_ROMS=1 CONFIG='rom_tabs=1\nphoto_tab=0\nmusic_tab=0\n' run home-roms-72
 XMB_WITH_ROMS=1 CONFIG='rom_tabs=1\nphoto_tab=0\nmusic_tab=0\n' run home-back-roms-720 home_back_roms 1280 720 --home rom
 XMB_WITH_ROMS=1 CONFIG='rom_tabs=1\nphoto_tab=0\nmusic_tab=0\n' run home-roms-card-720 home_roms_card 1280 720 --home 1
 XMB_WITH_ROMS=1 XMB_WITH_YOUNG=1 CONFIG='rom_tabs=1\nphoto_tab=0\nmusic_tab=0\n' run home-roms-young-720 home_roms_young 1280 720 --home 1
+XMB_WITH_ROMS=1 XMB_WITH_YOUNG=1 CONFIG='rom_tabs=1\nphoto_tab=0\nmusic_tab=0\n' run home-tico-720 home_tico 1280 720 --home 1
+XMB_WITH_ROMS=1 CONFIG='menu_scale=1\n' run large-720 large 1280 720
+XMB_WITH_ROMS=1 CONFIG='menu_scale=1\npanels=1\n' run large-1080 large 1920 1080
 run home-app-720 home_app 1280 720 --home 1
 run home-back-app-720 home_back_app 1280 720 --home app
 LIBRARY='folder=RPG\nin=0100000000012000|RPG\n' run home-back-folder-720 home_back_folder 1280 720 --home 0100000000012000

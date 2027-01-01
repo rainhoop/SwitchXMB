@@ -216,6 +216,9 @@ the files you put on the card and opens them in an emulator you installed yourse
 | Atari 2600, Lynx, Jaguar | `atari2600`, `atarilynx`, `atarijaguar` | RetroArch: Stella; Handy, Beetle Lynx; Virtual Jaguar |
 | Arcade | `arcade` | RetroArch: FinalBurn Neo, MAME 2003-Plus |
 
+[tico](https://github.com/ticohq/tico) works too, for every console it has a module for: modules installed in tico are found by
+themselves, and games in `/tico/roms` get their tabs.
+
 "Where the games go" in the same settings shows the folder, the types of files and the emulator of each console. How well the
 younger consoles run depends on the emulator; some of them need a BIOS from your own console. A Wii U game may also be a folder with
 `code`, `content` and `meta`. A `.cia` for the 3DS is not

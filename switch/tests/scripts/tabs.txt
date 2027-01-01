@@ -8,7 +8,7 @@ settle
 expect settings:columns
 press a
 settle
-press down 10
+press down 11
 settle
 expect settings/columns:tabs
 press a
@@ -83,7 +83,7 @@ settle
 expect settings:columns
 press a
 settle
-press down 7
+press down 8
 settle
 expect settings/columns:apps
 press a
@@ -104,7 +104,7 @@ press left 4
 settle
 press a
 settle
-press down 7
+press down 8
 press a
 wait 0.4
 press up
@@ -132,7 +132,7 @@ settle
 expect settings:columns
 press a
 settle
-press down 10
+press down 11
 settle
 expect settings/columns:tabs
 press a

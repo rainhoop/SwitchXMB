@@ -57,6 +57,7 @@ struct Settings {
   int lock_screen = 1;     // after sleep: 0 off, 1 over the menu, 2 over games too
   std::string homebrew_title;  // the game homebrew runs in place of, "" = choose
   // Optional columns
+  int menu_scale = 0;      // 1 = large icons and letters, as on the PSP
   int show_photo = 1;
   int show_music = 1;
   int show_apps = 1;
