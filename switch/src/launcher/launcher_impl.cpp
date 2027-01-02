@@ -5716,7 +5716,8 @@ struct Launcher::Impl {
     std::vector<Item> out;
     out.push_back(action("album", S("Открыть системный альбом", "Open the system album"),
                          S("Альбом консоли: отправка на телефон, обрезка видео, удаление.",
-                           "The console's album: send to a phone, trim videos, delete."),
+                           "The console's album: send to a phone, trim videos, delete.") + " " +
+                             S("R + A: меню homebrew.", "R + A: the Homebrew Menu."),
                          sys("ps3/images"), [this] { run_action(SystemAction::album); }));
     if (photos.empty()) {
       out.push_back(action("album-empty",
@@ -6930,7 +6931,29 @@ struct Launcher::Impl {
   // =============================================================== input
   bool interactive() const { return !booting && ui_t > 0.5f && !pending_launch && !launched; }
 
+  // On the row of the system album R waits until it is let go: with A it opens hbmenu, as the
+  // album does on a console with Atmosphere.
+  bool r_down = false;
+  bool r_waits = false;
+  void hold_r(bool down) {
+    if (down == r_down) return;
+    r_down = down;
+    if (!down && std::exchange(r_waits, false)) press(Button::r, 0);
+  }
+  bool on_album() {
+    const Item* item = focused();
+    return stack.empty() && item != nullptr && item->key == "album";
+  }
+  void open_hbmenu() {
+    if (closing) return start_after_close([this] { open_hbmenu(); });
+    const std::string path = "sdmc:/hbmenu.nro";
+    if (std::ranges::any_of(homebrew, [&](const HomebrewInfo& app) { return app.path == path; })) return launch_small(path);
+    message(S("Меню homebrew не найдено", "The Homebrew Menu was not found"),
+            S("В корне карты должен лежать файл hbmenu.nro.", "The file hbmenu.nro has to be in the root of the card."));
+  }
+
   void press(Button button, int repeat) {
+    if (button != Button::r) r_waits = false;
     if (dark) {
       if (dark_by_hand && repeat == 0) light_up();
       return;
@@ -7217,6 +7240,10 @@ struct Launcher::Impl {
         if (stack.empty()) return go_category(category - 1);
         return select(level.selected - (grid ? across * 2 : 8));
       case Button::r:
+        if (r_down && on_album()) {
+          if (repeat == 0) r_waits = true;
+          return;
+        }
         if (stack.empty()) return go_category(category + 1);
         return select(level.selected + (grid ? across * 2 : 8));
       case Button::zl:
@@ -7224,6 +7251,7 @@ struct Launcher::Impl {
       case Button::zr:
         return select(level.selected + 8);
       case Button::a:
+        if (repeat == 0 && r_down && on_album()) return open_hbmenu();
         if (repeat == 0) activate();
         return;
       case Button::b:
@@ -9955,6 +9983,7 @@ void Launcher::resize(int width, int height) {
 }
 
 void Launcher::press(Button button, int repeat) { impl_->press(button, repeat); }
+void Launcher::hold_r(bool down) { impl_->hold_r(down); }
 void Launcher::touch(Touch phase, float x, float y) { impl_->touch(phase, x, y); }
 void Launcher::lock() { impl_->lock(); }
 bool Launcher::dark() const { return impl_->dark; }

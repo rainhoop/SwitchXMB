@@ -23,3 +23,6 @@ void log_line(const char* format, ...);
 
 // Flushes the log file without closing it.
 void log_flush();
+// The same, and the file is closed and opened again: the lines stay there even when the
+// console freezes and is switched off by force. Slow, for a few steps of the start.
+void log_keep();

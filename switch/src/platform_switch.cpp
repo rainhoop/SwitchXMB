@@ -144,6 +144,29 @@ bool inflate_names(const NacpStruct& nacp, std::vector<NacpLanguageEntry>& out) 
          size >= sizeof(NacpLanguageEntry);
 }
 
+// Read before there was a platform, see game_behind().
+std::optional<home::Status> g_first_status;
+
+bool next_status(home::Status& status) {
+  if (g_first_status) {
+    status = *g_first_status;
+    g_first_status.reset();
+    return true;
+  }
+  AppletStorage storage;
+  while (R_SUCCEEDED(appletPopInData(&storage))) {
+    status = {};
+    s64 size = 0;
+    const bool good = R_SUCCEEDED(appletStorageGetSize(&storage, &size)) &&
+                      size >= static_cast<s64>(home::kOldStatus) &&
+                      R_SUCCEEDED(appletStorageRead(&storage, 0, &status, std::min<s64>(size, sizeof(status)))) &&
+                      status.magic == home::kMagic;
+    appletStorageClose(&storage);
+    if (good) return true;  // the rest are the common arguments of every system window
+  }
+  return false;
+}
+
 class SwitchPlatform final : public Platform, public HomeShell {
  public:
   SwitchPlatform(const char* self, bool home, u32 main_core)
@@ -442,17 +465,8 @@ class SwitchPlatform final : public Platform, public HomeShell {
 
   void poll() override {
     if (!home_.active) return;
-    AppletStorage storage;
-    while (R_SUCCEEDED(appletPopInData(&storage))) {
-      home::Status status{};
-      s64 size = 0;
-      const bool good = R_SUCCEEDED(appletStorageGetSize(&storage, &size)) &&
-                        size >= static_cast<s64>(home::kOldStatus) &&
-                        R_SUCCEEDED(appletStorageRead(&storage, 0, &status,
-                                                      std::min<s64>(size, sizeof(status)))) &&
-                        status.magic == home::kMagic;
-      appletStorageClose(&storage);
-      if (!good) continue;  // the common arguments of every system window
+    home::Status status;
+    while (next_status(status)) {
       linked_ = true;
       home_.running = status.title;
       if (status.error != 0) home_.error = error_code(status.error);
@@ -2205,6 +2219,13 @@ void finish_update() {
   if (g_update_from.empty()) return;
   const std::string why = home::replace_program(home::Places{}, g_update_from, g_update_to);
   log_line("[xmb] update from %s: %s", g_update_from.c_str(), why.empty() ? "done" : why.c_str());
+}
+
+bool game_behind() {
+  home::Status status;
+  if (!next_status(status)) return false;
+  g_first_status = status;
+  return status.title != 0;
 }
 
 bool small_memory() {

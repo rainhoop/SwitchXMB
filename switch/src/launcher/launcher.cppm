@@ -39,6 +39,8 @@ class Launcher {
 
   // `repeat` is 0 for a fresh press and counts held repeats after it.
   void press(Button button, int repeat = 0);
+  // Whether R is down right now. Before press(), for R together with A.
+  void hold_r(bool down);
   // Coordinates are 0..1 of the screen.
   void touch(Touch phase, float x, float y);
 

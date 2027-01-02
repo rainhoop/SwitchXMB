@@ -15,6 +15,9 @@ std::unique_ptr<Platform> make_switch_platform(const char* self, bool home, unsi
 // Not opened with the memory of a game: as the HOME menu or from the album.
 bool small_memory();
 
+// Opened by the service while a game waits behind the menu. Before the platform is made.
+bool game_behind();
+
 // The part of the HOME menu the frame loop deals with.
 class HomeShell {
  public:

@@ -864,3 +864,6 @@ Apps category	Sezione App
 Homebrew. On your own tabs it stays without this category too.	Homebrew. Nelle tue schede resta anche senza questa sezione.
 Menu size	Dimensione del menu
 Large icons and letters, as on the PSP.	Icone e lettere grandi, come sulla PSP.
+R + A: the Homebrew Menu.	R + A: menu homebrew.
+The Homebrew Menu was not found	Menu homebrew non trovato
+The file hbmenu.nro has to be in the root of the card.	Il file hbmenu.nro deve trovarsi nella cartella principale della scheda.

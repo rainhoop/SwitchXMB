@@ -39,7 +39,8 @@ struct World final : Host {
 
   std::uint64_t now_ms() override { return clock; }
   void pause(std::uint32_t ms) override { clock += ms; }
-  void log(const char*) override {}
+  std::string logged;
+  void log(const char* text) override { logged += std::string(text) + "\n"; }
   bool next_event(Event& event) override {
     if (events.empty()) return false;
     event = events.front();
@@ -346,6 +347,23 @@ void watch_tests() {
 }
 
 void supervisor_tests() {
+  {
+    Run r;
+    r.up();
+    r.game();
+    r.to_menu();
+    r.world.logged.clear();
+    r.world.clock += 2000;
+    r.steps();
+    check(r.world.logged.find("still opening") == std::string::npos, "a menu that opens in time is not mentioned");
+    r.world.clock += 1000;
+    r.steps(5);
+    const auto first = r.world.logged.find("still opening");
+    check(first != std::string::npos && r.world.logged.find("still opening", first + 1) == std::string::npos, "a slow menu is told once");
+    r.world.clock += 3000;
+    r.steps();
+    check(r.world.logged.find("still opening", first + 1) != std::string::npos, "and again three seconds later");
+  }
   {
     Run r;
     r.home.boot();

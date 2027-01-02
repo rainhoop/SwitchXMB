@@ -137,7 +137,8 @@ class Supervisor {
   bool first_ = true;
   bool ready_ = false;
   int misses_ = 0;
-  std::uint64_t menu_since_ = 0;
+  std::uint64_t menu_since_ = 0;      // also of a system window
+  std::uint64_t told_waiting_ = 0;   // how long the menu had been opening when the log last said so
   std::uint64_t title_since_ = 0;
   bool switching_ = false;           // HOME pressed in a game, screen not ours yet
   std::uint64_t switching_since_ = 0;

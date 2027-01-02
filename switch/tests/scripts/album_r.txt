@@ -1,0 +1,20 @@
+# The row of the system album: R waits there, with A it opens the Homebrew Menu.
+settle
+press left 2
+settle
+expect photo:album
+shot album_r
+r down
+press r
+settle
+expect photo:album
+r up
+settle
+expect music:
+press left
+settle
+r down
+press r
+press a
+wait 2
+called sdmc:/hbmenu.nro

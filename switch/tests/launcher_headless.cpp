@@ -790,7 +790,12 @@ int main(int argc, char** argv) {
       std::getline(words >> std::ws, rest);
       std::istringstream arguments(rest);
       const std::string where = "line " + std::to_string(number) + ": ";
-      if (command == "press" || command == "hold") {
+      if (command == "r") {  // down or up, without a press of its own
+        std::string how;
+        arguments >> how;
+        launcher.hold_r(how == "down");
+        step(0.05);
+      } else if (command == "press" || command == "hold") {
         std::string name;
         int count = 1;
         arguments >> name >> count;

@@ -864,3 +864,6 @@ Apps category	Розділ «Застосунки»
 Homebrew. On your own tabs it stays without this category too.	Програми homebrew. На ваших вкладках вони залишаються і без нього.
 Menu size	Розмір меню
 Large icons and letters, as on the PSP.	Великі значки та літери, як на PSP.
+R + A: the Homebrew Menu.	R + A: меню homebrew.
+The Homebrew Menu was not found	Меню homebrew не знайдено
+The file hbmenu.nro has to be in the root of the card.	Файл hbmenu.nro має лежати в корені картки.

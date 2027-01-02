@@ -3,6 +3,13 @@
 The section of a version becomes the description of its release on GitHub. The menu shows its first lines under
 "What is new".
 
+## 1.17.2
+
+- As the HOME menu: two consoles froze after pressing HOME in a game (issue 3). The menu no longer speeds up the processor
+  while it opens over a game, which may be the reason. If it still happens, the logs now show the step where it stops
+- Hold R and press A on "Open the system album": the Homebrew Menu opens there, in applet mode when SwitchXMB is the HOME
+  menu. It needs hbmenu.nro in the root of the card
+
 ## 1.17.1
 
 - Games of older consoles open in tico too: its modules in /tico/modules are found by themselves, and games in /tico/roms

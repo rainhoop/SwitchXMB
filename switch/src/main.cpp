@@ -51,11 +51,16 @@ u64 g_started = 0;
 // The same in one line for the log of the service.
 char g_times[400] = "opening, ms:";
 
+// A game waits behind the menu. On some consoles everything froze at this point and the
+// log ended too early to tell where (issue 3), so every step is kept on the card at once.
+bool g_over_game = false;
+
 void stage(const char* what) {
   const auto ms = static_cast<unsigned long long>(armTicksToNs(armGetSystemTick() - g_started) / 1'000'000);
   log_line("[start] %4llu ms: %s, %zu MB free", ms, what, heap_free() >> 20);
   const std::size_t used = std::strlen(g_times);
   std::snprintf(g_times + used, sizeof(g_times) - used, " %s %llu,", what, ms);
+  if (g_over_game) log_keep();
 }
 
 // A few megabytes nobody uses. When an allocation fails anywhere they are given
@@ -123,6 +128,7 @@ class Pad {
     u64 now = padGetButtons(&pad_);
     ignore_ &= now;
     now &= ~ignore_;
+    launcher.hold_r((now & HidNpadButton_R) != 0);
     for (std::size_t i = 0; i < kMap.size(); ++i) {
       const auto& [mask, button, repeats] = kMap[i];
       const bool held = (now & mask) != 0;
@@ -455,8 +461,10 @@ class PlatformMaker {
 // graphics run slower meanwhile, so it ends with the first frame.
 class FastStart {
  public:
-  FastStart() : on_(R_SUCCEEDED(appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad))) {
-    log_line("[start] processor boost: %s", on_ ? "on" : "refused");
+  // Not over a game: changing the speed of the processor there is the one unusual thing the
+  // menu did right when those consoles froze.
+  explicit FastStart(bool wanted) : on_(wanted && R_SUCCEEDED(appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad))) {
+    log_line("[start] processor boost: %s", on_ ? "on" : wanted ? "refused" : "left out, a game waits");
   }
   ~FastStart() { end(); }
   FastStart(const FastStart&) = delete;
@@ -472,7 +480,7 @@ class FastStart {
 
 int start(const char* self, bool home) {
   std::optional<LastingMemory> lasting(std::in_place);  // the graphics driver and the buffers of the window
-  FastStart boost;
+  FastStart boost(!g_over_game);
   if (R_FAILED(romfsInit())) {
     log_line("[xmb] romfs unavailable");
     return 1;
@@ -573,6 +581,8 @@ int main(int argc, char** argv) {
   const bool home = opened_as_home_menu(argc, argv);
   if (home) {
     log_line("[xmb] running as the HOME menu");
+    g_over_game = xmb::game_behind();
+    if (g_over_game) log_keep();
     __nx_applet_exit_mode = 1;  // closing ends the window, not just this .nro
   } else if (argc > 1 && std::strcmp(argv[1], "--home") == 0) {
     log_line("[xmb] opened in the menu slot by something else");

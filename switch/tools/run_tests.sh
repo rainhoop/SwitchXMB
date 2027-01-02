@@ -132,6 +132,7 @@ for code in en es fr de it pt pl uk ja; do
   language=$((language + 1))
 done
 XMB_WITH_MEDIA=1 run media-720 media 1280 720
+XMB_WITH_MEDIA=1 run album-r-720 album_r 1280 720
 XMB_WITH_MEDIA=1 run player-720 player 1280 720
 XMB_WITH_MEDIA=1 XMB_SHOTS=1000 run album-720 album 1280 720
 CONFIG='startup_mode=2\nphoto_tab=0\nmusic_tab=0\n' run startup-720 startup 1280 720

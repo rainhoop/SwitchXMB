@@ -24,6 +24,9 @@ constexpr std::uint64_t kTitleSettles = 1'500;  // suspending a game that is sti
 constexpr std::uint64_t kSwitchWait = 1'500;
 constexpr std::uint64_t kAskAgain = 500;  // firmware 23 may not answer the first time
 constexpr std::uint32_t kScreenSettles = 300;
+// The menu is usually there after two seconds. Lines in between show whether this service
+// still runs when a console freezes.
+constexpr std::uint64_t kSlowMenu = 3'000;
 constexpr std::uint64_t kBedWait = 5'000;  // for the lock screen, then the console sleeps anyway
 
 }  // namespace
@@ -93,6 +96,7 @@ void Supervisor::start_menu() {
   power_unheard_ = false;
   pending_ = {};
   menu_since_ = host_.now_ms();
+  told_waiting_ = 0;
   if (!host_.applet_start(Request{}, status())) {
     screen_ = Screen::nothing;
     menu_missed("it could not be started");
@@ -178,6 +182,10 @@ void Supervisor::step() {
   if (screen_ == Screen::menu) read_requests();
   if (bed_ != Bed::none) go_to_bed();
   if (screen_ == Screen::menu || screen_ == Screen::window) {
+    if (screen_ == Screen::menu && !ready_ && host_.now_ms() - menu_since_ >= told_waiting_ + kSlowMenu) {
+      told_waiting_ = host_.now_ms() - menu_since_;
+      note("menu: still opening after %llu ms", told_waiting_);
+    }
     if (!host_.applet_running()) {
       applet_finished();
     } else if (screen_ == Screen::menu && !ready_ && host_.now_ms() - menu_since_ >= patience()) {
@@ -242,6 +250,7 @@ void Supervisor::applet_finished() {
   lit();
   screen_ = Screen::nothing;
   if (was != Screen::menu) {
+    note("the window of the system was open for %llu ms", host_.now_ms() - menu_since_);
     start_menu();
     return;
   }
@@ -300,6 +309,7 @@ void Supervisor::carry_out(const Request& request) {
       if (request.command == Command::homebrew) return start_menu();
       if (host_.applet_start(request, status())) {
         screen_ = Screen::window;
+        menu_since_ = host_.now_ms();
       } else {
         error_ = 1;
         start_menu();

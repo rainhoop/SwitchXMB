@@ -190,6 +190,14 @@ void log_flush() {
   }
 }
 
+void log_keep() {
+  write_pending();
+  const std::lock_guard file(g_file_mutex);
+  if (g_log == nullptr) return;
+  std::fclose(g_log);
+  g_log = std::fopen(g_path, "a");
+}
+
 const char* log_tail() { return g_tail; }
 
 const char* log_stamp() { return g_stamp; }
